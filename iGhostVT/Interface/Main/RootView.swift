@@ -36,6 +36,9 @@ struct RootView: View {
     /// The strip an iPadOS window's own controls take at its top edge
     /// (`WindowControlsInsetReader`); zero everywhere else.
     @State private var windowControls = WindowControlsInset()
+    /// The bottom safe area an open iPhone Duo held sideways keeps with no
+    /// Home indicator in it (`UnusedBottomSafeArea`); zero everywhere else.
+    @State private var unusedBottomSafeArea: CGFloat = 0
     @State private var window: UIWindow?
     @Environment(\.layoutDirection) private var layoutDirection
     /// Whether this window shows the regular presentation — sidebar, top
@@ -60,6 +63,7 @@ struct RootView: View {
                 .opacity(WindowTranslucency.opacity)
                 .ignoresSafeArea()
                 .background(WindowControlsInsetReader(inset: $windowControls).ignoresSafeArea())
+                .background(UnusedBottomSafeAreaReader(amount: $unusedBottomSafeArea).ignoresSafeArea())
                 .background(WindowReader(window: $window))
 
             HStack(spacing: 0) {
@@ -76,6 +80,10 @@ struct RootView: View {
                     // The keyboard is the terminal's: the sidebar keeps its
                     // full height, settings button at the bottom, under it.
                     .ignoresSafeArea(.keyboard, edges: .bottom)
+                    // Down to the bottom edge where the bottom safe area
+                    // goes unused: the gear then sits as far above it as
+                    // the title sits below the top.
+                    .ignoresSafeArea(.container, edges: unusedBottomSafeArea > 0 ? .bottom : [])
                     // Out past the safe area as well: `move` slides it by its
                     // own width from where it stands, the safe area's edge,
                     // and on a landscape iPhone its last stretch then sat in
@@ -184,6 +192,12 @@ struct RootView: View {
                 }
             }
             .padding(.bottom, isRegularWidth && keyboard.isUndocked ? keyboard.overlap : 0)
+            // Past an unused bottom safe area, to
+            // `UnusedBottomSafeArea.terminalMargin` above the edge. Only
+            // while no keyboard is up: the keys, the accessory bar and the
+            // undocked overlap above are all measured against the safe area.
+            .padding(.bottom, trimsBottomSafeArea ? UnusedBottomSafeArea.terminalMargin : 0)
+            .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
             // The phone keeps the terminal above the keyboard itself, in
             // `bottomInset`, and so does regular width under a floating or
             // split keyboard, in the padding: SwiftUI's own avoidance stacked
@@ -192,6 +206,12 @@ struct RootView: View {
             // width is still SwiftUI's (`KeyboardState.isUndocked`).
             .ignoresSafeArea(.keyboard, edges: isRegularWidth && !keyboard.isUndocked ? [] : .bottom)
             .catalystColumnBackground(WindowTranslucency.isEnabled ? .clear : theme.background(for: colorScheme))
+    }
+
+    /// Whether the terminal column runs past the unused bottom safe area:
+    /// the sidebar layout, with no keyboard and no accessory bar up.
+    private var trimsBottomSafeArea: Bool {
+        isRegularWidth && unusedBottomSafeArea > 0 && !keyboard.isVisible && keyboard.overlap == 0
     }
 
     private var bottomInset: some View {

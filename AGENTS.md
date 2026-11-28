@@ -2150,6 +2150,23 @@ Gotchas that bit us:
   fold's reserved region: the terminal is scrolling text, which may run
   under the fold, and its grid already follows every resize, a fold
   included (the winsize gotcha below).
+- **The Duo's inner display held sideways keeps a bottom inset nothing is
+  in.** Its status bar and camera stand in a column down one side and it
+  has no Home indicator, yet the window reports 34 pt at the bottom: the
+  sidebar's gear stood 62 pt above the edge and the terminal's last row
+  about 45, against a title 28 pt and a capsule 8 pt below the top.
+  `UnusedBottomSafeArea` is that inset wherever the window has a vertical
+  bar (`verticalBarEdge`, iOS 27.1) and is wider than tall, and zero
+  everywhere else — a landscape iPhone's Home indicator does sit in its
+  inset, and the Duo's outer display and its inner one upright are taller
+  than wide. There the sidebar runs to the bottom edge (the gear 28 pt
+  above it, level with the title below the top), and the terminal column
+  to 6 pt above it (`terminalMargin`) while no keyboard or accessory bar is
+  up: with Ghostty's 2 pt of `window-padding-y` the last row ends 8 pt
+  above the edge at the least, like the capsule below the top. 8 pt cost
+  the inner display its 34th row at the default size, by 0.4 pt. With a
+  keyboard up the layout is the safe area's again, since the keys, the bar
+  and `KeyboardState.overlap` are all measured against it.
 - `SMAppService` is `macCatalyst(16.0)`, above this app's iOS 15 deployment
   target, so every call sits behind `#available`. The packager raises the
   staged bundle's `LSMinimumSystemVersion` to 13.0, since a Catalyst app built
