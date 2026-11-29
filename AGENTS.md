@@ -2189,11 +2189,33 @@ Gotchas that bit us:
   3×, and the grid is moved a pixel short of its leftover, so rounding
   never costs it a row; a tab whose own lines set `window-padding-y` or
   `window-padding-balance` is only moved off the bottom. The phone's
-  bottom bar is left as it was, its capsule its own 4 pt
-  (`bottomScreenMargin`) off the safe area, as its terminal starts at the
-  top one. With a keyboard or accessory bar up the layout is the safe
-  area's, since the keys, the bar and `KeyboardState.overlap` are all
-  measured against it.
+  bottom bar is the exception (next entry). With a keyboard or accessory
+  bar up the layout is the safe area's, since the keys, the bar and
+  `KeyboardState.overlap` are all measured against it.
+- **The phone's bottom bar ends 8 pt above the Home indicator, inside
+  the safe area.** An iPhone's 34 pt bottom safe area reaches 21 pt above
+  the indicator: on the Duo's outer display the indicator's top was
+  measured 13 pt above the screen's edge (`HomeIndicator.zone`, the one
+  place that number lives). Laid 4 pt off the safe area, the bar's
+  capsule and buttons stood 38 pt above the edge, 26 above the indicator.
+  Now `bottomScreenMargin(_:minimum:aboveHomeIndicator:)` ends them
+  `zone` + 8 = 21 pt above it, a negative bottom padding the safe-area
+  inset absorbs, so the terminal above gains the 17 pt and still ends at
+  the bar's top less its 8; nothing that takes a touch reaches into the
+  13 pt under the indicator's top. Only on an iPhone with a bottom safe
+  area (an iPhone with a Home button keeps its 16 pt off the edge; an
+  iPad's indicator was never measured, so its Split View bar keeps the
+  4 pt), and only with nothing under the bar: on an accessory bar it
+  keeps 4 pt above it, and under the software keyboard it is hidden. An
+  indicator that hides itself leaves the safe area, and the bar, where
+  they were. Sideways, the bar stands 16 pt off the screen's left edge
+  and 16 short of where the active tab's grid ends on the right
+  (`BottomEdgeInset.gridTrailing`): Ghostty leaves the part of a column
+  the width does not fill on the right, and measured from the terminal's
+  bare edge the bar stood 12 pt from the end of a rule drawn across the
+  terminal against 15.3 from the screen's edge on the left. A tab whose
+  own lines set `window-padding-x` or `window-padding-balance` is
+  measured from the bare edge.
 - **The Duo's inner display held sideways keeps a bottom inset nothing is
   in.** Its status bar and camera stand in a column down one side and it
   has no Home indicator, yet the window reports 34 pt at the bottom: the

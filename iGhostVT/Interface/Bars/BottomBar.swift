@@ -8,8 +8,16 @@ struct BottomBar: View {
     @ObservedObject var tabManager: TabManager
     let onShowSettings: () -> Void
     let onShowSwitcher: () -> Void
+    /// Nothing is under the bar — no accessory bar — so it ends 8 pt
+    /// above an iPhone's Home indicator, down in the bottom safe area
+    /// (`HomeIndicator`), rather than 4 pt above the safe area.
+    var endsAboveHomeIndicator = false
     @State private var window: UIWindow?
     @StateObject private var newTabRows = NewTabMenuRows()
+    /// How far short of the terminal's right edge the active tab's grid
+    /// ends (`BottomEdgeInset.gridTrailing`); zero without a tab.
+    @State private var gridTrailing: CGFloat = 0
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         GlassBarContainer(spacing: DS.Padding.m) {
@@ -38,9 +46,20 @@ struct BottomBar: View {
                         .transition(.opacity)
                 }
             }
-            .padding(.horizontal, DS.Padding.l)
+            // 16 pt off the screen's left edge, and 16 short of where the
+            // grid ends on the right, the end of a rule drawn across the
+            // terminal: from the terminal's bare edge the bar stood 4 pt
+            // nearer the grid's end on the right than the screen's edge on
+            // the left. Ghostty leaves the grid's remainder on the right,
+            // whichever way the interface reads.
+            .padding(.leading, DS.Padding.l + (layoutDirection == .rightToLeft ? gridTrailing : 0))
+            .padding(.trailing, DS.Padding.l + (layoutDirection == .rightToLeft ? 0 : gridTrailing))
             .padding(.top, DS.Padding.s)
-            .bottomScreenMargin(DS.Padding.xs, minimum: DS.Padding.l)
+            .bottomScreenMargin(
+                DS.Padding.xs,
+                minimum: DS.Padding.l,
+                aboveHomeIndicator: endsAboveHomeIndicator ? DS.Padding.s : nil,
+            )
         }
         .overlayPreferenceValue(SwitcherButtonBounds.self) { anchor in
             GeometryReader { proxy in countBadge(proxy, anchor) }
@@ -48,6 +67,15 @@ struct BottomBar: View {
         .buttonStyle(.borderless)
         .foregroundColor(.primary)
         .background(WindowReader(window: $window))
+        .background {
+            if let tab = tabManager.activeTab {
+                GridTrailingReader(tab: tab, trailing: $gridTrailing)
+                    .id(tab.id)
+            }
+        }
+        .onChange(of: tabManager.activeTab == nil) { noTab in
+            if noTab { gridTrailing = 0 }
+        }
     }
 
     /// No tab: a new one, and settings.
@@ -131,6 +159,35 @@ struct BottomBar: View {
             NSLocalizedString("%lld Tabs", comment: "Count of open tabs, as a heading"),
             tabManager.tabs.count,
         )
+    }
+}
+
+/// Reports where the tab's grid ends short of its terminal's right edge,
+/// as its surface reports its size. Read off the report rather than by
+/// observing the terminal, which republishes on every retitle.
+private struct GridTrailingReader: View {
+    let tab: TerminalTab
+    @Binding var trailing: CGFloat
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onReceive(tab.terminal.$surfaceSize) { size in
+                let value = size.map {
+                    BottomEdgeInset.gridTrailing(
+                        widthPixels: $0.widthPixels,
+                        columns: $0.columns,
+                        cellWidthPixels: $0.cellWidthPixels,
+                        scale: displayScale,
+                        customConfiguration: tab.customConfiguration,
+                    )
+                } ?? 0
+                if value != trailing {
+                    trailing = value
+                }
+            }
     }
 }
 

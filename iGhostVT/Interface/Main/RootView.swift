@@ -257,6 +257,11 @@ struct RootView: View {
                     tabManager: tabManager,
                     onShowSettings: { interface.showsSettingsSheet = true },
                     onShowSwitcher: { interface.openSwitcher() },
+                    // On an accessory bar it keeps 4 pt above it; with
+                    // nothing under it, it ends 8 pt above the Home
+                    // indicator, in the safe area, and the terminal above
+                    // it gets the difference.
+                    endsAboveHomeIndicator: !keyboard.showsAccessoryBarOnly,
                 )
                 .opacity(keyboard.isVisible ? 0 : 1)
                 .allowsHitTesting(!keyboard.isVisible)
