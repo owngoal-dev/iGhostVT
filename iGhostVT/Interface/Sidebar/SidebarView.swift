@@ -9,6 +9,11 @@ struct SidebarView: View {
     /// The sidebar carries its own toggle while open, at the trailing end
     /// of its top strip — beside the separator it closes.
     @Binding var showsSidebar: Bool
+    /// How far above the bottom safe area the gear's glyph ends
+    /// (`BottomEdgeInset.contentGap`); nil to centre its target
+    /// `DS.Padding.s` above the bottom, as the title is centred below the
+    /// top.
+    let bottomGap: CGFloat?
     let onShowSettings: () -> Void
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -166,21 +171,38 @@ struct SidebarView: View {
     /// this corner is the one visible entry (⌘, works regardless).
     private var footer: some View {
         HStack {
-            Button(action: onShowSettings) {
-                Image(systemName: "gearshape")
-                    .font(DS.Font.control)
-                    .foregroundColor(.secondary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
+            settingsButton
             Spacer()
         }
         .padding(.horizontal, DS.Padding.m)
-        .padding(.vertical, DS.Padding.s)
+        .padding(.top, DS.Padding.s)
+        .padding(.bottom, bottomGap ?? DS.Padding.s)
         .frame(maxWidth: .infinity)
         .background(WindowDragRegion())
+    }
+
+    /// With a `bottomGap` the slot is the glyph's own height, so the gap is
+    /// measured from what is drawn; the 40 pt target, centred on the
+    /// glyph, reaches past the slot into the gap.
+    private var settingsButton: some View {
+        gearGlyph
+            .hidden()
+            .frame(width: 40, height: bottomGap == nil ? 40 : nil)
+            .overlay {
+                Button(action: onShowSettings) {
+                    gearGlyph
+                        .foregroundColor(.secondary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+            }
+    }
+
+    private var gearGlyph: some View {
+        Image(systemName: "gearshape")
+            .font(DS.Font.control)
     }
 }
 

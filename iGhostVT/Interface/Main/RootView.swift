@@ -36,9 +36,10 @@ struct RootView: View {
     /// The strip an iPadOS window's own controls take at its top edge
     /// (`WindowControlsInsetReader`); zero everywhere else.
     @State private var windowControls = WindowControlsInset()
-    /// The bottom safe area an open iPhone Duo held sideways keeps with no
-    /// Home indicator in it (`UnusedBottomSafeArea`); zero everywhere else.
-    @State private var unusedBottomSafeArea: CGFloat = 0
+    /// Where the bottom content ends, and the bottom safe area an open
+    /// iPhone Duo held sideways keeps with no Home indicator in it
+    /// (`BottomEdgeInset`).
+    @State private var bottomEdge = BottomEdgeInset()
     @State private var window: UIWindow?
     @Environment(\.layoutDirection) private var layoutDirection
     /// Whether this window shows the regular presentation — sidebar, top
@@ -63,7 +64,7 @@ struct RootView: View {
                 .opacity(WindowTranslucency.opacity)
                 .ignoresSafeArea()
                 .background(WindowControlsInsetReader(inset: $windowControls).ignoresSafeArea())
-                .background(UnusedBottomSafeAreaReader(amount: $unusedBottomSafeArea).ignoresSafeArea())
+                .background(BottomEdgeInsetReader(inset: $bottomEdge).ignoresSafeArea())
                 .background(WindowReader(window: $window))
 
             HStack(spacing: 0) {
@@ -71,6 +72,7 @@ struct RootView: View {
                     SidebarView(
                         tabManager: tabManager,
                         showsSidebar: $showsSidebar,
+                        bottomGap: bottomEdge.contentGap,
                         onShowSettings: { interface.showsSettingsSheet = true },
                     )
                     .frame(width: sidebarWidth)
@@ -83,7 +85,7 @@ struct RootView: View {
                     // Down to the bottom edge where the bottom safe area
                     // goes unused: the gear then sits as far above it as
                     // the title sits below the top.
-                    .ignoresSafeArea(.container, edges: unusedBottomSafeArea > 0 ? .bottom : [])
+                    .ignoresSafeArea(.container, edges: bottomEdge.unusedSafeArea > 0 ? .bottom : [])
                     // Out past the safe area as well: `move` slides it by its
                     // own width from where it stands, the safe area's edge,
                     // and on a landscape iPhone its last stretch then sat in
@@ -193,10 +195,10 @@ struct RootView: View {
             }
             .padding(.bottom, isRegularWidth && keyboard.isUndocked ? keyboard.overlap : 0)
             // Past an unused bottom safe area, to
-            // `UnusedBottomSafeArea.terminalMargin` above the edge. Only
+            // `BottomEdgeInset.terminalMargin` above the edge. Only
             // while no keyboard is up: the keys, the accessory bar and the
             // undocked overlap above are all measured against the safe area.
-            .padding(.bottom, trimsBottomSafeArea ? UnusedBottomSafeArea.terminalMargin : 0)
+            .padding(.bottom, trimsBottomSafeArea ? BottomEdgeInset.terminalMargin : 0)
             .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
             // The phone keeps the terminal above the keyboard itself, in
             // `bottomInset`, and so does regular width under a floating or
@@ -211,7 +213,19 @@ struct RootView: View {
     /// Whether the terminal column runs past the unused bottom safe area:
     /// the sidebar layout, with no keyboard and no accessory bar up.
     private var trimsBottomSafeArea: Bool {
-        isRegularWidth && unusedBottomSafeArea > 0 && !keyboard.isVisible && keyboard.overlap == 0
+        isRegularWidth && bottomEdge.unusedSafeArea > 0 && !keyboard.isVisible && keyboard.overlap == 0
+    }
+
+    /// `BottomEdgeInset.contentGap` while no keyboard and no accessory bar
+    /// is up; nil under them, whose layout is the safe area's as before.
+    private var contentGap: CGFloat? {
+        keyboard.isVisible || keyboard.overlap > 0 ? nil : bottomEdge.contentGap
+    }
+
+    /// How far above the column's bottom the terminal's last row ends: the
+    /// gap in the sidebar layout; on the phone the bar below keeps it.
+    private var terminalBottomGap: CGFloat? {
+        isRegularWidth ? contentGap : nil
     }
 
     private var bottomInset: some View {
@@ -274,6 +288,7 @@ struct RootView: View {
                     onLockChange: refocus,
                     onStatusChange: refocusForStatus,
                     onFindDismiss: refocusAfterFind,
+                    bottomGap: terminalBottomGap,
                 )
                 .transition(.asymmetric(
                     insertion: .opacity,
@@ -418,6 +433,15 @@ private struct TerminalPane: View {
     let onLockChange: () -> Void
     let onStatusChange: (TerminalSessionStore.Status) -> Void
     let onFindDismiss: (Bool) -> Void
+    /// How far above the pane's bottom the last row ends, the grid's
+    /// leftover above its first row (`BottomEdgeInset.gridInsets`); nil
+    /// for Ghostty's own layout.
+    let bottomGap: CGFloat?
+
+    /// The surface's cell height in pixels, as it last reported it; zero
+    /// before it has.
+    @State private var cellHeightPixels: UInt32 = 0
+    @Environment(\.displayScale) private var displayScale
 
     /// The lock the caption is naming right now; nil once it has faded.
     @State private var announcedLock: TabLock?
@@ -464,8 +488,7 @@ private struct TerminalPane: View {
     }
 
     private var surface: some View {
-        TerminalSurfaceView(context: tab.terminal)
-            .terminalFocused(focusedTabID, equals: tab.id)
+        placedSurface
             .overlay {
                 SessionStatusOverlay(
                     store: tab.store,
@@ -498,6 +521,37 @@ private struct TerminalPane: View {
                     .transition(.opacity)
                 }
             }
+    }
+
+    /// The surface, placed so its last row ends `bottomGap` above the
+    /// pane's bottom.
+    private var placedSurface: some View {
+        GeometryReader { proxy in
+            let insets = gridInsets(height: proxy.size.height)
+            TerminalSurfaceView(context: tab.terminal)
+                .terminalFocused(focusedTabID, equals: tab.id)
+                .padding(.top, insets.top)
+                .padding(.bottom, insets.bottom)
+        }
+        // Read off the report rather than by observing the terminal, which
+        // republishes on every retitle (see the type's note).
+        .onReceive(tab.terminal.$surfaceSize) { size in
+            let pixels = size?.cellHeightPixels ?? 0
+            if pixels != cellHeightPixels {
+                cellHeightPixels = pixels
+            }
+        }
+    }
+
+    private func gridInsets(height: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        guard let bottomGap else { return (0, 0) }
+        return BottomEdgeInset.gridInsets(
+            height: height,
+            gap: bottomGap,
+            cellHeightPixels: cellHeightPixels,
+            scale: displayScale,
+            customConfiguration: tab.customConfiguration,
+        )
     }
 
     /// Shows the caption for a newly set lock and fades it after a moment;
