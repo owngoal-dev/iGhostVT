@@ -13,8 +13,8 @@
 # each job to a runner label so the three machines do not have to be
 # GitHub-hosted. A single-platform dispatch skips the merge: a partial set of
 # artifacts is not something a release can be cut from. A dispatch on a tag
-# (`gh workflow run ci.yml --ref vX.Y.Z`) is how a commit that never reached
-# main gets the run `release.yml` publishes, and the way back once an
+# (`gh workflow run ci.yml --ref vX.Y.Z-N`) is how a commit that never
+# reached main gets the run `release.yml` publishes, and the way back once an
 # artifact is past its thirty days.
 #
 # The three iOS jobs run on the `xcode-27` image with Xcode 27.1 selected
@@ -27,15 +27,18 @@
 #
 # The version and the build are the commit's own
 # (`Configuration/Version.xcconfig`, written by `make set-version` in the
-# release commit), so the packages a push builds are already named for the
-# tag that follows it and carry the build it ships. Nothing here overrides
-# either: one build number counts upstream's releases and the App Store
-# build's uploads alike, and rises by one a release (AGENTS.md, "Versions").
-# A dispatch on a tag only checks that the tag and the commit agree.
+# release commit), and every package is named for the release id they make,
+# `<version>-<build>` (`make print-release-id`, 1.6.43-456) — so the packages
+# a push builds are already named for the tag that follows it, v1.6.43-456.
+# Nothing here overrides either: a routine release raises the build alone,
+# and upstream and the App Store build ship the same number (AGENTS.md,
+# "Versions"). A dispatch on a tag only checks that the tag and the commit
+# agree.
 #
 # Up to 1.6.42 CFBundleVersion was this workflow's run number plus a floor
-# of 100 (1.6.42 shipped build 454, from run 354), and the committed number
-# was never what shipped. From 1.6.43 (build 455) on it is the committed one.
+# of 100 (1.6.42 shipped build 454), and the committed number was never what
+# shipped. From 1.6.43 (build 455) on it is the committed one, the App
+# Store's; from 1.6.43-456 on the tag carries it too.
 #
 # The terminal core comes from the released Lakr233/libghostty-spm package
 # (resolved by xcodebuild from Package.resolved), so this checkout is all
@@ -53,8 +56,8 @@
 # Ghost Remote (`package-ipa`) is the fifth: the remote-only app for an
 # iPhone or iPad without custom firmware, packaged as an ad-hoc signed .ipa
 # that AltStore, SideStore or Sideloadly re-sign as they install it. It is
-# cut from the same commit and build number as the packages beside it, since
-# a paired device has to be on the same release line.
+# cut from the same commit, version and build as the packages beside it,
+# since a paired device has to be on the same release line.
 #
 # The macOS zip is ad-hoc signed. A runner has no Developer ID certificate
 # and nothing here should invent one, so the artifact is exactly what
@@ -144,18 +147,19 @@ jobs:
       # The version and the build are the commit's, the same in every job,
       # so the packages agree with each other and with the App Store build.
       # On a dispatch against a tag — the documented way back once an
-      # artifact has aged out — the tag has to be the commit's version.
-      - name: Check the version
+      # artifact has aged out — the tag has to be the commit's release.
+      - name: Check the release id
         shell: bash
         run: |
           set -euo pipefail
-          version="$(make --no-print-directory print-version)"
-          build="$(make --no-print-directory print-build-number)"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+          release="$(make --no-print-directory print-release-id)"
+          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] \
+            || { echo "::error::the release id is '$release', not <x.y.z>-<build>"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$release" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's release, $release (Configuration/Version.xcconfig)"
             exit 1
           fi
-          echo "version $version, build $build"
+          echo "release $release"
 
       - name: Build roothide package (iphoneos-arm64e)
         run: make deb-roothide
@@ -164,9 +168,9 @@ jobs:
       # binaries; neither strip nor ldid touches LC_UUID, so they match.
       - name: Archive dSYMs
         run: |
-          version="$(make --no-print-directory print-version)"
+          release="$(make --no-print-directory print-release-id)"
           cd /private/tmp/ighostvt-deriveddata/Build/Products/Release-iphoneos
-          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${version}-roothide-dSYMs.zip" *.dSYM
+          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${release}-roothide-dSYMs.zip" *.dSYM
 
       - name: Checksums
         run: |
@@ -212,26 +216,27 @@ jobs:
           ldid -h 2>&1 | head -n1 || true
           dpkg-deb --version | head -n1
 
-      - name: Check the version
+      - name: Check the release id
         shell: bash
         run: |
           set -euo pipefail
-          version="$(make --no-print-directory print-version)"
-          build="$(make --no-print-directory print-build-number)"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+          release="$(make --no-print-directory print-release-id)"
+          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] \
+            || { echo "::error::the release id is '$release', not <x.y.z>-<build>"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$release" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's release, $release (Configuration/Version.xcconfig)"
             exit 1
           fi
-          echo "version $version, build $build"
+          echo "release $release"
 
       - name: Build rootless package (iphoneos-arm64)
         run: make deb-rootless
 
       - name: Archive dSYMs
         run: |
-          version="$(make --no-print-directory print-version)"
+          release="$(make --no-print-directory print-release-id)"
           cd /private/tmp/ighostvt-deriveddata/Build/Products/Release-iphoneos
-          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${version}-rootless-dSYMs.zip" *.dSYM
+          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${release}-rootless-dSYMs.zip" *.dSYM
 
       - name: Checksums
         run: |
@@ -271,19 +276,20 @@ jobs:
           brew untap aws/tap 2>/dev/null || true
           brew install xcbeautify
 
-      # The same version and build as the .deb jobs, so the version in the
-      # app's About screen matches the one on the packages beside it.
-      - name: Check the version
+      # The same release as the .deb jobs, so the version in the app's About
+      # screen matches the one on the packages beside it.
+      - name: Check the release id
         shell: bash
         run: |
           set -euo pipefail
-          version="$(make --no-print-directory print-version)"
-          build="$(make --no-print-directory print-build-number)"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+          release="$(make --no-print-directory print-release-id)"
+          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] \
+            || { echo "::error::the release id is '$release', not <x.y.z>-<build>"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$release" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's release, $release (Configuration/Version.xcconfig)"
             exit 1
           fi
-          echo "version $version, build $build"
+          echo "release $release"
 
       # MAC_ZIP_IDENTITY defaults to "-", so this is the ad-hoc path. Universal
       # (arm64 + x86_64) and hardened-runtime; see the header of this file.
@@ -293,9 +299,9 @@ jobs:
       # The app is the Catalyst build, the helper and CLI the plain macOS one.
       - name: Archive dSYMs
         run: |
-          version="$(make --no-print-directory print-version)"
+          release="$(make --no-print-directory print-release-id)"
           cd /private/tmp/ighostvt-deriveddata/Build/Products
-          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${version}-macos-dSYMs.zip" \
+          zip -qry "$GITHUB_WORKSPACE/build/Packages/iGhostVT-${release}-macos-dSYMs.zip" \
             Release-maccatalyst/*.dSYM Release/*.dSYM
 
       - name: Checksums
@@ -357,17 +363,18 @@ jobs:
 
       # The same version and build as the other packages: AltStore checks
       # both against its source, and a paired host checks the line.
-      - name: Check the version
+      - name: Check the release id
         shell: bash
         run: |
           set -euo pipefail
-          version="$(make --no-print-directory print-version)"
-          build="$(make --no-print-directory print-build-number)"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+          release="$(make --no-print-directory print-release-id)"
+          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] \
+            || { echo "::error::the release id is '$release', not <x.y.z>-<build>"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$release" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's release, $release (Configuration/Version.xcconfig)"
             exit 1
           fi
-          echo "version $version, build $build"
+          echo "release $release"
 
       - name: Build the Ghost Remote .ipa
         run: make ipa
@@ -379,7 +386,7 @@ jobs:
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
           build="$(make --no-print-directory print-build-number)"
-          ipa="build/Packages/GhostRemote-${version}.ipa"
+          ipa="build/Packages/GhostRemote-${version}-${build}.ipa"
           root="$(mktemp -d)"
           ditto -x -k "$ipa" "$root"
           app="$root/Payload/GhostRemote.app"
@@ -454,18 +461,23 @@ jobs:
       - name: Test
         run: go test -race -count=1 ./...
 
-      # The same version the packages are named for, so `ighostvt-relay
-      # version` inside the image says which release it shipped in.
+      # The release id the packages are named for, 1.6.43-456, so
+      # `ighostvt-relay version` inside the image says which release it
+      # shipped in: a routine release changes the build alone.
       - name: Read the version
         id: meta
         shell: bash
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^MARKETING_VERSION = //p' ../Configuration/Version.xcconfig)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+          marketing="$(sed -n 's/^MARKETING_VERSION *= *//p' ../Configuration/Version.xcconfig)"
+          build="$(sed -n 's/^CURRENT_PROJECT_VERSION *= *//p' ../Configuration/Version.xcconfig)"
+          version="$marketing-$build"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] \
+            || { echo "no release id in Version.xcconfig (got '$version')" >&2; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's release, $version"
+            exit 1
           fi
-          [ -n "$version" ] || { echo "no version in Version.xcconfig" >&2; exit 1; }
           owner="$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY_OWNER")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/$owner/ighostvt-relay" >> "$GITHUB_OUTPUT"

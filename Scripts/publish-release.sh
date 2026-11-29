@@ -3,6 +3,10 @@
 #
 #   publish-release.sh <tag> <asset> [<asset> ...]
 #
+# <tag> is v<version>-<build>, v1.6.43-456: a routine release raises the
+# build alone (AGENTS.md, "Versions"). The release is titled
+# `<version> (<build>)`, 1.6.43 (456), as release.yml titles it.
+#
 # The four platform jobs (roothide .deb, rootless .deb, macOS zip, Ghost
 # Remote .ipa) each produce their own artifact. This is the merge step: the tag must already
 # exist on the remote, and every file given here is attached to that tag's
@@ -22,7 +26,8 @@ command -v gh >/dev/null || die "gh is required"
 
 tag="${1:-}"
 shift || true
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "tag must look like v1.2.3 (got '$tag')"
+[[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] || die "tag must look like v1.6.43-456 (got '$tag')"
+title="${BASH_REMATCH[1]} (${BASH_REMATCH[2]})"
 [[ "$#" -ge 1 ]] || die "usage: $0 <tag> <asset> [<asset> ...]"
 
 for asset in "$@"; do
@@ -35,8 +40,8 @@ if [[ -n "$repo" ]]; then
     repo_flag=(-R "$repo")
 fi
 
-# The note is a file in the repo (`Documents/Releases/<version>.md`), and it
-# is what the Pages depiction serves as the changelog. `--generate-notes`
+# The note is a file in the repo (`Documents/Releases/<release id>.md`,
+# 1.6.43-456.md), and it is what the Pages depiction serves as the changelog. `--generate-notes`
 # only ever produced a compare link, so it is the fallback for a tag whose
 # note was never written, not the default.
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,7 +61,7 @@ for attempt in 1 2 3 4 5; do
         gh release upload ${repo_flag[@]+"${repo_flag[@]}"} "$tag" "$@" --clobber && exit 0
     else
         gh release create ${repo_flag[@]+"${repo_flag[@]}"} "$tag" \
-            --title "iGhostVT $version" \
+            --title "$title" \
             "${notes_flag[@]}" \
             "$@" && exit 0
     fi

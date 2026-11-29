@@ -1,9 +1,13 @@
 #!/bin/bash
 # The Mac zip a release published, signed with Developer ID and notarized,
-# attached to the same release as iGhostVT-<version>-macos-notarized.zip,
+# attached to the same release as iGhostVT-<release id>-macos-notarized.zip,
 # with its sum added to the release's SHA256SUMS.macos.
 #
-#   notarize-mac-release.sh <vX.Y.Z | X.Y.Z>
+#   notarize-mac-release.sh <vX.Y.Z-N | X.Y.Z-N>
+#
+# The release id is the tag without its v, 1.6.43-456, and names every
+# asset. A release from before the build joined the tag (v1.6.43) is
+# accepted too, and its assets carry the version alone.
 #
 # Nothing is compiled. The zip CI built and the Release run published is
 # downloaded, checked against the release's SHA256SUMS.macos, and only its
@@ -35,7 +39,7 @@ die() {
 
 tag="${1:-}"
 tag="v${tag#v}"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: notarize-mac-release.sh <vX.Y.Z>"
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]] || die "usage: notarize-mac-release.sh <vX.Y.Z-N>"
 version="${tag#v}"
 asset="iGhostVT-${version}-macos.zip"
 notarized="iGhostVT-${version}-macos-notarized.zip"

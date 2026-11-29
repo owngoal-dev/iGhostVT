@@ -15,14 +15,14 @@ On a device running custom firmware, add the OwnGoal Studio repository in your p
 
 **[apt.owngoal.dev](https://apt.owngoal.dev/)**
 
-Packages are also on [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases). Choose the file that matches your device.
+Packages are also on [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases). Choose the file that matches your device. File names carry the version and the build, as in `GhostRemote-1.6.43-456.ipa`.
 
 | Device | Package |
 | --- | --- |
 | iPhone or iPad on custom firmware, [roothide](https://github.com/roothide) | `iphoneos-arm64e` |
 | iPhone or iPad on custom firmware, rootless (`/var/jb`) | `iphoneos-arm64` |
-| Mac | `iGhostVT-<version>-macos-notarized.zip` |
-| iPhone or iPad without custom firmware, to reach the devices above | `GhostRemote-<version>.ipa` (see [Ghost Remote](#ghost-remote)) |
+| Mac | `iGhostVT-<version>-<build>-macos-notarized.zip` |
+| iPhone or iPad without custom firmware, to reach the devices above | `GhostRemote-<version>-<build>.ipa` (see [Ghost Remote](#ghost-remote)) |
 
 Requires iOS 15 or later, or macOS 13 or later.
 
@@ -30,7 +30,7 @@ Requires iOS 15 or later, or macOS 13 or later.
 
 Unzip the archive, drag `iGhostVT.app` into **Applications**, then open it from there. The app uses a background helper to run your sessions. If approval is requested, follow the app’s prompt to enable it in System Settings.
 
-This build is signed and notarized, so it opens without extra steps, and it updates itself: choose **Check for Updates…** in the iGhostVT menu. Releases also include `iGhostVT-<version>-macos.zip`, which is ad-hoc signed and does not update itself. If macOS refuses to open that one:
+This build is signed and notarized, so it opens without extra steps, and it updates itself: choose **Check for Updates…** in the iGhostVT menu. Releases also include `iGhostVT-<version>-<build>-macos.zip`, which is ad-hoc signed and does not update itself. If macOS refuses to open that one:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/iGhostVT.app
@@ -42,7 +42,7 @@ Ghost Remote is iGhostVT's remote access on its own, for an iPhone or iPad witho
 
 **`https://owngoal-dev.github.io/iGhostVT/altstore.json`**
 
-or install `GhostRemote-<version>.ipa` from [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) with Sideloadly or your own certificate. Turn on remote access on the other device, then tap **+** in Ghost Remote and pair with the code it shows. Both need the same release line: the first two numbers of the version match.
+or install `GhostRemote-<version>-<build>.ipa` from [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) with Sideloadly or your own certificate. Turn on remote access on the other device, then tap **+** in Ghost Remote and pair with the code it shows. Both need the same release line: the first two numbers of the version match.
 
 ## Features
 

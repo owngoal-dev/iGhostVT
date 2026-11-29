@@ -185,8 +185,9 @@ whose peer stops acknowledging data is closed after 25 seconds.
 The image tag `1` is relay protocol version 1. It follows the protocol, not
 iGhostVT: an app update does not need a new relay unless the protocol
 changes, and then the release notes say so and the tag becomes `2`. Each
-iGhostVT release also tags the image with its own version (`1.4.0`) and
-`latest`; all of them point at the image CI built and tested for that commit.
+iGhostVT release also tags the image with its own release, the version and
+the build (`1.6.43-456`), and `latest`; all of them point at the image CI
+built and tested for that commit.
 
 ## Building
 

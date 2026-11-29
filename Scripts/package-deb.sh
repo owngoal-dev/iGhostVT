@@ -56,7 +56,17 @@ for input in "$control_template" "$app_entitlements" "$daemon_entitlements" \
 done
 [[ "$output_deb" == *.deb ]] || { echo "error: output must end in .deb" >&2; exit 64; }
 [[ "$package_id" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || { echo "error: invalid package id" >&2; exit 64; }
-[[ "$version" =~ ^[0-9A-Za-z.+:~_-]+$ ]] || { echo "error: invalid version" >&2; exit 64; }
+# The release id, `<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>`: as a Debian
+# version the marketing version is the upstream part and the build the
+# revision, so a routine release (the build alone moves) still sorts above
+# the one before it, and above a plain `x.y.z` from before the build joined
+# the version — dpkg reads a missing revision as 0.
+[[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] || {
+    echo "error: version must be the release id <x.y.z>-<build>, like 1.6.43-456 (got '$version')" >&2
+    exit 64
+}
+marketing_version="${BASH_REMATCH[1]}"
+build_number="${BASH_REMATCH[2]}"
 [[ "$architecture" =~ ^[A-Za-z0-9][A-Za-z0-9-]+$ ]] || { echo "error: invalid architecture" >&2; exit 64; }
 [[ "$install_prefix" =~ ^(/[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || { echo "error: invalid install prefix" >&2; exit 64; }
 case "$architecture:$install_prefix" in
@@ -83,10 +93,16 @@ bundle_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ap
 }
 
 # The package version comes from Configuration/Version.xcconfig, which is also
-# what the app was built with — refuse to ship a .deb that disagrees.
+# what the app was built with — refuse to ship a .deb that disagrees, in the
+# marketing version or in the build.
 app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_bundle/Info.plist")"
-[[ "$app_version" == "$version" ]] || {
+[[ "$app_version" == "$marketing_version" ]] || {
     echo "error: app version '$app_version' does not match package version '$version'" >&2
+    exit 65
+}
+app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_bundle/Info.plist")"
+[[ "$app_build" == "$build_number" ]] || {
+    echo "error: app build '$app_build' does not match package version '$version'" >&2
     exit 65
 }
 
@@ -98,6 +114,12 @@ app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$
 }
 
 output_name="$(basename "$output_deb")"
+# The name package managers and the release both know it by, and what the
+# control file says: <Package>_<Version>_<Architecture>.deb.
+[[ "$output_name" == "${package_id}_${version}_${architecture}.deb" ]] || {
+    echo "error: $output_name is not named ${package_id}_${version}_${architecture}.deb, as its control file will say" >&2
+    exit 64
+}
 mkdir -p "$(dirname "$output_deb")"
 output_directory="$(cd "$(dirname "$output_deb")" && pwd -P)"
 output_deb="$output_directory/$output_name"

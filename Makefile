@@ -51,11 +51,18 @@ VERSION_CONFIG      := $(CONFIG_DIR)/Version.xcconfig
 xcconfig_setting     = $(strip $(shell awk -F= '$$1 ~ /^[[:space:]]*$(1)[[:space:]]*$$/ { gsub(/[[:space:]]/, "", $$2); print $$2; exit }' "$(VERSION_CONFIG)"))
 APP_VERSION         := $(call xcconfig_setting,MARKETING_VERSION)
 BUILD_NUMBER        := $(call xcconfig_setting,CURRENT_PROJECT_VERSION)
-DEB_OUTPUT          ?= $(ROOT_DIR)/build/Packages/$(PACKAGE_ID)_$(APP_VERSION)_$(PACKAGE_ARCHITECTURE).deb
+# The release id, <MARKETING_VERSION>-<CURRENT_PROJECT_VERSION> (1.6.43-456):
+# the tag is v<id>, every asset is named with it, and it is the package's
+# Debian Version. A routine release raises the build alone (AGENTS.md,
+# "Versions"), so the marketing version cannot tell two releases apart.
+# Read when a recipe runs, not when the Makefile is: `build` bumps the build
+# first (bump-build), and a package is named for the build it carries.
+RELEASE_ID           = $(call xcconfig_setting,MARKETING_VERSION)-$(call xcconfig_setting,CURRENT_PROJECT_VERSION)
+DEB_OUTPUT          ?= $(ROOT_DIR)/build/Packages/$(PACKAGE_ID)_$(RELEASE_ID)_$(PACKAGE_ARCHITECTURE).deb
 # Ghost Remote: the remote-only client for devices without custom firmware.
 GHOST_REMOTE_SCHEME := GhostRemote
 GHOST_REMOTE_APP    := $(PRODUCTS_DIR)/GhostRemote.app
-IPA_OUTPUT          ?= $(ROOT_DIR)/build/Packages/GhostRemote-$(APP_VERSION).ipa
+IPA_OUTPUT          ?= $(ROOT_DIR)/build/Packages/GhostRemote-$(RELEASE_ID).ipa
 
 XCODEBUILD_WRAPPER  := $(ROOT_DIR)/Scripts/run-xcodebuild.sh
 DEB_PACKAGER        := $(ROOT_DIR)/Scripts/package-deb.sh
@@ -111,7 +118,7 @@ ifeq ($(BUILD_NUMBER),)
 $(error CURRENT_PROJECT_VERSION is missing from Configuration/Version.xcconfig)
 endif
 
-.PHONY: all help print-version print-build-number print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-zip-check mac-zip mac-update-from-github release clean
+.PHONY: all help print-version print-build-number print-release-id print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-zip-check mac-zip mac-update-from-github release clean
 
 all: deb
 
@@ -134,9 +141,10 @@ help:
 	@echo "  mac-daemon-uninstall  Unload and remove the macOS LaunchAgent"
 	@echo "  mac-zip     Build, sign, and zip the distributable macOS app (MAC_ZIP_IDENTITY=$(MAC_ZIP_IDENTITY))"
 	@echo "  mac-zip-check  Validate the macOS packaging inputs"
-	@echo "  mac-update-from-github  Download a GitHub macOS zip, re-sign it with a local Developer ID if one exists, and replace /Applications/iGhostVT.app (TAG=vX.Y.Z)"
-	@echo "  release     Bump, tag, wait for the GitHub Release, dispatch and verify the APT repo (VERSION=x.y.z [BUILD=n] [INSTALL=1])"
-	@echo "  set-version Write VERSION=x.y.z [BUILD=n] into Configuration/Version.xcconfig"
+	@echo "  mac-update-from-github  Download a GitHub macOS zip, re-sign it with a local Developer ID if one exists, and replace /Applications/iGhostVT.app (TAG=vX.Y.Z-N)"
+	@echo "  release     Raise the build, tag v<x.y.z>-<build>, wait for the GitHub Release, dispatch and verify the APT repo ([BUILD=n] [VERSION=x.y.z, only for a marketing bump] [INSTALL=1])"
+	@echo "  set-version Write [VERSION=x.y.z] [BUILD=n] into Configuration/Version.xcconfig"
+	@echo "  print-release-id  The release id the tag and every asset carry: <MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>"
 	@echo "  clean       Remove derived data and generated packages"
 
 print-version:
@@ -145,20 +153,25 @@ print-version:
 print-build-number:
 	@echo "$(BUILD_NUMBER)"
 
+print-release-id:
+	@echo "$(RELEASE_ID)"
+
 print-deb-path:
 	@echo "$(DEB_OUTPUT)"
 
 print-mac-zip-path:
 	@echo "$(MAC_ZIP_OUTPUT)"
 
+# VERSION defaults to the marketing version already there: a routine release
+# writes the build alone (`make set-version BUILD=456`).
 set-version:
-	@test -n "$(VERSION)" || { echo "usage: make set-version VERSION=1.2.3 [BUILD=42]" >&2; exit 64; }
-	@"$(VERSION_APPLIER)" "$(VERSION)" $(BUILD)
+	@test -n "$(VERSION)$(BUILD)" || { echo "usage: make set-version [VERSION=1.2.3] [BUILD=42]" >&2; exit 64; }
+	@"$(VERSION_APPLIER)" "$(or $(VERSION),$(APP_VERSION))" $(BUILD)
 
 # Every local build gets its own number, so a device can say which build it
 # runs. CI is exempt: it builds the number the commit carries — the release
-# commit's is the release's — and a bump there would ship an artifact that
-# disagrees with the tag.
+# commit's is the release's (v<x.y.z>-<build>) — and a bump there would ship
+# an artifact that disagrees with the tag.
 bump-build:
 	@if [ -n "$${CI:-}" ]; then echo "==> CI: keeping build $(BUILD_NUMBER)"; else \
 		"$(VERSION_APPLIER)" "$(APP_VERSION)" $$(( $(BUILD_NUMBER) + 1 )) >/dev/null; \
@@ -200,6 +213,11 @@ check:
 	done
 	@[[ "$(APP_VERSION)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] || { echo "error: MARKETING_VERSION must look like 1.2.3, got '$(APP_VERSION)'" >&2; exit 65; }
 	@[[ "$(BUILD_NUMBER)" =~ ^[1-9][0-9]{0,8}$$ ]] || { echo "error: CURRENT_PROJECT_VERSION must be a positive integer of at most nine digits (ReleaseVersion reads no more), got '$(BUILD_NUMBER)'" >&2; exit 65; }
+	@# The .deb is <Package>_<release id>_<Architecture>.deb and its control
+	@# file's Version is the same release id: package-deb.sh fills @VERSION@
+	@# with the id it is handed and refuses a name that says otherwise.
+	@grep -qxF 'Version: @VERSION@' "$(CONTROL_TEMPLATE)" \
+		|| { echo "error: Packaging/DEBIAN/control must say 'Version: @VERSION@' — the release id ($(RELEASE_ID)) the package is named for" >&2; exit 65; }
 	@for script in postinst prerm postrm; do \
 		sh -n "$(ROOT_DIR)/Packaging/DEBIAN/$$script" || { echo "error: Packaging/DEBIAN/$$script does not parse" >&2; exit 65; }; \
 	done
@@ -459,7 +477,7 @@ deb: build
 		"$(LAUNCH_DAEMON)" \
 		"$(DEB_OUTPUT)" \
 		"$(PACKAGE_ID)" \
-		"$(APP_VERSION)" \
+		"$(RELEASE_ID)" \
 		"$(PACKAGE_ARCHITECTURE)" \
 		"$(PACKAGE_PREFIX)" \
 		"$(DEB_DEPENDS)"
@@ -584,7 +602,7 @@ MAC_ZIP_APP_BUNDLE  := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATIO
 MAC_ZIP_DAEMON      := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvtd
 MAC_ZIP_DAEMON_IO   := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvtd-io
 MAC_ZIP_CLI         := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvt-cli
-MAC_ZIP_OUTPUT      ?= $(ROOT_DIR)/build/Packages/iGhostVT-$(APP_VERSION)-macos.zip
+MAC_ZIP_OUTPUT      ?= $(ROOT_DIR)/build/Packages/iGhostVT-$(RELEASE_ID)-macos.zip
 
 MAC_XCODEBUILD := $(UNSIGNED_XCODEBUILD) \
 	ARCHS="$(MAC_ARCHS)" \
@@ -642,7 +660,7 @@ mac-zip: mac-zip-check
 		"$(MAC_APP_ENTITLEMENTS)" \
 		"$(MAC_DAEMON_ENTITLEMENTS)" \
 		"$(MAC_ZIP_OUTPUT)" \
-		"$(APP_VERSION)" \
+		"$(RELEASE_ID)" \
 		"$(MAC_ZIP_IDENTITY)"
 
 # Install the GitHub Release macOS zip over /Applications/iGhostVT.app.
@@ -654,15 +672,17 @@ mac-update-from-github:
 	@test -x "$(MAC_UPDATE_FROM_GITHUB)" || { echo "error: mac-update-from-github.sh is not executable" >&2; exit 66; }
 	@"$(MAC_UPDATE_FROM_GITHUB)" $(TAG)
 
-# The whole cut, end to end: version bump → commit → tag → the GitHub
-# Release run → all six assets → the APT repository actually serving the
-# version (the APT run's own conclusion is advisory — its verify step has
-# raced the CDN cache). INSTALL=1 finishes by replacing
+# The whole cut, end to end: build bump → commit → tag v<x.y.z>-<build> →
+# the GitHub Release run → all six assets → the APT repository actually
+# serving the release (the APT run's own conclusion is advisory — its verify
+# step has raced the CDN cache). A routine release is `make release`: the
+# marketing version stays, the build goes up by one (BUILD=n to pick it).
+# VERSION=x.y.z is the marketing bump, which is rare and never lower
+# (AGENTS.md, "Versions"). INSTALL=1 finishes by replacing
 # /Applications/iGhostVT.app with the published zip (Touch ID).
 release:
 	@test -x "$(RELEASE_SH)" || { echo "error: release.sh is not executable" >&2; exit 66; }
-	@test -n "$(VERSION)" || { echo "usage: make release VERSION=x.y.z [BUILD=n] [INSTALL=1]" >&2; exit 64; }
-	@INSTALL="$(INSTALL)" "$(RELEASE_SH)" "$(VERSION)" $(BUILD)
+	@INSTALL="$(INSTALL)" "$(RELEASE_SH)" "$(or $(VERSION),$(APP_VERSION))" $(BUILD)
 
 clean:
 	rm -rf "$(DERIVED_DATA)"

@@ -10,12 +10,12 @@ import Foundation
 /// (`CFBundleVersion`).
 ///
 /// A routine release raises only the build — the marketing version moves
-/// only once the App Store sells it and takes no more builds for it — so a
-/// check that compared marketing versions alone would never find the next
-/// release. A release's id is `x.y.z-build` (`1.6.43-456`): the tag is `v`
-/// and the id, and every asset is named with it. A tag from before the build
-/// joined it (`v1.6.43`) carries no build and counts as build 0, so every
-/// release of the same marketing version that has one is newer than it.
+/// rarely, and the App Store build keeps its own — so a check that compared
+/// marketing versions alone would never find the next release. A
+/// release's id is `x.y.z-build` (`1.6.43-456`): the tag is `v` and the id,
+/// and every asset is named with it. A tag from before the build joined it
+/// (`v1.6.43`) carries no build and counts as build 0, so every release of
+/// the same marketing version that has one is newer than it.
 /// 1.6.43 (build 455) was the last of those on purpose: the checks of 1.6.42
 /// and earlier split a tag on `.` alone, read `43-456` as no number, and
 /// would never have offered a tag with a build — a plain `v1.6.43` they

@@ -1,4 +1,5 @@
-# Tag vX.Y.Z → the packages CI built for the tagged commit, published.
+# Tag v<x.y.z>-<build> → the packages CI built for the tagged commit,
+# published.
 #
 # Nothing is tested, compiled or packaged here. The push of the commit to
 # main ran `ci.yml`: the roothide, rootless and macOS packages and Ghost
@@ -8,21 +9,25 @@
 # it. What ships is the file CI verified, not a second build of the same
 # commit.
 #
-# The commit says its version (`make set-version`, the release note, then the
-# tag), and the packages CI built are named for it: when they are not named
-# for the tag, the checksum step below finds nothing and nothing is
-# published.
+# The commit says its release (`make set-version`, the release note, then the
+# tag): the release id, `<version>-<build>` (1.6.43-456), since a routine
+# release raises the build alone (AGENTS.md, "Versions"). The packages CI
+# built are named for it: when they are not named for the tag, the checksum
+# step below finds nothing and nothing is published. The release is titled
+# `<version> (<build>)`, 1.6.43 (456), and its note is
+# `Documents/Releases/<release id>.md`.
 #
 # The tag and the branch usually arrive together, so the run may not exist
 # yet when this starts, and it is waited for. A commit that never reached
 # main has no run: dispatch CI on the tag (`gh workflow run ci.yml --ref
-# vX.Y.Z`), which is also the way back once the artifact is past its thirty
-# days, and re-run this. Publishing by hand, when the files arrived some
-# other way, is `Scripts/publish-release.sh`.
+# vX.Y.Z-N`), which is also the way back once the artifact is past its
+# thirty days, and re-run this. Publishing by hand, when the files arrived
+# some other way, is `Scripts/publish-release.sh`.
 #
 # The relay image is the same: CI pushed `ighostvt-relay:sha-<commit>`, and
-# the release only gives that digest its release tags — the version, the
-# relay protocol's major tag (`1`, which `compose.yml` pulls), and `latest`.
+# the release only gives that digest its release tags — the release id
+# (1.6.43-456), the relay protocol's major tag (`1`, which `compose.yml`
+# pulls), and `latest`.
 # `relay-image.txt` records the digest, and `compose.yml` is the file CI
 # handed over in the artifact, not the checkout's.
 
@@ -31,7 +36,9 @@ name: Release
 on:
   push:
     tags:
-      - "v[0-9]*.[0-9]*.[0-9]*"
+      # v1.6.43-456. The glob is loose — `*` matches dots and dashes too —
+      # and the publish job reads the tag strictly before anything else.
+      - "v[0-9]*.[0-9]*.[0-9]*-[0-9]*"
   workflow_dispatch:
 
 # One release per tag, and it is never cancelled: a half-uploaded set of
@@ -53,6 +60,26 @@ jobs:
     steps:
       - name: Check out iGhostVT
         uses: actions/checkout@v7
+
+      # v<x.y.z>-<build>, nothing else, and the commit has to say the same
+      # release: its packages are named for it.
+      - name: Read the release
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] \
+            || { echo "::error::$GITHUB_REF_NAME is not a release tag, v<x.y.z>-<build> (v1.6.43-456)"; exit 1; }
+          version="${BASH_REMATCH[1]}"
+          build="${BASH_REMATCH[2]}"
+          committed="$(sed -n 's/^MARKETING_VERSION *= *//p' Configuration/Version.xcconfig)-$(sed -n 's/^CURRENT_PROJECT_VERSION *= *//p' Configuration/Version.xcconfig)"
+          [ "$committed" = "$version-$build" ] \
+            || { echo "::error::$GITHUB_REF_NAME tags a commit whose release is $committed"; exit 1; }
+          {
+            echo "id=$version-$build"
+            echo "version=$version"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
 
       # The newest run on the commit that a push or a dispatch started; a pull
       # request's run names its packages for the merge commit, not this one.
@@ -97,9 +124,10 @@ jobs:
       - name: Tag the relay image CI built
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="$RELEASE_ID"
           owner="$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY_OWNER")"
           image="ghcr.io/$owner/ighostvt-relay"
           protocol="$(sed -n 's/^const Version = \([0-9][0-9]*\)$/\1/p' Relay/internal/protocol/protocol.go)"
@@ -123,11 +151,13 @@ jobs:
       # attached it — the .deb fetchers read `SHA256SUMS` alone.
       - name: Verify the packages and write the release checksums
         working-directory: build/Packages
+        env:
+          RELEASE_ID: ${{ steps.release.outputs.id }}
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS
           sha256sum --check SHA256SUMS.macos
-          version="${GITHUB_REF_NAME#v}"
+          version="$RELEASE_ID"
           sha256sum \
             "wiki.qaq.ighostvt_${version}_iphoneos-arm64e.deb" \
             "wiki.qaq.ighostvt_${version}_iphoneos-arm64.deb" \
@@ -143,15 +173,17 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          RELEASE_TITLE: ${{ steps.release.outputs.version }} (${{ steps.release.outputs.build }})
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="$RELEASE_ID"
           notes="$RUNNER_TEMP/ighostvt-release.md"
           if [ -f "Documents/Releases/$version.md" ]; then
             cp "Documents/Releases/$version.md" "$notes"
           else
             cat > "$notes" <<NOTES
-          iGhostVT $version, for roothide and rootless (/var/jb) bootstraps and for the Mac.
+          iGhostVT $RELEASE_TITLE, for roothide and rootless (/var/jb) bootstraps and for the Mac.
 
           The Mac app is ad-hoc signed; clear its quarantine once with \`xattr -dr com.apple.quarantine /Applications/iGhostVT.app\`.
 
@@ -181,7 +213,7 @@ jobs:
               gh release edit "$GITHUB_REF_NAME" --notes-file "$notes" || return 1
             else
               gh release create "$GITHUB_REF_NAME" --verify-tag \
-                --title "iGhostVT $version" --notes-file "$notes" "${files[@]}" || return 1
+                --title "$RELEASE_TITLE" --notes-file "$notes" "${files[@]}" || return 1
             fi
           }
           for attempt in 1 2 3 4 5; do

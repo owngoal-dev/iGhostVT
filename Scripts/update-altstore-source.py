@@ -6,16 +6,23 @@
 The checked-in source holds what never changes (names, descriptions, the
 icon). The Pages run fills in the rest from GitHub's releases, the way the
 depiction's changelog is filled: one entry under `versions` for every recent
-release that carries `GhostRemote-<version>.ipa`, newest first, and the same
+release that carries `GhostRemote-<release id>.ipa`, newest first, and the same
 newest entry again in the pre-2.0 fields (`version`, `downloadURL`, …) that
 SideStore and older AltStore read.
+
+A release is tagged v<version>-<build>, v1.6.43-456, and its assets carry the
+id without the v; one from before the build joined the tag (v1.6.43) carries
+the version alone. A routine release raises the build alone, so entries share
+a `version` and differ in `buildVersion` — AltStore 2 tells versions apart by
+the two together.
 
 AltStore 2 refuses an install whose app disagrees with the source, so each
 entry is read off the .ipa itself rather than assumed: the bundle id must be
 the source's, the version and build are the bundle's, `minOSVersion` is its
 `MinimumOSVersion`, and the newest bundle's usage descriptions become
 `appPermissions.privacy`. CI already refuses an .ipa with entitlements, so
-that list stays empty.
+that list stays empty. The version must be the tag's, and so must the build
+when the tag carries one.
 """
 
 import argparse
@@ -30,6 +37,8 @@ import zipfile
 
 API = "https://api.github.com"
 MAX_VERSIONS = 8
+# v1.6.43-456, or v1.6.43 from before the build joined the tag.
+RELEASE_TAG = re.compile(r"v?(?P<version>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?P<build>[0-9]+))?")
 
 
 def request(url, accept="application/vnd.github+json"):
@@ -73,7 +82,11 @@ def main():
     for release in releases:
         if release.get("draft") or release.get("prerelease"):
             continue
+        match = RELEASE_TAG.fullmatch(release["tag_name"])
+        if match is None:
+            continue
         tag = release["tag_name"].removeprefix("v")
+        version, build = match["version"], match["build"]
         asset = next((a for a in release["assets"] if a["name"] == f"GhostRemote-{tag}.ipa"), None)
         if asset is None:
             continue
@@ -83,12 +96,14 @@ def main():
         info = bundle_info(ipa)
         if info.get("CFBundleIdentifier") != app["bundleIdentifier"]:
             raise SystemExit(f"error: {asset['name']} is {info.get('CFBundleIdentifier')}, not {app['bundleIdentifier']}")
-        if info.get("CFBundleShortVersionString") != tag:
+        if info.get("CFBundleShortVersionString") != version:
             raise SystemExit(f"error: {asset['name']} says version {info.get('CFBundleShortVersionString')}")
+        if build is not None and str(info.get("CFBundleVersion")) != build:
+            raise SystemExit(f"error: {asset['name']} says build {info.get('CFBundleVersion')}")
         if not versions:
             privacy = {k: v for k, v in sorted(info.items()) if re.fullmatch(r"NS\w+UsageDescription", k)}
         versions.append({
-            "version": tag,
+            "version": version,
             "buildVersion": str(info["CFBundleVersion"]),
             "date": release["published_at"],
             "localizedDescription": notes(release.get("body")),
@@ -96,7 +111,7 @@ def main():
             "size": asset["size"],
             "minOSVersion": info.get("MinimumOSVersion", "15.0"),
         })
-        print(f"{tag} build {info['CFBundleVersion']}: {asset['browser_download_url']}")
+        print(f"{version} build {info['CFBundleVersion']}: {asset['browser_download_url']}")
         if len(versions) == MAX_VERSIONS:
             break
 

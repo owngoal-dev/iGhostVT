@@ -3,7 +3,8 @@
 #
 #   mac-update-from-github.sh [tag]
 #
-# Tag defaults to the latest release. The zip CI attaches is ad-hoc, so
+# Tag defaults to the latest release; one is v<version>-<build>
+# (v1.6.43-456), and its assets are named for the id without the v. The zip CI attaches is ad-hoc, so
 # Gatekeeper quarantine has to come off; a live helper pins Background Task
 # Management to the old cdhash, so the running app has to quit and the old
 # agent has to go *before* the bundle is swapped. When the keychain holds a
