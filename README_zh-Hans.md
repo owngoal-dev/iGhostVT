@@ -15,14 +15,14 @@
 
 **[apt.owngoal.dev](https://apt.owngoal.dev/)**
 
-也可从 [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) 下载。请选择与设备匹配的文件。
+也可从 [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) 下载。请选择与设备匹配的文件。文件名包含版本号和构建号，例如 `GhostRemote-1.6.43-456.ipa`。
 
 | 设备 | 软件包 |
 | --- | --- |
 | 运行自定义固件的 iPhone 或 iPad，[roothide](https://github.com/roothide) | `iphoneos-arm64e` |
 | 运行自定义固件的 iPhone 或 iPad，rootless（`/var/jb`） | `iphoneos-arm64` |
-| Mac | `iGhostVT-<version>-macos-notarized.zip` |
-| 未运行自定义固件的 iPhone 或 iPad，用来连接上面这些设备 | `GhostRemote-<version>.ipa`（见 [Ghost Remote](#ghost-remote)） |
+| Mac | `iGhostVT-<version>-<build>-macos-notarized.zip` |
+| 未运行自定义固件的 iPhone 或 iPad，用来连接上面这些设备 | `GhostRemote-<version>-<build>.ipa`（见 [Ghost Remote](#ghost-remote)） |
 
 需要 iOS 15 或更高版本，或 macOS 13 或更高版本。
 
@@ -30,7 +30,7 @@
 
 解压后将 `iGhostVT.app` 拖入**应用程序**，再从该位置打开。应用通过后台辅助程序运行终端会话。如需授权，请按应用提示在系统设置中启用。
 
-这个版本经过签名和公证，打开时无需额外操作，并且可以自行更新：在 iGhostVT 菜单中选择**检查更新…**。发布页还提供 `iGhostVT-<version>-macos.zip`，它只有 ad-hoc 签名，不能自行更新。如果 macOS 拒绝打开它：
+这个版本经过签名和公证，打开时无需额外操作，并且可以自行更新：在 iGhostVT 菜单中选择**检查更新…**。发布页还提供 `iGhostVT-<version>-<build>-macos.zip`，它只有 ad-hoc 签名，不能自行更新。如果 macOS 拒绝打开它：
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/iGhostVT.app
@@ -42,7 +42,7 @@ Ghost Remote 是单独拿出来的 iGhostVT 远程访问，给未运行自定义
 
 **`https://owngoal-dev.github.io/iGhostVT/altstore.json`**
 
-也可以从 [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) 下载 `GhostRemote-<version>.ipa`，用 Sideloadly 或你自己的证书安装。在另一台设备上打开远程访问，然后在 Ghost Remote 中轻点 **+**，输入它显示的配对码。两边需要同一个发布线：版本号的前两位相同。
+也可以从 [GitHub Releases](https://github.com/owngoal-dev/iGhostVT/releases) 下载 `GhostRemote-<version>-<build>.ipa`，用 Sideloadly 或你自己的证书安装。在另一台设备上打开远程访问，然后在 Ghost Remote 中轻点 **+**，输入它显示的配对码。两边需要同一个发布线：版本号的前两位相同。
 
 ## 功能
 

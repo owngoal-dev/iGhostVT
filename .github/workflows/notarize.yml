@@ -1,5 +1,7 @@
 # A published release → its Mac zip signed with Developer ID, notarized, and
-# attached beside it as iGhostVT-<version>-macos-notarized.zip.
+# attached beside it as iGhostVT-<release id>-macos-notarized.zip — the id
+# its tag carries, 1.6.43-456 for v1.6.43-456 (a release from before the
+# build joined the tag, v1.6.43, is 1.6.43).
 #
 # Nothing is compiled. Release published the zip CI built; this downloads that
 # file, checks it against the release's SHA256SUMS.macos, and changes only its
@@ -22,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release to notarize (vX.Y.Z)
+        description: The release to notarize (vX.Y.Z-N, or vX.Y.Z for one from before the build joined the tag)
         required: true
 
 # One notarization per tag, never cancelled halfway through an upload.
@@ -48,7 +50,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           tag="${INPUT_TAG:-$RUN_REF}"
-          if [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
             echo "tag=v${tag#v}" >> "$GITHUB_OUTPUT"
           else
             echo "No release tag in '${tag}'; nothing to notarize." >> "$GITHUB_STEP_SUMMARY"

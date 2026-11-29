@@ -3,8 +3,10 @@
 # Writes the marketing version (and optionally the build number) into
 # Configuration/Version.xcconfig, the single source of truth consumed by the
 # Xcode project, the Debian control file, and the packaged .deb file name.
-# The build is the one that ships (CI never overrides it), and it only ever
-# rises (AGENTS.md, "Versions").
+# The two together are the release id, <version>-<build> (1.6.43-456), which
+# the tag, the assets and the package's Debian Version all carry. A routine
+# release raises the build alone, and the build only ever rises (AGENTS.md,
+# "Versions").
 
 set -Eeuo pipefail
 

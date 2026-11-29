@@ -2,7 +2,7 @@
 # Installs iGhostVT on a Mac without anyone at it, for one user, and can
 # turn remote access on, give it a relay, and print a pairing code.
 #
-#   sudo mac-install.sh [--user NAME] [--tag vX.Y.Z | --zip PATH]
+#   sudo mac-install.sh [--user NAME] [--tag vX.Y.Z-N | --zip PATH]
 #                       [--relay FILE.vtrpsc] [--pair] [--no-open-at-login]
 #
 # Root is used for one thing: putting the bundle in /Applications, owned by
@@ -14,9 +14,10 @@
 #
 #   --user               whose iGhostVT this is; defaults to the user who
 #                        ran sudo, else whoever is at the console
-#   --tag                a release to install; defaults to the latest. Only
-#                        the notarized zip is taken, checked against the
-#                        release's SHA256SUMS.macos and Gatekeeper's verdict
+#   --tag                a release to install (v1.6.43-456); defaults to
+#                        the latest. Only the notarized zip is taken,
+#                        checked against the release's SHA256SUMS.macos
+#                        and Gatekeeper's verdict
 #   --zip                a zip already on disk (a local `make mac-zip`);
 #                        its signature is verified, notarization is not
 #                        required

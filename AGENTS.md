@@ -19,21 +19,38 @@ which launchd never sized — so a session's buffers cannot jetsam the daemon.
   `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in the pbxproj silently
   shadows them and ships the wrong build number. `make check` rejects this —
   keep it that way, and watch for Xcode injecting these keys back.
-- **`CURRENT_PROJECT_VERSION` is the build that ships, and it only rises.**
-  CI builds the committed number and never overrides it; upstream's
+- **A release is `<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>`**, the
+  release id (`1.6.43-456`, `make print-release-id`), and a routine release
+  raises `CURRENT_PROJECT_VERSION` alone (`make release`).
+  `CURRENT_PROJECT_VERSION` is the build that ships, and it only rises:
+  CI builds the committed number and never overrides it, and upstream's
   releases and the App Store build's uploads share one counter, one up a
   release (`release.sh` refuses a build that is not above the current).
   Up to 1.6.42 CI numbered the build from its own runs (run number plus
-  100; 1.6.42 shipped build 454, though the file said 182); 1.6.43 is
-  build 455. Every update check orders releases with `ReleaseVersion`
-  (`Shared/Protocol/ReleaseVersion.swift`): the marketing version, then the
-  build — the installed `CFBundleShortVersionString` and `CFBundleVersion`
-  against the tag, which may carry the build (`v1.6.43-456`) or not
-  (`v1.6.43`, read as build 0). **1.6.43 is tagged `v1.6.43` on purpose,
-  with every asset named as before:** the checks of 1.6.42 and earlier
-  (`UpdateCheck`, `MacUpdater`) split the tag on `.` alone and would read a
-  build-carrying tag as no version at all, so the release that brings them
-  `ReleaseVersion` has to be one they can see. The release line on the wire
+  100; 1.6.42 shipped build 454, though the file said 182). The id is the
+  tag (`v1.6.43-456`), every asset's name (the debs, the dSYM zips,
+  `GhostRemote-1.6.43-456.ipa`, the Mac zip, its dSYMs and its notarized
+  copy), the release note (`Documents/Releases/1.6.43-456.md`), the relay
+  image's release tag, and the .deb's Debian `Version` — dpkg splits it at
+  the hyphen and reads the build as the revision, so 1.6.43-456 sorts above
+  1.6.43-455 and above a plain 1.6.43 (no revision is 0). The GitHub
+  Release is titled `1.6.43 (456)`. **1.6.43 (build 455) was the last
+  release without the build in its id** — tag `v1.6.43`, assets named
+  `…-1.6.43…`, title `iGhostVT 1.6.43`: the checks of 1.6.42 and earlier
+  (`UpdateCheck`, `MacUpdater`) split the tag on `.` alone and read
+  `43-456` as no number, so the release that brought them `ReleaseVersion`
+  had to be one they could see. A client still on 1.6.42 or earlier sees
+  no release after it and updates through the APT repository, AltStore, or
+  by hand (`Scripts/mac-install.sh`, `make mac-update-from-github`).
+  Upstream's `MARKETING_VERSION` moves rarely — `make release
+  VERSION=x.y.z`, then back to raising the build alone; the builds go on
+  rising across it. The App Store build keeps its own marketing version
+  (its sync pins it, 1.6.42 while upstream is 1.6.43) and uploads
+  upstream's build number. Every update check orders releases with
+  `ReleaseVersion` (`Shared/Protocol/ReleaseVersion.swift`): the marketing
+  version, then the build — the installed `CFBundleShortVersionString` and
+  `CFBundleVersion` against the tag's, a tag without the build
+  (`v1.6.43`) reading as build 0. The release line on the wire
   (`RemoteAccess.wireVersion`, `x.y.0`) does not change with any of it.
 - **The app never spawns processes.** `ighostvtd-io` forks the shells
   (`forkpty`+`execve`), and on the Mac the three tools its update needs
@@ -359,15 +376,15 @@ which launchd never sized — so a session's buffers cannot jetsam the daemon.
   container image follows the same rule: CI pushes
   `ghcr.io/<owner>/ighostvt-relay:sha-<commit>` (every event but a pull
   request), and the Release run only gives that digest its release tags
-  (`x.y.z`, the relay protocol's version, `latest`), records it in
-  `relay-image.txt`, and attaches the `compose.yml` CI handed over.
-  `release.sh` checks the version tag names the digest CI built.
+  (the release id `x.y.z-n`, the relay protocol's version, `latest`),
+  records it in `relay-image.txt`, and attaches the `compose.yml` CI handed
+  over. `release.sh` checks the release id's tag names the digest CI built.
   Notarization follows the same rule: `notarize.yml` (Notarize) runs when a
   Release run succeeds, downloads the macOS zip that run published, checks
   it against `SHA256SUMS.macos`, and changes only its signatures
   (`Scripts/notarize-mac-release.sh`: Developer ID inside out with the
   identifiers and empty entitlements kept, hardened runtime, notarytool,
-  staple) before attaching `iGhostVT-x.y.z-macos-notarized.zip` beside the
+  staple) before attaching `iGhostVT-x.y.z-n-macos-notarized.zip` beside the
   ad-hoc one and adding its line to `SHA256SUMS.macos`. It compiles nothing. The identity and the notarytool profile
   are one keychain held in two secrets, `NOTARY_TOOLBOX_ZIP_BASE64` (a zip
   holding the `.keychain-db`) and `NOTARY_TOOLBOX_PASSWORD`; the script reads
@@ -386,9 +403,11 @@ which launchd never sized — so a session's buffers cannot jetsam the daemon.
   every other (`RemoteAccess.isCompatible`). On the wire a device says its
   line as `x.y.0` (`RemoteAccess.wireVersion`) — 1.4.0 compared the whole
   string, and `x.y.0` is what keeps a 1.4.1 acceptable to it. The build
-  number is not part of the version.
-- **The release note is a file in the repo**, `Documents/Releases/<version>.md`,
-  written before the tag: one headline sentence, one bullet per user-visible
+  number is not part of the line, so a routine release (the build alone)
+  talks to every other build of its version.
+- **The release note is a file in the repo**,
+  `Documents/Releases/<release id>.md` (`1.6.43-456.md`), written before the
+  tag: one headline sentence, one bullet per user-visible
   change with the symptom first, and a closing line naming which package to
   choose and `SHA256SUMS`. Never `--generate-notes`; the compare link it
   produces says nothing, and this text is what the Pages depiction serves as
@@ -482,8 +501,7 @@ notarized zip and nothing else: the GitHub SHA-256, `ditto -x`, `xattr -cr`
 registers the helper from a mount that is gone by the one after), then a
 `SecStaticCode` check of the bundle *and each helper binary* — valid,
 Developer ID, `notarized`, `wiki.qaq.iGhostVT` at the release's version
-(and build, when the tag names one), and the Team ID the installed copy
-carries. Same team is the whole point:
+and build, and the Team ID the installed copy carries. Same team is the whole point:
 BTM's launch constraint and every TCC grant (Documents, Local Network…)
 are keyed on it, so a same-team update keeps them and nothing re-prompts.
 It is copied beside the old one (`/Applications/.iGhostVT.app.update-<pid>`,
@@ -516,8 +534,8 @@ local re-sign) never matches the release's team and updates by hand.
 **A paired device says what it runs, and the Mac's list updates several
 at once.** From 1.6.30 every remote `hello`'s reply carries the host's
 whole release (`installedVersion`, stamped by `ighostvtd-remote` — from
-1.6.43 the version and the build, `1.6.43-455`; never `appVersion`, which
-another device reads as a release line) and whether
+1.6.43 the version and the build, `1.6.43-455`, the release id; never
+`appVersion`, which another device reads as a release line) and whether
 it updates itself (`selfUpdating`, from `MacUpdater.updatesItself`, read
 once at the helper's start: a Developer ID copy of this user's in
 `/Applications`; never a device). `RemoteDaemonLink` hands each hello's
@@ -654,8 +672,8 @@ cut from one tag.
   for the activity. A suspended app's links are down, so the activity
   shows the tabs as they were until the app comes back. The bundle id is
   rewritten by most signing tools, so nothing may depend on it.
-- CI's `package-ipa` job builds `GhostRemote-<version>.ipa` from the same
-  commit, version and build as the debs (`make ipa` seals the extension first, then the
+- CI's `package-ipa` job builds `GhostRemote-<release id>.ipa` from the
+  same commit, version and build as the debs (`make ipa` seals the extension first, then the
   app), refuses one carrying any extension but `GhostRemoteWidgets.appex`
   or any entitlement on either (a free
   certificate cannot grant it, and AltStore 2 refuses an app whose
@@ -1909,11 +1927,12 @@ the catalog's generated symbols, which is why the menu's entry is keyed
   (`…/Debug/ighostvt-cli list`) — the daemon's DEBUG admission accepts the
   CLI built beside it, and the app itself only opens sessions from
   `/Applications`, so a CLI-opened session is the quickest way to have one.
-- `make release VERSION=x.y.z` — the whole cut in one command
-  (`Scripts/release.sh`): clean-tree/main/tag preflight, `set-version`
-  (BUILD defaults to current+1 and has to be above it), `make check`, the `x.y.z` commit, the
-  tag, the push, waiting out the GitHub Release run, checking all eleven
-  assets, dispatching the APT repository build, and polling
+- `make release` — the whole cut in one command (`Scripts/release.sh`):
+  clean-tree/main/tag preflight, `set-version` (BUILD defaults to
+  current+1, and the marketing version stays; `VERSION=x.y.z` is the
+  marketing bump, above), `make check`, the `x.y.z-n` commit, the
+  `vx.y.z-n` tag, the push, waiting out the GitHub Release run, checking
+  all eleven assets, dispatching the APT repository build, and polling
   `https://apt.owngoal.dev/Packages` until the version is served — that
   poll is the acceptance test, because the APT run's own verify step has
   raced the CDN cache and reported failure after a successful deploy —

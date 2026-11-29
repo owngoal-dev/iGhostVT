@@ -3,7 +3,11 @@
 #
 #   package-mac.sh <app-bundle> <daemon-binary> <daemon-io-binary> <cli-binary> \
 #                  <agent-plist> <app-entitlements> <daemon-entitlements> \
-#                  <output-zip> <version> <sign-identity>
+#                  <output-zip> <release-id> <sign-identity>
+#
+# <release-id> is `<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` (1.6.43-456),
+# the one the release tag and every asset are named with; the bundle has to
+# say the same marketing version and build.
 #
 # The contract is the one Scripts/package-deb.sh already established: xcodebuild
 # produces *unsigned* products and the packager is the only thing that signs.
@@ -28,7 +32,7 @@ set -euo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-app_bundle="${1:?usage: $0 <app-bundle> <daemon> <daemon-io> <cli> <agent-plist> <app-ents> <daemon-ents> <output-zip> <version> <identity>}"
+app_bundle="${1:?usage: $0 <app-bundle> <daemon> <daemon-io> <cli> <agent-plist> <app-ents> <daemon-ents> <output-zip> <release-id> <identity>}"
 daemon_binary="${2:?missing daemon binary}"
 daemon_io_binary="${3:?missing daemon io binary}"
 # Built beside io by the ighostvtd scheme, which depends on both.
@@ -123,6 +127,11 @@ while IFS= read -r -d '' candidate; do
 done < <(find "$staged_app/Contents" -type f -print0)
 
 info_plist="$staged_app/Contents/Info.plist"
+[[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] \
+    || die "the release id must look like 1.6.43-456 (got '$version')"
+bundle_release="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info_plist")-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info_plist")"
+[[ "$bundle_release" == "$version" ]] \
+    || die "the app is $bundle_release, not release $version"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $minimum_system_version" "$info_plist" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $minimum_system_version" "$info_plist"
 
