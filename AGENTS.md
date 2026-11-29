@@ -2150,6 +2150,46 @@ Gotchas that bit us:
   fold's reserved region: the terminal is scrolling text, which may run
   under the fold, and its grid already follows every resize, a fold
   included (the winsize gotcha below).
+- **The bottom content ends one top gap above the bottom safe area, and
+  nothing else.** The bottom safe area is taken as the Home indicator's —
+  UIKit says nothing public about the indicator itself — and the content
+  keeps out of it; above it stands only the gap the top keeps, the
+  capsule's below the status bar: 16 pt on an iPad, whose status bar draws
+  in the top 24 of its 32 pt and the capsule stands 8 below that
+  (`TabStripBar`), 8 pt where no status bar crosses the top (a landscape
+  iPhone, the Duo). `BottomEdgeInset.contentGap` is that number, in the
+  one place. An iPad held sideways had stacked more on it: the gear's
+  40 pt target stood 8 pt off the safe area with the glyph centred in it,
+  and the terminal left the part of a row its grid did not fill under the
+  last row, so the gear drew 39–45 pt above the edge and the last row
+  33–47, against 20 pt of safe area. Now the gear's glyph and the last row
+  both end `contentGap` above it, 36 pt on that iPad, and the part of a
+  row goes above the first row (`gridInsets`), never under the last.
+  `gridInsets` counts in pixels as Ghostty does: its 2 pt of
+  `window-padding-y` is counted at 96 dpi and floored, 5 px at 2× and 8 at
+  3×, and the grid is moved a pixel short of its leftover, so rounding
+  never costs it a row; a tab whose own lines set `window-padding-y` or
+  `window-padding-balance` is only moved off the bottom. The phone's
+  bottom bar is left as it was, its capsule its own 4 pt
+  (`bottomScreenMargin`) off the safe area, as its terminal starts at the
+  top one. With a keyboard or accessory bar up the layout is the safe
+  area's, since the keys, the bar and `KeyboardState.overlap` are all
+  measured against it.
+- **The Duo's inner display held sideways keeps a bottom inset nothing is
+  in.** Its status bar and camera stand in a column down one side and it
+  has no Home indicator, yet the window reports 34 pt at the bottom: the
+  sidebar's gear stood 62 pt above the edge and the terminal's last row
+  about 45, against a title 28 pt and a capsule 8 pt below the top.
+  `BottomEdgeInset.unusedSafeArea` is that inset wherever the window has a
+  vertical bar (`verticalBarEdge`, iOS 27.1) and is wider than tall, and
+  zero everywhere else — a landscape iPhone's Home indicator does sit in
+  its inset, and the Duo's outer display and its inner one upright are
+  taller than wide. There the sidebar runs to the bottom edge (the gear
+  28 pt above it, level with the title below the top), and the terminal
+  column to 6 pt above it (`terminalMargin`) while no keyboard or
+  accessory bar is up: with Ghostty's `window-padding-y` the last row ends
+  8 pt above the edge at the least, like the capsule below the top. 8 pt
+  cost the inner display its 34th row at the default size, by 0.4 pt.
 - `SMAppService` is `macCatalyst(16.0)`, above this app's iOS 15 deployment
   target, so every call sits behind `#available`. The packager raises the
   staged bundle's `LSMinimumSystemVersion` to 13.0, since a Catalyst app built
