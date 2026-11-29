@@ -20,9 +20,9 @@ import UIKit
 /// left whatever part of a row its grid did not fill between the last row
 /// and the safe area. Now the gear's glyph and the last row both end
 /// `contentGap` above the safe area, and the part of a row goes above the
-/// first row instead (`gridInsets`). The phone layout's bar is unchanged:
-/// its capsule already stands its own 4 pt (`bottomScreenMargin`) off the
-/// safe area, as its terminal starts at the top one.
+/// first row instead (`gridInsets`). The phone layout's bar is its own:
+/// on an iPhone it ends 8 pt above the Home indicator, inside the safe
+/// area (`HomeIndicator`), as its terminal starts at the top one.
 ///
 /// iPhone Duo's inner display held so the window is wider than tall is
 /// the exception. Its status bar and camera stand in a column down one
@@ -95,9 +95,33 @@ struct BottomEdgeInset: Equatable {
         return (max(0, leftover - 1) / scale, bottom / scale)
     }
 
-    /// Ghostty's `window-padding-y`, which this app leaves at its 2 pt,
-    /// above the grid and below it, in pixels: Ghostty counts points at
-    /// 96 dpi off the Mac, and floors, so 5 px at 2×, 8 at 3×.
+    /// How far short of the terminal's right edge its grid ends, in
+    /// points: Ghostty's `window-padding-x` on the left, whole columns,
+    /// and what is left of the width (the padding on the right, and the
+    /// part of a column the width does not fill) on the right. The phone's
+    /// bottom bar ends its own margin short of where the grid ends — the
+    /// end of a rule a program draws across the terminal — rather than of
+    /// the bare edge past it. Zero without a reported grid, or where a
+    /// tab's own lines set the padding, which this does not know.
+    static func gridTrailing(
+        widthPixels: UInt32,
+        columns: UInt16,
+        cellWidthPixels: UInt32,
+        scale: CGFloat,
+        customConfiguration: String,
+    ) -> CGFloat {
+        guard columns > 0, cellWidthPixels > 0, scale > 0,
+              !GhosttyAppConfiguration.customEntries(in: customConfiguration).contains(where: {
+                  $0.key == "window-padding-x" || $0.key == "window-padding-balance"
+              })
+        else { return 0 }
+        let grid = ghosttyPaddingPixels(scale: scale) + CGFloat(columns) * CGFloat(cellWidthPixels)
+        return max(0, CGFloat(widthPixels) - grid) / scale
+    }
+
+    /// Ghostty's `window-padding-y` and `window-padding-x`, which this app
+    /// leaves at their 2 pt, in pixels: Ghostty counts points at 96 dpi
+    /// off the Mac, and floors, so 5 px at 2×, 8 at 3×.
     private static func ghosttyPaddingPixels(scale: CGFloat) -> CGFloat {
         (2 * scale * 96 / 72).rounded(.down)
     }
