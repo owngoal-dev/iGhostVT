@@ -22,13 +22,14 @@ import notify
 /// What is put in place is the release's notarized zip and nothing else,
 /// and only when every bit of it checks out: the bytes match the SHA-256
 /// GitHub reports for the asset, the bundle is `wiki.qaq.iGhostVT` at the
-/// release's version, its signature (and each helper's) is valid, a
-/// Developer ID one, notarized, and names the Team ID the installed copy
-/// carries — the same rule Background Task Management and TCC key their
-/// grants on, so nothing the person allowed is lost in the swap. A copy
-/// with no Team ID (ad-hoc, a local build) has no team to match and is
-/// `unsupported`, as is one not in `/Applications` or one this user does
-/// not own (an administrator's install), which this user cannot replace.
+/// release's version and build (`ReleaseVersion`), its signature (and each
+/// helper's) is valid, a Developer ID one, notarized, and names the Team ID
+/// the installed copy carries — the same rule Background Task Management
+/// and TCC key their grants on, so nothing the person allowed is lost in the
+/// swap. A copy with no Team ID (ad-hoc, a local build) has no team to match
+/// and is `unsupported`, as is one not in `/Applications` or one this user
+/// does not own (an administrator's install), which this user cannot
+/// replace.
 ///
 /// The swap is one `renamex_np(RENAME_SWAP)` inside `/Applications`, so the
 /// bundle is never missing or half-written. A running app is then asked to
@@ -165,6 +166,9 @@ final class MacUpdater: @unchecked Sendable {
             let tagName: String
             let assets: [Asset]
 
+            /// The release's id, `1.6.43-456` (`ReleaseVersion`), which its
+            /// assets are named with; a tag from before the build joined it
+            /// is `1.6.43`.
             var version: String {
                 tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
             }
@@ -234,11 +238,14 @@ final class MacUpdater: @unchecked Sendable {
             return bundle.pathExtension == "app" ? bundle.path : nil
         }
 
+        /// The installed copy's release id, `1.6.43-456`: the marketing
+        /// version and the build, since a routine release raises only the
+        /// build. Every client compares it with `latestVersion` as it is.
         private static var installedVersion: String? {
             guard let bundlePath,
-                  let info = NSDictionary(contentsOfFile: bundlePath + "/Contents/Info.plist")
+                  let info = NSDictionary(contentsOfFile: bundlePath + "/Contents/Info.plist") as? [String: Any]
             else { return nil }
-            return info["CFBundleShortVersionString"] as? String
+            return ReleaseVersion(info: info)?.id
         }
 
         /// The Team ID the update has to carry, or why this copy cannot
@@ -386,23 +393,11 @@ final class MacUpdater: @unchecked Sendable {
             return try box.result?.get() ?? { throw Failure("No answer.") }()
         }
 
-        /// `x.y.z` against `x.y.z`, number by number; anything else is not
-        /// newer. The app's `UpdateCheck.isVersion` says the same.
+        /// Release ids by marketing version, then build; a tag from before
+        /// the build joined it is build 0, and anything else is not newer.
+        /// The app's `UpdateCheck.isVersion` says the same.
         static func isVersion(_ candidate: String, newerThan installed: String) -> Bool {
-            func numbers(_ version: String) -> [Int]? {
-                let parts = version.split(separator: ".").map { Int($0) }
-                guard !parts.isEmpty, !parts.contains(nil) else { return nil }
-                return parts.compactMap(\.self)
-            }
-            guard let lhs = numbers(candidate), let rhs = numbers(installed) else { return false }
-            for index in 0 ..< max(lhs.count, rhs.count) {
-                let left = index < lhs.count ? lhs[index] : 0
-                let right = index < rhs.count ? rhs[index] : 0
-                if left != right {
-                    return left > right
-                }
-            }
-            return false
+            ReleaseVersion.isVersion(candidate, newerThan: installed)
         }
 
         // MARK: - Install
@@ -525,9 +520,15 @@ final class MacUpdater: @unchecked Sendable {
             guard lstat(path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR else {
                 throw Failure("The download holds no iGhostVT.app.")
             }
-            guard let info = NSDictionary(contentsOfFile: path + "/Contents/Info.plist"),
+            // The marketing version and the build both: a routine release
+            // differs from the copy it replaces in its build alone. A tag
+            // from before the build joined it names no build to hold it to.
+            guard let info = NSDictionary(contentsOfFile: path + "/Contents/Info.plist") as? [String: Any],
                   info["CFBundleIdentifier"] as? String == bundleIdentifier,
-                  info["CFBundleShortVersionString"] as? String == version
+                  let expected = ReleaseVersion(version),
+                  let found = ReleaseVersion(info: info),
+                  found.components == expected.components,
+                  expected.build == 0 || found.build == expected.build
             else {
                 throw Failure("The download is not iGhostVT \(version).")
             }

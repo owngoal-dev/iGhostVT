@@ -16,7 +16,9 @@ final class RemoteHostVersions: ObservableObject {
     static let shared = RemoteHostVersions()
 
     struct Entry: Equatable {
-        /// `CFBundleShortVersionString`, patch and all.
+        /// What the host says it runs: its release id, `1.6.43-456`
+        /// (`ReleaseVersion`), from a host whose releases carry the build;
+        /// an older one's `CFBundleShortVersionString` alone, patch and all.
         var version: String
         /// Nil when the host did not say: one from before 1.6.30, or a
         /// helper that had not read its own signature yet.

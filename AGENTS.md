@@ -19,6 +19,22 @@ which launchd never sized — so a session's buffers cannot jetsam the daemon.
   `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in the pbxproj silently
   shadows them and ships the wrong build number. `make check` rejects this —
   keep it that way, and watch for Xcode injecting these keys back.
+- **`CURRENT_PROJECT_VERSION` is the build that ships, and it only rises.**
+  CI builds the committed number and never overrides it; upstream's
+  releases and the App Store build's uploads share one counter, one up a
+  release (`release.sh` refuses a build that is not above the current).
+  Up to 1.6.42 CI numbered the build from its own runs (run number plus
+  100; 1.6.42 shipped build 454, though the file said 182); 1.6.43 is
+  build 455. Every update check orders releases with `ReleaseVersion`
+  (`Shared/Protocol/ReleaseVersion.swift`): the marketing version, then the
+  build — the installed `CFBundleShortVersionString` and `CFBundleVersion`
+  against the tag, which may carry the build (`v1.6.43-456`) or not
+  (`v1.6.43`, read as build 0). **1.6.43 is tagged `v1.6.43` on purpose,
+  with every asset named as before:** the checks of 1.6.42 and earlier
+  (`UpdateCheck`, `MacUpdater`) split the tag on `.` alone and would read a
+  build-carrying tag as no version at all, so the release that brings them
+  `ReleaseVersion` has to be one they can see. The release line on the wire
+  (`RemoteAccess.wireVersion`, `x.y.0`) does not change with any of it.
 - **The app never spawns processes.** `ighostvtd-io` forks the shells
   (`forkpty`+`execve`), and on the Mac the three tools its update needs
   (`ditto`, `xattr`, `open`; `MacUpdater`); `ighostvtd` spawns only its
@@ -333,8 +349,8 @@ which launchd never sized — so a session's buffers cannot jetsam the daemon.
   `build/Packages/` as the artifact `ighostvt-<sha>` for thirty days.
   `release.yml` runs on the tag, **compiles nothing**, waits for that commit's
   CI run, refuses to publish unless it passed, and attaches the bytes CI
-  verified. Never rebuild at tag time: a second build is a different build
-  number, a different runner image and bytes no test ever ran against. The
+  verified. Never rebuild at tag time: a second build is a different runner
+  image and bytes no test ever ran against. The
   workflow stays named `Release` — `pages.yml` watches for it, and
   `Scripts/release.sh` finds the run by that name and then checks all eleven
   assets by name (and then waits for Notarize's twelfth), so an asset that
@@ -427,8 +443,9 @@ configuration they were opened with" true. The field straightens smart
 quotes and dashes as they are typed — ghostty reads neither as syntax.
 
 Check for Updates (`UpdateCheck`) asks GitHub's API for the latest release
-and, when that is newer than `CFBundleShortVersionString`, downloads the
-one asset that fits this install. On a device it is a button in Settings ▸
+and, when that is newer than the installed release — the tag's version and
+build against `CFBundleShortVersionString` and `CFBundleVersion`
+(`ReleaseVersion`) — downloads the one asset that fits this install. On a device it is a button in Settings ▸
 Advanced that runs under an `AlertViewController` of its own — live text
 and a progress bar (`AlertViewController.Content`, `AlertCardView`'s
 `progress`) over a Cancel that is always there to press — closed with
@@ -464,8 +481,9 @@ notarized zip and nothing else: the GitHub SHA-256, `ditto -x`, `xattr -cr`
 (a quarantine flag left on the bundle translocates the next launch, which
 registers the helper from a mount that is gone by the one after), then a
 `SecStaticCode` check of the bundle *and each helper binary* — valid,
-Developer ID, `notarized`, `wiki.qaq.iGhostVT` at the release's version,
-and the Team ID the installed copy carries. Same team is the whole point:
+Developer ID, `notarized`, `wiki.qaq.iGhostVT` at the release's version
+(and build, when the tag names one), and the Team ID the installed copy
+carries. Same team is the whole point:
 BTM's launch constraint and every TCC grant (Documents, Local Network…)
 are keyed on it, so a same-team update keeps them and nothing re-prompts.
 It is copied beside the old one (`/Applications/.iGhostVT.app.update-<pid>`,
@@ -497,8 +515,9 @@ local re-sign) never matches the release's team and updates by hand.
 
 **A paired device says what it runs, and the Mac's list updates several
 at once.** From 1.6.30 every remote `hello`'s reply carries the host's
-whole version (`installedVersion`, stamped by `ighostvtd-remote` — never
-`appVersion`, which another device reads as a release line) and whether
+whole release (`installedVersion`, stamped by `ighostvtd-remote` — from
+1.6.43 the version and the build, `1.6.43-455`; never `appVersion`, which
+another device reads as a release line) and whether
 it updates itself (`selfUpdating`, from `MacUpdater.updatesItself`, read
 once at the helper's start: a Developer ID copy of this user's in
 `/Applications`; never a device). `RemoteDaemonLink` hands each hello's
@@ -636,7 +655,7 @@ cut from one tag.
   shows the tabs as they were until the app comes back. The bundle id is
   rewritten by most signing tools, so nothing may depend on it.
 - CI's `package-ipa` job builds `GhostRemote-<version>.ipa` from the same
-  run number as the debs (`make ipa` seals the extension first, then the
+  commit, version and build as the debs (`make ipa` seals the extension first, then the
   app), refuses one carrying any extension but `GhostRemoteWidgets.appex`
   or any entitlement on either (a free
   certificate cannot grant it, and AltStore 2 refuses an app whose
@@ -1892,7 +1911,7 @@ the catalog's generated symbols, which is why the menu's entry is keyed
   `/Applications`, so a CLI-opened session is the quickest way to have one.
 - `make release VERSION=x.y.z` — the whole cut in one command
   (`Scripts/release.sh`): clean-tree/main/tag preflight, `set-version`
-  (BUILD defaults to current+1), `make check`, the `x.y.z` commit, the
+  (BUILD defaults to current+1 and has to be above it), `make check`, the `x.y.z` commit, the
   tag, the push, waiting out the GitHub Release run, checking all eleven
   assets, dispatching the APT repository build, and polling
   `https://apt.owngoal.dev/Packages` until the version is served — that

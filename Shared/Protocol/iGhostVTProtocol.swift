@@ -231,8 +231,10 @@ enum iGhostVTOperation: UInt64, Sendable {
 
     /// The Mac's own update, run by `ighostvtd-io` (`MacUpdater`) so that a
     /// paired device can ask for it as readily as the menu can. Every reply
-    /// states `updateState`, with `appVersion` (what is installed),
-    /// `updateVersion` and `updateProgress` where they apply, and
+    /// states `updateState`, with `appVersion` (what is installed) and
+    /// `updateVersion` — both release ids, `1.6.43-456` (`ReleaseVersion`),
+    /// from a helper whose releases carry the build — and `updateProgress`
+    /// where they apply, and
     /// `errorMessage` for `failed` and `unsupported`. `updateCheck` asks
     /// GitHub again; `updateInstall` puts the version the last check found
     /// in place (one sent during a check installs what it finds);
@@ -570,9 +572,11 @@ enum iGhostVTWireKey {
     static let updateState = "updstate"
     static let updateVersion = "updver"
     static let updateProgress = "updpermille"
-    /// On a remote `hello`'s reply (1.6.30 on): the host's whole
-    /// `CFBundleShortVersionString`, patch and all, added by
-    /// `ighostvtd-remote`. Not `appVersion`, which another device always
+    /// On a remote `hello`'s reply (1.6.30 on): the host's whole release,
+    /// added by `ighostvtd-remote` — its release id, `1.6.43-456`
+    /// (`ReleaseVersion`), from a host whose releases carry the build; an
+    /// older host's `CFBundleShortVersionString` alone, patch and all, which
+    /// reads as build 0. Not `appVersion`, which another device always
     /// reads as a release line (`RemoteAccess.wireVersion`); this one only
     /// says what an update would replace. Absent from an older host.
     static let installedVersion = "instver"

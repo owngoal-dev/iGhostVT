@@ -155,9 +155,10 @@ set-version:
 	@test -n "$(VERSION)" || { echo "usage: make set-version VERSION=1.2.3 [BUILD=42]" >&2; exit 64; }
 	@"$(VERSION_APPLIER)" "$(VERSION)" $(BUILD)
 
-# Every build gets its own number, so a device can say which build it runs.
-# CI is exempt: the workflow pins the build number to its run number, and a
-# bump there would ship an artifact that disagrees with the tag.
+# Every local build gets its own number, so a device can say which build it
+# runs. CI is exempt: it builds the number the commit carries — the release
+# commit's is the release's — and a bump there would ship an artifact that
+# disagrees with the tag.
 bump-build:
 	@if [ -n "$${CI:-}" ]; then echo "==> CI: keeping build $(BUILD_NUMBER)"; else \
 		"$(VERSION_APPLIER)" "$(APP_VERSION)" $$(( $(BUILD_NUMBER) + 1 )) >/dev/null; \
@@ -198,7 +199,7 @@ check:
 		test -f "$(CONFIG_DIR)/$$xcconfig.xcconfig" || { echo "error: Configuration/$$xcconfig.xcconfig is missing" >&2; exit 66; }; \
 	done
 	@[[ "$(APP_VERSION)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] || { echo "error: MARKETING_VERSION must look like 1.2.3, got '$(APP_VERSION)'" >&2; exit 65; }
-	@[[ "$(BUILD_NUMBER)" =~ ^[0-9]+$$ ]] || { echo "error: CURRENT_PROJECT_VERSION must be an integer, got '$(BUILD_NUMBER)'" >&2; exit 65; }
+	@[[ "$(BUILD_NUMBER)" =~ ^[1-9][0-9]{0,8}$$ ]] || { echo "error: CURRENT_PROJECT_VERSION must be a positive integer of at most nine digits (ReleaseVersion reads no more), got '$(BUILD_NUMBER)'" >&2; exit 65; }
 	@for script in postinst prerm postrm; do \
 		sh -n "$(ROOT_DIR)/Packaging/DEBIAN/$$script" || { echo "error: Packaging/DEBIAN/$$script does not parse" >&2; exit 65; }; \
 	done
@@ -274,8 +275,9 @@ check:
 	@test -x "$(FORMAT_STRINGS_CHECK)" || { echo "error: check-format-strings.py is not executable" >&2; exit 66; }
 	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTWidgets"
 
-# The app has no unit tests since the TCP transport left; the harness and
-# the CLI renderer tests are the whole suite until it grows some again.
+# No XCTest bundle: the suite is the harness — the daemon end to end, then
+# the swiftc-built checks of the shared code (the CLI renderer, replay,
+# remote access, Zmodem, ReleaseVersion's update ordering, …) — and the relay.
 test: harness
 
 # The daemon on the host, where launchd and the mach service are out of
@@ -289,11 +291,13 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/iGhostVTIO" -name '*.swift' | sort) \
 		-o "$$harness_dir/ighostvtd-io" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -DDEBUG -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/iGhostVTIO" "$(ROOT_DIR)/iGhostVTDaemon" -name '*.swift' ! -name 'main.swift' | sort) \
 		$$(find "$(ROOT_DIR)/Tests/PTYHarness" -name '*.swift' | sort) \
 		-o "$$harness_dir/harness" && \
@@ -361,6 +365,11 @@ harness:
 		"$(ROOT_DIR)/Tests/TabGrouping/main.swift" \
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
+		-o "$$harness_dir/release-version" && \
+	"$$harness_dir/release-version" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \

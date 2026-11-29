@@ -323,6 +323,9 @@ final class UpdateCheck: ObservableObject {
         let page: URL?
         let assets: [Asset]
 
+        /// The release's id, `1.6.43-456` (`ReleaseVersion`), which its
+        /// assets are named with; a tag from before the build joined it is
+        /// `1.6.43`.
         var version: String {
             tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
         }
@@ -370,26 +373,16 @@ final class UpdateCheck: ObservableObject {
 
     // MARK: - Versions
 
-    private nonisolated static var installedVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    /// This copy's release id, `1.6.43-456`: the marketing version and the
+    /// build, since a routine release raises only the build.
+    nonisolated static var installedVersion: String {
+        ReleaseVersion.installed?.id ?? "0"
     }
 
-    /// `x.y.z` against `x.y.z`, number by number; anything else is not newer.
+    /// Release ids (or tags) by marketing version, then build; a tag from
+    /// before the build joined it is build 0. Anything else is not newer.
     nonisolated static func isVersion(_ candidate: String, newerThan installed: String) -> Bool {
-        func numbers(_ version: String) -> [Int]? {
-            let parts = version.split(separator: ".").map { Int($0) }
-            guard !parts.isEmpty, !parts.contains(nil) else { return nil }
-            return parts.compactMap(\.self)
-        }
-        guard let lhs = numbers(candidate), let rhs = numbers(installed) else { return false }
-        for index in 0 ..< max(lhs.count, rhs.count) {
-            let left = index < lhs.count ? lhs[index] : 0
-            let right = index < rhs.count ? rhs[index] : 0
-            if left != right {
-                return left > right
-            }
-        }
-        return false
+        ReleaseVersion.isVersion(candidate, newerThan: installed)
     }
 
     // MARK: - The file

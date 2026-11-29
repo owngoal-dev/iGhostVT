@@ -578,9 +578,12 @@ import SwiftUI
         }
 
         /// A Mac that may update itself — one from before 1.6.30 does not
-        /// say, and counts — on an older release than this one.
+        /// say, and counts — on an older release than this one: by
+        /// marketing version and then build, since a routine release raises
+        /// only the build (a host that states no build counts as build 0).
         private func isBehind(_ entry: RemoteHostVersions.Entry) -> Bool {
-            entry.updatesItself != false && UpdateCheck.isVersion(RemoteAccess.appVersion, newerThan: entry.version)
+            guard entry.updatesItself != false, let installed = ReleaseVersion.installed else { return false }
+            return ReleaseVersion.isVersion(installed.id, newerThan: entry.version)
         }
     }
 

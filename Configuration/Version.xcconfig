@@ -1,5 +1,10 @@
 // Single source of truth for the app and Debian package version.
-// Update with `make set-version VERSION=1.2.3`.
+// Update with `make set-version VERSION=1.2.3 [BUILD=n]`.
+//
+// CURRENT_PROJECT_VERSION is the build that ships: CI builds it as it is,
+// and the App Store build uploads the same number. It rises by one a
+// release and is never reused (AGENTS.md, "Versions"). Up to 1.6.42 CI
+// numbered the build from its own runs instead; 1.6.42 shipped build 454.
 
 MARKETING_VERSION = 1.6.42
-CURRENT_PROJECT_VERSION = 182
+CURRENT_PROJECT_VERSION = 454
