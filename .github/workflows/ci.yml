@@ -25,10 +25,17 @@
 # a Catalyst build compiles against the macOS SDK, which this does not
 # concern.
 #
-# The version is the commit's own (`Configuration/Version.xcconfig`, written
-# by `make set-version` in the release commit), so the packages a push builds
-# are already named for the tag that follows it. Only a dispatch on a tag
-# overrides it, since then there is a tag to read.
+# The version and the build are the commit's own
+# (`Configuration/Version.xcconfig`, written by `make set-version` in the
+# release commit), so the packages a push builds are already named for the
+# tag that follows it and carry the build it ships. Nothing here overrides
+# either: one build number counts upstream's releases and the App Store
+# build's uploads alike, and rises by one a release (AGENTS.md, "Versions").
+# A dispatch on a tag only checks that the tag and the commit agree.
+#
+# Up to 1.6.42 CFBundleVersion was this workflow's run number plus a floor
+# of 100 (1.6.42 shipped build 454, from run 354), and the committed number
+# was never what shipped. From 1.6.43 (build 455) on it is the committed one.
 #
 # The terminal core comes from the released Lakr233/libghostty-spm package
 # (resolved by xcodebuild from Package.resolved), so this checkout is all
@@ -105,17 +112,6 @@ concurrency:
   group: ighostvt-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
-env:
-  # CFBundleVersion used to be the run number of the workflow that published:
-  # 0.9.8 shipped build 81, from release.yml's 81st run. The number
-  # `release.sh` commits to Version.xcconfig was never what shipped — CI
-  # overrode it at tag time — and it now stands at 74. Left alone, the next
-  # release would go backwards, and LaunchServices keeps the record of the
-  # higher build and goes on reading the old Info.plist from it. The floor
-  # carries this file's counter past the old workflow's last run. Raise it,
-  # never lower it.
-  BUILD_NUMBER_FLOOR: "100"
-
 jobs:
   package-roothide:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'roothide'
@@ -145,20 +141,21 @@ jobs:
           ldid -h 2>&1 | head -n1 || true
           dpkg-deb --version | head -n1
 
-      # The version is the commit's — the tag branch is for a dispatch against
-      # a tag, the documented way back once an artifact has aged out. The
-      # build number is always this run's, floored so it keeps climbing past
-      # the counter the old publishing workflow left behind. All three jobs
-      # take the same number from the same run, so the three packages agree.
-      - name: Pin the build number to this run
+      # The version and the build are the commit's, the same in every job,
+      # so the packages agree with each other and with the App Store build.
+      # On a dispatch against a tag — the documented way back once an
+      # artifact has aged out — the tag has to be the commit's version.
+      - name: Check the version
         shell: bash
         run: |
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+          build="$(make --no-print-directory print-build-number)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+            exit 1
           fi
-          make set-version VERSION="$version" BUILD="$(( GITHUB_RUN_NUMBER + BUILD_NUMBER_FLOOR ))"
+          echo "version $version, build $build"
 
       - name: Build roothide package (iphoneos-arm64e)
         run: make deb-roothide
@@ -215,15 +212,17 @@ jobs:
           ldid -h 2>&1 | head -n1 || true
           dpkg-deb --version | head -n1
 
-      - name: Pin the build number to this run
+      - name: Check the version
         shell: bash
         run: |
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+          build="$(make --no-print-directory print-build-number)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+            exit 1
           fi
-          make set-version VERSION="$version" BUILD="$(( GITHUB_RUN_NUMBER + BUILD_NUMBER_FLOOR ))"
+          echo "version $version, build $build"
 
       - name: Build rootless package (iphoneos-arm64)
         run: make deb-rootless
@@ -272,17 +271,19 @@ jobs:
           brew untap aws/tap 2>/dev/null || true
           brew install xcbeautify
 
-      # Same tag and the same run number as the .deb jobs, so the version in
-      # the app's About screen matches the one on the packages beside it.
-      - name: Pin the build number to this run
+      # The same version and build as the .deb jobs, so the version in the
+      # app's About screen matches the one on the packages beside it.
+      - name: Check the version
         shell: bash
         run: |
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+          build="$(make --no-print-directory print-build-number)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+            exit 1
           fi
-          make set-version VERSION="$version" BUILD="$(( GITHUB_RUN_NUMBER + BUILD_NUMBER_FLOOR ))"
+          echo "version $version, build $build"
 
       # MAC_ZIP_IDENTITY defaults to "-", so this is the ad-hoc path. Universal
       # (arm64 + x86_64) and hardened-runtime; see the header of this file.
@@ -354,17 +355,19 @@ jobs:
           brew untap aws/tap 2>/dev/null || true
           brew install xcbeautify
 
-      # The same version and build number as the other packages: AltStore
-      # checks both against its source, and a paired host checks the line.
-      - name: Pin the build number to this run
+      # The same version and build as the other packages: AltStore checks
+      # both against its source, and a paired host checks the line.
+      - name: Check the version
         shell: bash
         run: |
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+          build="$(make --no-print-directory print-build-number)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the commit's version, $version (Configuration/Version.xcconfig)"
+            exit 1
           fi
-          make set-version VERSION="$version" BUILD="$(( GITHUB_RUN_NUMBER + BUILD_NUMBER_FLOOR ))"
+          echo "version $version, build $build"
 
       - name: Build the Ghost Remote .ipa
         run: make ipa
@@ -375,6 +378,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(make --no-print-directory print-version)"
+          build="$(make --no-print-directory print-build-number)"
           ipa="build/Packages/GhostRemote-${version}.ipa"
           root="$(mktemp -d)"
           ditto -x -k "$ipa" "$root"
@@ -388,6 +392,8 @@ jobs:
             || { echo "the .ipa should carry GhostRemoteWidgets.appex alone, carries: $extensions" >&2; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "$version" ] \
             || { echo "the app is not version $version" >&2; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$build" ] \
+            || { echo "the app is not build $build" >&2; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
           for bundle in "$app" "$app/PlugIns/GhostRemoteWidgets.appex"; do
             entitlements="$(codesign --display --entitlements - --xml "$bundle" 2>/dev/null || true)"

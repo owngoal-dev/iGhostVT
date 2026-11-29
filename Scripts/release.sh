@@ -6,8 +6,12 @@
 #
 #   release.sh <x.y.z> [build]
 #
-# Build defaults to the current build number plus one. INSTALL=1 finishes by
-# replacing /Applications/iGhostVT.app with the freshly published zip
+# Build defaults to the current build number plus one, and has to be above
+# it: the committed number is the one that ships — CI builds it as it is —
+# and one counter serves upstream's releases and the App Store build's
+# uploads alike (AGENTS.md, "Versions"). 1.6.42 shipped build 454, the last
+# one CI numbered from its own runs; 1.6.43 is build 455. INSTALL=1 finishes
+# by replacing /Applications/iGhostVT.app with the freshly published zip
 # (`make mac-update-from-github`, Touch ID for sudo).
 #
 # The APT run's own conclusion is advisory — a run can fail on a trailing
@@ -48,11 +52,13 @@ git rev-parse -q --verify "refs/tags/v$version" >/dev/null \
     || die "Documents/Releases/$version.md is missing; write the release note before cutting"
 
 build="${2:-}"
-if [[ -z "$build" ]]; then
-    current="$(make -s print-build-number)"
-    [[ "$current" =~ ^[0-9]+$ ]] || die "could not read the current build number"
-    build=$((current + 1))
-fi
+[[ -z "$build" || "$build" =~ ^[1-9][0-9]{0,8}$ ]] || die "the build must be a positive integer (got '$build')"
+current="$(make -s print-build-number)"
+[[ "$current" =~ ^[0-9]+$ ]] || die "could not read the current build number"
+[[ -n "$build" ]] || build=$((current + 1))
+# A build is never reused or lowered: the App Store takes each number once,
+# and LaunchServices keeps the highest build it has seen of a bundle.
+(( build > current )) || die "build $build is not above the current build, $current"
 
 echo "==> $version (build $build)"
 make set-version VERSION="$version" BUILD="$build"

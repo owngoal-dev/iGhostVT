@@ -426,18 +426,36 @@ final class RemoteClient {
         }
     }
 
-    /// The daemon's answer to the device's hello, with the version this
-    /// host runs, patch and all (`installedVersion`): what the device's
-    /// list shows, and what an update would replace.
+    /// The daemon's answer to the device's hello, with the release this
+    /// host runs, build and all (`installedVersion`, `1.6.43-456`): what the
+    /// device's list shows, and what an update would replace. A routine
+    /// release raises only the build, so without it two releases would
+    /// read the same.
     private static func statingVersion(_ reply: xpc_object_t) -> xpc_object_t {
         guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
               xpc_dictionary_get_int64(reply, iGhostVTWireKey.code) == iGhostVTReplyCode.success.rawValue,
-              RemoteAccess.appVersion != RemoteAccess.unknownVersion,
+              let installed = installedRelease,
               let copy = xpc_copy(reply)
         else { return reply }
-        xpc_dictionary_set_string(copy, iGhostVTWireKey.installedVersion, RemoteAccess.appVersion)
+        xpc_dictionary_set_string(copy, iGhostVTWireKey.installedVersion, installed)
         return copy
     }
+
+    /// This host's release id, read where `RemoteAccess.appVersion` reads
+    /// the version: the bundle on the Mac, the app it was installed with
+    /// on the device. Nil for a build with neither.
+    private static let installedRelease: String? = {
+        if let release = ReleaseVersion.installed {
+            return release.id
+        }
+        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
+        let plist = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Applications/iGhostVT.app/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return ReleaseVersion(info: info)?.id
+    }()
 
     private func daemonEvent(_ event: xpc_object_t) {
         if xpc_get_type(event) == iGhostVTXPC.typeError {

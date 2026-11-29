@@ -3,6 +3,8 @@
 # Writes the marketing version (and optionally the build number) into
 # Configuration/Version.xcconfig, the single source of truth consumed by the
 # Xcode project, the Debian control file, and the packaged .deb file name.
+# The build is the one that ships (CI never overrides it), and it only ever
+# rises (AGENTS.md, "Versions").
 
 set -Eeuo pipefail
 
@@ -19,8 +21,10 @@ build_number="${2:-}"
     exit 64
 }
 if [[ -n "$build_number" ]]; then
-    [[ "$build_number" =~ ^[0-9]+$ ]] || {
-        echo "error: build number must be a positive integer (got '$build_number')" >&2
+    # At most nine digits: ReleaseVersion, which every update check orders
+    # releases by, reads no more.
+    [[ "$build_number" =~ ^[1-9][0-9]{0,8}$ ]] || {
+        echo "error: build number must be a positive integer of at most nine digits (got '$build_number')" >&2
         exit 64
     }
 fi

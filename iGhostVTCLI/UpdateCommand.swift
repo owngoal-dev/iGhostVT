@@ -62,8 +62,10 @@ enum UpdateCommand {
         }
     }
 
-    /// The version of the bundle this CLI sits in, read from disk: after
-    /// the swap that is the new one.
+    /// The release id of the bundle this CLI sits in (`1.6.43-456`, as the
+    /// helper states `appVersion`), read from disk: after the swap that is
+    /// the new one. The build is part of it, since a routine release
+    /// changes nothing else.
     private static func bundleVersionOnDisk() -> String? {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
         let info = executable.deletingLastPathComponent().deletingLastPathComponent()
@@ -71,7 +73,7 @@ enum UpdateCommand {
         guard let data = FileManager.default.contents(atPath: info.path),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return nil }
-        return plist["CFBundleShortVersionString"] as? String
+        return ReleaseVersion(info: plist)?.id
     }
 
     private static func describe(_ state: HostUpdateState, _ reply: xpc_object_t) -> String {
