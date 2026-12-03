@@ -99,18 +99,51 @@ struct BottomBar: View {
         .accessibilityLabel("Settings")
     }
 
+    /// Before iOS 26 a `Menu` is a `UIButton` that lays its label out
+    /// inside the window's safe area and takes the inset on top of the
+    /// label's height. The bar ends 13 pt inside the bottom safe area
+    /// (`HomeIndicator`): on iOS 17.3 the ⋯ stayed at the safe area's
+    /// edge in a menu 57 pt tall, and the title and the switcher, centred
+    /// on that height, stood 6.5 pt lower than it. `ignoresSafeArea` on
+    /// the label or the menu, a fixed size and other button and menu
+    /// styles changed none of it. There the bar lays out the label, and
+    /// the menu is only the touch target over it (as `NewTabMenu`'s `+`
+    /// is), its size out of the bar's layout — which is also what keeps
+    /// iOS 15's menu, that can come back from a re-render taking all the
+    /// height it is offered, from growing the bar. iOS 26 lays a menu's
+    /// label out with the views around it.
+    @ViewBuilder
     private var overflowMenu: some View {
+        if #available(iOS 26.0, *) {
+            overflowMenu { overflowLabel }
+        } else {
+            overflowLabel
+                .accessibilityHidden(true)
+                .overlay(alignment: .bottom) {
+                    overflowMenu {
+                        Color.clear
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                }
+        }
+    }
+
+    private var overflowLabel: some View {
+        Image(systemName: "ellipsis")
+            .font(DS.Font.control)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .barGlass(in: Circle())
+    }
+
+    private func overflowMenu(@ViewBuilder label: () -> some View) -> some View {
         Menu {
             TabOverflowMenuContent(tabManager: tabManager, window: window, newTabRows: newTabRows)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(DS.Font.control)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-                .barGlass(in: Circle())
+            label()
         }
         .takesNewTabRows(newTabRows, from: tabManager)
-        .iOS15MenuKeepsLabelSize()
         .accessibilityLabel("Tab Menu")
     }
 
@@ -320,24 +353,5 @@ private struct TitleCapsuleLabel: View {
         .accessibilityElement(children: .combine)
         .padding(.horizontal, DS.Padding.l)
         .frame(maxWidth: .infinity, minHeight: 44)
-    }
-}
-
-private extension View {
-    /// iOS 15's `Menu` can come back from a re-render (typing into the
-    /// terminal was enough) taking all the height it is offered instead of
-    /// its label's. Under the keyboard the bar is offered most of the
-    /// window: the ⋯ stretched to it, the bar's inset grew past the
-    /// keyboard's, the terminal's bottom edge rose 52 pt above the keys,
-    /// and SwiftUI lifted the whole window's content 20 pt, under the
-    /// status bar, to fit it. There the menu is pinned to its label's
-    /// size; later systems keep it at its label already and are left alone.
-    @ViewBuilder
-    func iOS15MenuKeepsLabelSize() -> some View {
-        if #available(iOS 16.0, *) {
-            self
-        } else {
-            frame(width: 44, height: 44)
-        }
     }
 }

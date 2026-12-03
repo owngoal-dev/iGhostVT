@@ -2255,12 +2255,30 @@ Gotchas that bit us:
   staged bundle's `LSMinimumSystemVersion` to 13.0, since a Catalyst app built
   for iOS 15 otherwise advertises macOS 12, where none of this exists and the
   terminal would simply never connect.
-- **On iOS 15 a SwiftUI `Menu` in the phone's bottom bar needs a fixed
-  frame.** After a re-render it can take every point it is offered, and
-  under the keyboard the bar's inset is offered most of the window: the bar
-  grew to 320 pt, the terminal ended 52 pt above the keys, and SwiftUI moved
-  the whole window up 20 pt to fit, the first line under the status bar
-  (`BottomBar.iOS15MenuKeepsLabelSize`). iOS 16 and later are left alone.
+- **Before iOS 26 the phone's bottom bar lays out the ⋯ label itself, and
+  the SwiftUI `Menu` is only the touch target over it.** There a `Menu`
+  is a `UIButton` (`PlatformViewHost` ▸ `ViewBasedUIButton` ▸
+  `UIKitButtonContentHost`) that lays its label out inside the window's
+  safe area and takes the inset on top of the label's height. In the bar,
+  which ends 13 pt inside the bottom safe area (above), the ⋯ stayed at
+  the safe area's edge in a menu 57 pt tall, and the title capsule and
+  the switcher, centred on that height, stood 6.5 pt lower than it
+  (iPhone 15 Pro, iOS 17.3.1; a view-hierarchy dump on the device).
+  `ignoresSafeArea` on the label or on the menu, `fixedSize`, and the
+  plain button and button menu styles changed nothing; a fixed 44 pt
+  frame put the neighbours right and left the button 70 pt tall around
+  it, the ⋯ 13 pt above them. So the label is a plain view in the bar's
+  row and the menu, with a clear label, is overlaid on it from the
+  bottom (`BottomBar.overflowMenu`), as `NewTabMenu`'s `+` is under its
+  UIKit anchor: the button stands 57 pt tall from the label's bottom up,
+  13 pt past its top, and no size of the menu's reaches the bar's layout.
+  That last is what iOS 15 needed too: its `Menu` can come back from a
+  re-render taking every point it is offered, and under the keyboard the
+  bar's inset is offered most of the window — the bar grew to 320 pt, the
+  terminal ended 52 pt above the keys, and SwiftUI moved the whole window
+  up 20 pt to fit, the first line under the status bar. iOS 26 lays a
+  menu's label out with the views around it and keeps the label inside
+  the menu.
 
 - **The PTY's winsize must be the *last* grid the surface reported, and
   only the relay's record of that grid may ever be re-sent.** Reports come
