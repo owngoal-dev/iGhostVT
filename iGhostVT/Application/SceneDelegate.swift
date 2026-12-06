@@ -118,8 +118,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
-    /// An `ighostvt://` link, or a relay configuration opened from Files or
-    /// the Finder, while the app is running.
+    /// An `ighostvt://` link, or a relay configuration or a folder opened
+    /// from Files or the Finder, while the app is running.
     func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         for context in contexts {
             open(context.url)
@@ -129,6 +129,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func open(_ url: URL) {
         if RelayImport.isConfiguration(url) {
             RelayImport.open(url, in: window)
+            LaunchRequest.settle()
         } else {
             ShortcutBridge.handle(url)
         }

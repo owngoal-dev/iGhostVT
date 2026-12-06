@@ -168,12 +168,17 @@ enum ShortcutBridge {
     // MARK: - URLs
 
     /// `ighostvt://session/<id>` shows a session; `ighostvt://new` opens a
-    /// tab, optionally in a canonical directory. The scheme lets a Shortcut's
-    /// Open URL, a widget, or another app reach a session, and nothing
-    /// typed into a URL ever reaches a shell.
+    /// tab, optionally in a canonical directory, and so does a folder's
+    /// file URL. The scheme lets a Shortcut's Open URL, a widget, or
+    /// another app reach a session, and nothing typed into a URL ever
+    /// reaches a shell.
     static func handle(_ url: URL) {
-        guard let link = TerminalLink(url) else { return }
+        guard let link = TerminalLink(url) else {
+            LaunchRequest.settle()
+            return
+        }
         Task { @MainActor in
+            defer { LaunchRequest.settle() }
             switch link {
             case let .session(id):
                 _ = try? await showSession(id)

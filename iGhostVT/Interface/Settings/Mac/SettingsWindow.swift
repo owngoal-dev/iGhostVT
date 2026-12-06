@@ -123,9 +123,10 @@ import UIKit
             show(pane)
         }
 
-        /// A relay file (or an `ighostvt://` link) opened while this window
-        /// is in front: macOS hands it to the key window's scene, this one
-        /// included, and a terminal window would have taken it the same way.
+        /// A relay file (or a folder, or an `ighostvt://` link) opened while
+        /// this window is in front: macOS hands it to the key window's scene,
+        /// this one included, and a terminal window would have taken it the
+        /// same way.
         func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
             for context in contexts {
                 if RelayImport.isConfiguration(context.url) {

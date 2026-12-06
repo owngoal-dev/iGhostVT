@@ -129,7 +129,7 @@ final class TabManager: ObservableObject {
             }
             return
         }
-        resumeLeftovers(openingFreshTab: !isOnlyWindow || SessionLaunch.opensNewSession)
+        resumeLeftovers(openingFreshTab: !isOnlyWindow || SessionLaunch.opensNewSession, unasked: isOnlyWindow)
     }
 
     /// The paired devices' terminals this app had open when it last went
@@ -155,7 +155,7 @@ final class TabManager: ObservableObject {
     /// wins the claim. `populate` asks as the window connects; the scene asks again
     /// when the Mac's helper comes up, because a claim the daemon could not
     /// answer is left open and the shells it holds are reachable only now.
-    func resumeLeftovers(openingFreshTab: Bool = false) {
+    func resumeLeftovers(openingFreshTab: Bool = false, unasked: Bool = false) {
         DaemonSessionDirectory.shared.claimResumable { [weak self] resumable, _ in
             guard let self else { return }
             // Every window's tabs, not this one's: a session a device holds
@@ -164,15 +164,23 @@ final class TabManager: ObservableObject {
                 .union(tabs.compactMap(\.daemonSessionID))
             let resumable = resumable.filter { !held.contains($0) }
             guard !resumable.isEmpty else {
-                // `.home`, never `.activeTab`: the fresh tab is a shell on
-                // this device, whatever a reopened remote tab was in front.
-                if openingFreshTab, tabs.isEmpty {
-                    newTab(.home)
+                guard openingFreshTab else { return }
+                if unasked {
+                    LaunchRequest.afterwards { [weak self] in self?.openFreshTab() }
+                } else {
+                    openFreshTab()
                 }
                 return
             }
             adoptLeftovers(resumable)
         }
+    }
+
+    private func openFreshTab() {
+        guard tabs.isEmpty else { return }
+        // `.home`, never `.activeTab`: the fresh tab is a shell on
+        // this device, whatever a reopened remote tab was in front.
+        newTab(.home)
     }
 
     private func adoptLeftovers(_ resumable: [UInt64]) {

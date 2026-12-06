@@ -1070,6 +1070,18 @@ one `TabManager` per window; it also answers `ighostvt://session/<id>` and
 folder. `TerminalLink` rejects commands, unknown or duplicated query fields,
 relative paths, embedded NULs, missing folders and non-directories; it resolves
 symlinks before handing the directory to `TabManager.newTab(.directory)`.
+A folder's own `file://` URL is the same link, checked the same way, so a
+folder opened with the app (`open -a iGhostVT <folder>`, a file manager's
+"open in terminal") opens a tab there; the bundle declares no document type
+for it.
+A request that launches the Mac app reaches the window after it connected,
+when a launch with nothing to resume would already have opened its fresh
+tab. `LaunchRequest` tells such a launch apart before the first scene
+connects (no `aevt/oapp` Apple event as AppKit finishes launching), and the
+fresh tab waits for the request, opening only if the window is still empty
+or after a second. Never open the fresh tab and close it for the request: a
+zsh killed while it reads its history leaves `$HISTFILE.LOCK`, and the next
+shell waits ten seconds on it.
 Ghost Remote refuses this local-directory form. Nothing in a URL is typed into
 a shell. `Tests/TerminalLink` covers this public navigation boundary. Run Terminal
 Command decides "done" as *foreground is the shell again and the transcript
