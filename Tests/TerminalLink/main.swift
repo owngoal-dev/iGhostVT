@@ -38,4 +38,18 @@ check(TerminalLink(URL(string: "ighostvt://user@new")!) == nil, "credentials rej
 check(TerminalLink(URL(string: "ighostvt://new/extra")!) == nil, "unexpected path rejected")
 check(TerminalLink(URL(string: "ighostvt://session/0")!) == nil, "zero session rejected")
 check(TerminalLink(URL(string: "ighostvt://session/42/extra")!) == nil, "extra session path rejected")
+func fileURL(_ path: String, host: String? = nil, query: String? = nil) -> URL {
+    var c = URLComponents(); c.scheme = "file"; c.host = host ?? ""; c.path = path; c.query = query
+    return c.url!
+}
+check(TerminalLink(folder) == .new(directory: canonical), "opened folder is a directory")
+check(TerminalLink(URL(fileURLWithPath: folder.path, isDirectory: true)) == .new(directory: canonical), "trailing slash stays the same folder")
+check(TerminalLink(alias) == .new(directory: canonical), "opened symlink is canonicalized")
+check(TerminalLink(fileURL(folder.path, host: "localhost")) == .new(directory: canonical), "localhost is this device")
+check(TerminalLink(file) == nil, "opened regular file rejected")
+check(TerminalLink(root.appendingPathComponent("missing")) == nil, "opened missing folder rejected")
+check(TerminalLink(fileURL(folder.path, host: "elsewhere")) == nil, "folder on another host rejected")
+check(TerminalLink(fileURL(folder.path, query: "command=echo")) == nil, "query on an opened folder rejected")
+check(TerminalLink(URL(string: folder.absoluteString + "%00ignored")!) == nil, "NUL in an opened folder rejected")
+check(TerminalLink(URL(string: "https://example.com/")!) == nil, "other schemes rejected")
 exit(failures == 0 ? 0 : 1)
