@@ -8,11 +8,11 @@
         let customConfiguration: String
         let isActive: Bool
         let isLocked: Bool
-        @Environment(\.displayScale) private var displayScale
         @Environment(\.colorScheme) private var colorScheme
         @ObservedObject private var theme = AppTheme.shared
 
         var body: some View {
+            let scale = surfaceScale
             let cell = cellSize(for: hostTerminal.surfaceSize)
             VStack(spacing: 0) {
                 windowPicker
@@ -25,8 +25,8 @@
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
                         theme.background(for: colorScheme)
-                        if let cell, let window = workspace.selectedWindow {
-                            splitWindow(window, cell: cell)
+                        if let scale, let cell, let window = workspace.selectedWindow {
+                            splitWindow(window, cell: cell, scale: scale)
                         } else if workspace.errorText == nil {
                             ProgressView("Opening tmux windows…")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,14 +81,20 @@
             .padding(.vertical, 4)
         }
 
+        // Ghostty sizes the UIKit surface in native display pixels. SwiftUI's
+        // display scale can differ, for example when display zoom is enabled.
+        private var surfaceScale: CGFloat? {
+            hostTerminal.attachedPlatformView?.contentScaleFactor
+        }
+
         private func cellSize(for metrics: TerminalGridMetrics?) -> CGSize? {
             guard let metrics,
                   metrics.cellWidthPixels > 0, metrics.cellHeightPixels > 0,
-                  displayScale > 0
+                  let scale = surfaceScale, scale > 0
             else { return nil }
             return CGSize(
-                width: CGFloat(metrics.cellWidthPixels) / displayScale,
-                height: CGFloat(metrics.cellHeightPixels) / displayScale,
+                width: CGFloat(metrics.cellWidthPixels) / scale,
+                height: CGFloat(metrics.cellHeightPixels) / scale,
             )
         }
 
@@ -104,17 +110,16 @@
             )
         }
 
-        // Ghostty floors the view's point dimensions after pixel scaling.
-        // Leave room for a floating-point round-off at integer pixel edges.
-        private var pixelFraction: CGFloat { 0.25 / displayScale }
-
-        private func splitWindow(_ window: TmuxWorkspace.Window, cell: CGSize) -> some View {
-            ZStack(alignment: .topLeading) {
+        private func splitWindow(_ window: TmuxWorkspace.Window, cell: CGSize, scale: CGFloat) -> some View {
+            // Ghostty floors the view's dimensions after pixel scaling.
+            // Leave room for floating-point round-off at integer pixel edges.
+            let pixelFraction = 0.25 / scale
+            return ZStack(alignment: .topLeading) {
                 Color.primary.opacity(0.16)
                 ForEach(window.panes) { pane in
                     if let session = workspace.pane(pane.id) {
                         TmuxPaneView(
-                            id: pane.id,
+                            pane: pane,
                             terminal: session.terminal,
                             workspace: workspace,
                             isActive: isActive,
@@ -136,28 +141,47 @@
     }
 
     private struct TmuxPaneView: View {
-        let id: UInt64
+        let pane: TmuxWorkspace.PaneGeometry
         @ObservedObject var terminal: TerminalViewState
         let workspace: TmuxWorkspace
         let isActive: Bool
         let isLocked: Bool
         @State private var mount = UUID()
+        @State private var showsSizeWait = false
+
+        private var hasExpectedSize: Bool {
+            guard let metrics = terminal.surfaceSize else { return false }
+            return Int(metrics.columns) == pane.columns && Int(metrics.rows) == pane.rows
+        }
 
         var body: some View {
             TerminalSurfaceView(context: terminal)
                 .allowsHitTesting(isActive && !isLocked)
                 .onReceive(terminal.$surfaceSize) { metrics in
                     if let metrics, terminal.attachedPlatformView != nil {
-                        workspace.mountPane(id, token: mount, metrics: metrics)
+                        workspace.mountPane(pane.id, token: mount, metrics: metrics)
                     }
                 }
                 .onReceive(terminal.$isFocused) { focused in
-                    if focused { workspace.focusPane(id) }
+                    if focused { workspace.focusPane(pane.id) }
+                }
+                .overlay {
+                    if isActive, showsSizeWait, !hasExpectedSize {
+                        ProgressView("Waiting for tmux pane size…")
+                            .allowsHitTesting(false)
+                    }
+                }
+                .task(id: hasExpectedSize) {
+                    showsSizeWait = false
+                    guard !hasExpectedSize else { return }
+                    // Avoid flashing a status during a normal resize.
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if !Task.isCancelled { showsSizeWait = true }
                 }
                 .onAppear { updateVisibility() }
                 .onChange(of: isActive) { _ in updateVisibility() }
                 .onChange(of: isLocked) { _ in updateVisibility() }
-                .onDisappear { workspace.unmountPane(id, token: mount) }
+                .onDisappear { workspace.unmountPane(pane.id, token: mount) }
         }
 
         private func updateVisibility() {
