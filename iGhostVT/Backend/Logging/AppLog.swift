@@ -30,6 +30,7 @@ enum AppLog {
         case transport
         case drop
         case ghostty
+        case tmux
         case zmodem
         case keyboard
     }

@@ -148,9 +148,7 @@
                 .allowsHitTesting(isActive && !isLocked)
                 .onReceive(terminal.$surfaceSize) { metrics in
                     if let metrics, terminal.attachedPlatformView != nil {
-                        workspace.mountPane(
-                            id, token: mount, grid: .init(columns: Int(metrics.columns), rows: Int(metrics.rows)),
-                        )
+                        workspace.mountPane(id, token: mount, metrics: metrics)
                     }
                 }
                 .onReceive(terminal.$isFocused) { focused in

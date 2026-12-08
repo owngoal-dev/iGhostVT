@@ -5,9 +5,11 @@
 
     @MainActor
     final class TmuxWorkspace: ObservableObject {
-        struct Grid: Equatable {
+        struct Grid: Equatable, CustomStringConvertible {
             let columns: Int
             let rows: Int
+
+            var description: String { "\(columns)x\(rows)" }
         }
 
         struct Window: Identifiable, Equatable {
@@ -94,16 +96,23 @@
         private var customConfiguration = ""
         private var fontSize: Float?
         private var focusedPane: UInt64?
+        private var logID = ""
+        private var captureWait: [UInt64: String] = [:]
+        private var loggedEarlyOutput: Set<UInt64> = []
+        private var loggedLiveOutput: Set<UInt64> = []
 
         func begin(send: @escaping (Data) -> Void, backpressure: TmuxPaneBackpressure) {
             end()
+            logID = String(UUID().uuidString.prefix(8))
             parser = TmuxControlParser()
             self.send = send
             pause = backpressure
             isPresented = true
+            diagnose("received tmux -CC DCS start")
         }
 
         func end() {
+            if isPresented { diagnose("control workspace ended") }
             pause?.reset()
             pause = nil
             parser = nil
@@ -119,6 +128,9 @@
             paneSessions.removeAll()
             mounts.removeAll()
             livePanes.removeAll()
+            captureWait.removeAll()
+            loggedEarlyOutput.removeAll()
+            loggedLiveOutput.removeAll()
             focusedPane = nil
             windows = []
             selectedWindowID = nil
@@ -129,6 +141,7 @@
         func consume(_ data: Data) {
             guard !closing, let parser else { return }
             if !parser.consume(data, emit: handle) {
+                diagnose("control parser rejected a reply", warning: true)
                 // Leave a broken reply stream by the tmux client's empty-line
                 // handshake. It cannot be used to attribute another command.
                 errorText = String(localized: "The tmux control reply was too large.")
@@ -190,11 +203,13 @@
             paneSessions[id]
         }
 
-        func mountPane(_ id: UInt64, token: UUID, grid: Grid) {
+        func mountPane(_ id: UInt64, token: UUID, metrics: TerminalGridMetrics) {
+            let grid = Grid(columns: Int(metrics.columns), rows: Int(metrics.rows))
             let mount = Mount(token: token, grid: grid)
             guard !closing, paneSessions[id] != nil, mounts[id] != mount else { return }
             mounts[id] = mount
             livePanes.remove(id)
+            diagnose("pane %\(id) Ghostty grid \(grid), surface \(metrics.widthPixels)x\(metrics.heightPixels) px, cell \(metrics.cellWidthPixels)x\(metrics.cellHeightPixels) px")
             pump()
         }
 
@@ -202,6 +217,8 @@
             guard mounts[id]?.token == token else { return }
             mounts.removeValue(forKey: id)
             livePanes.remove(id)
+            captureWait.removeValue(forKey: id)
+            diagnose("pane %\(id) unmounted")
             if let pane = paneSessions[id] {
                 pause?.update(pane: pane.backpressureID, paused: false)
             }
@@ -287,29 +304,52 @@
         private func nextCapture() -> Capture? {
             for pane in selectedWindow?.panes ?? [] where !livePanes.contains(pane.id) {
                 if let mount = mounts[pane.id], mount.grid == pane.grid {
+                    captureWait.removeValue(forKey: pane.id)
                     return Capture(pane: pane.id, mount: mount, generation: captureGeneration)
+                }
+                let actual = mounts[pane.id]?.grid.description ?? "unavailable"
+                let reason = "pane %\(pane.id) awaiting capture: tmux grid \(pane.grid), Ghostty grid \(actual)"
+                if captureWait[pane.id] != reason {
+                    captureWait[pane.id] = reason
+                    diagnose(reason)
                 }
             }
             return nil
+        }
+
+        private func diagnose(_ message: String, warning: Bool = false) {
+            let message = "[\(logID)] \(message)"
+            if warning {
+                AppLog.warning(.tmux, message)
+            } else {
+                AppLog.info(.tmux, message)
+            }
         }
 
         private func handle(_ event: TmuxControlParser.Event) {
             switch event {
             case let .output(pane, bytes):
                 if livePanes.contains(pane) {
+                    if loggedLiveOutput.insert(pane).inserted {
+                        diagnose("pane %\(pane) forwarded first live output to Ghostty (\(bytes.count) bytes)")
+                    }
                     paneSessions[pane]?.session.receive(bytes)
+                } else if loggedEarlyOutput.insert(pane).inserted {
+                    diagnose("pane %\(pane) received output before capture (\(bytes.count) bytes)")
                 }
             case let .reply(isCommand, failed, body):
                 guard isCommand, let request = inFlight else { return }
                 inFlight = nil
                 finish(request, failed: failed, output: body)
             case .attached:
+                diagnose("received %session-changed; \(grid == nil ? "awaiting viewport" : "viewport available")")
                 attached = true
                 needsLayout = true
             case let .windowsChanged(window):
                 if let window, window == selectedWindowID { invalidateScreens() }
                 needsLayout = true
             case .exited:
+                diagnose("received %exit")
                 // tmux -CC may wait for an empty line before writing ST.
                 if !closing { send?(Data([0x0a])) }
                 closing = true
@@ -321,16 +361,19 @@
 
         private func finish(_ command: Request, failed: Bool, output: String) {
             switch command {
-            case .resize:
+            case let .resize(grid):
+                diagnose("tmux resize \(grid) \(failed ? "failed" : "acknowledged")", warning: failed)
                 if failed { errorText = String(localized: "tmux refused the terminal size.") }
                 needsLayout = true
             case .layout:
                 guard sentGrid == grid else { return }
                 if failed {
+                    diagnose("list-panes failed", warning: true)
                     errorText = String(localized: "Could not read the tmux windows.")
                     return
                 }
                 let layout = Self.parseLayout(output)
+                diagnose("list-panes returned \(layout.count) windows and \(layout.reduce(0) { $0 + $1.panes.count }) panes")
                 windows = layout
                 // A selection requested locally can still be in the queue.
                 if let selectedWindowID, layout.contains(where: { $0.id == selectedWindowID }) {
@@ -341,23 +384,33 @@
             case let .capturePosition(capture):
                 // Both commands were submitted together. Keep waiting for
                 // the screen's guard even if the cursor query failed.
-                inFlight = .captureScreen(capture, failed ? nil : ScreenPosition(output))
+                let position = failed ? nil : ScreenPosition(output)
+                if position == nil { diagnose("pane %\(capture.pane) cursor query failed or returned invalid dimensions", warning: true) }
+                inFlight = .captureScreen(capture, position)
             case let .captureScreen(capture, position):
                 let id = capture.pane
                 guard capture.generation == captureGeneration, mounts[id] == capture.mount,
-                      let pane = paneSessions[id] else { return }
+                      let pane = paneSessions[id] else {
+                    diagnose("pane %\(id) discarded capture after a layout or mount change")
+                    return
+                }
                 guard !failed, let position else {
+                    diagnose("pane %\(id) capture unavailable; enabling live output", warning: true)
                     livePanes.insert(id)
                     return
                 }
                 guard capture.mount.grid == position.grid else {
+                    diagnose("pane %\(id) discarded capture: tmux grid \(position.grid), Ghostty grid \(capture.mount.grid)", warning: true)
                     livePanes.remove(id)
                     needsLayout = true
                     return
                 }
-                pane.session.receiveReplay(Self.initialScreen(output, position: position))
+                let screen = Self.initialScreen(output, position: position)
+                pane.session.receiveReplay(screen)
+                diagnose("pane %\(id) queued capture for Ghostty at \(position.grid) (\(screen.count) bytes)")
                 livePanes.insert(id)
             case .input where failed:
+                diagnose("tmux send-keys failed", warning: true)
                 errorText = String(localized: "tmux refused input for this pane.")
             case .input, .select, .focus, .resume:
                 break
@@ -372,6 +425,7 @@
                 sentGrid = grid
                 invalidateScreens()
                 request = .resize(grid)
+                diagnose("sending resize \(grid)")
                 command = "refresh-client -C \(grid.columns)x\(grid.rows)"
             } else if needsLayout {
                 needsLayout = false
@@ -379,6 +433,7 @@
                 command = "list-panes -s -F '#{window_id} #{window_width} #{window_height} #{window_active} #{window_zoomed_flag} #{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height} #{pane_active} #{window_name}'"
             } else if let capture = nextCapture() {
                 request = .capturePosition(capture)
+                diagnose("requesting pane %\(capture.pane) capture at \(capture.mount.grid)")
                 command = "display-message -p -t %\(capture.pane) '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}'"
                     + "\ncapture-pane -p -e -t %\(capture.pane)"
             } else {
