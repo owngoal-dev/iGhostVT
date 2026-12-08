@@ -1,0 +1,534 @@
+#if canImport(TmuxControl)
+    import Combine
+    import Foundation
+    import GhosttyTerminal
+
+    @MainActor
+    final class TmuxWorkspace: ObservableObject {
+        struct Grid: Equatable {
+            let columns: Int
+            let rows: Int
+        }
+
+        struct Window: Identifiable, Equatable {
+            let id: UInt64
+            let title: String
+            let grid: Grid
+            let isActive: Bool
+            let panes: [PaneGeometry]
+        }
+
+        struct PaneGeometry: Identifiable, Equatable {
+            let id: UInt64
+            let x: Int
+            let y: Int
+            let columns: Int
+            let rows: Int
+            let isActive: Bool
+
+            var grid: Grid { Grid(columns: columns, rows: rows) }
+        }
+
+        private struct Mount: Equatable {
+            let token: UUID
+            let grid: Grid
+        }
+
+        private struct Capture {
+            let pane: UInt64
+            let mount: Mount
+            let generation: UInt64
+        }
+
+        struct ScreenPosition {
+            let grid: Grid
+            let column: Int
+            let row: Int
+
+            init?(_ output: String) {
+                let numbers = output.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
+                guard numbers.count == 4, numbers[0] > 0, numbers[1] > 0,
+                      (0...numbers[0]).contains(numbers[2]), (0..<numbers[1]).contains(numbers[3])
+                else { return nil }
+                grid = Grid(columns: numbers[0], rows: numbers[1])
+                column = min(numbers[2], numbers[0] - 1)
+                row = numbers[3]
+            }
+        }
+
+        private enum Request {
+            case resize(Grid)
+            case layout
+            case capturePosition(Capture)
+            case captureScreen(Capture, ScreenPosition?)
+            case select(UInt64)
+            case focus(UInt64)
+            case input(UInt64, Data)
+            case resume(UInt64)
+        }
+
+        @Published private(set) var isPresented = false
+        @Published private(set) var windows: [Window] = []
+        @Published private(set) var selectedWindowID: UInt64?
+        @Published private(set) var errorText: String?
+
+        var selectedWindow: Window? {
+            windows.first { $0.id == selectedWindowID }
+        }
+
+        private var parser: TmuxControlParser?
+        private var send: ((Data) -> Void)?
+        private var pause: TmuxPaneBackpressure?
+        private var attached = false
+        private var closing = false
+        private var grid: Grid?
+        private var sentGrid: Grid?
+        private var needsLayout = false
+        private var inFlight: Request?
+        private var pending: [Request] = []
+        private var pendingInputBytes = 0
+        private var paneSessions: [UInt64: TmuxPaneSession] = [:]
+        private var mounts: [UInt64: Mount] = [:]
+        private var captureGeneration: UInt64 = 0
+        private var livePanes: Set<UInt64> = []
+        private var customConfiguration = ""
+        private var fontSize: Float?
+        private var focusedPane: UInt64?
+
+        func begin(send: @escaping (Data) -> Void, backpressure: TmuxPaneBackpressure) {
+            end()
+            parser = TmuxControlParser()
+            self.send = send
+            pause = backpressure
+            isPresented = true
+        }
+
+        func end() {
+            pause?.reset()
+            pause = nil
+            parser = nil
+            send = nil
+            attached = false
+            closing = false
+            grid = nil
+            sentGrid = nil
+            needsLayout = false
+            inFlight = nil
+            pending.removeAll()
+            pendingInputBytes = 0
+            paneSessions.removeAll()
+            mounts.removeAll()
+            livePanes.removeAll()
+            focusedPane = nil
+            windows = []
+            selectedWindowID = nil
+            errorText = nil
+            isPresented = false
+        }
+
+        func consume(_ data: Data) {
+            guard !closing, let parser else { return }
+            if !parser.consume(data, emit: handle) {
+                // Leave a broken reply stream by the tmux client's empty-line
+                // handshake. It cannot be used to attribute another command.
+                errorText = String(localized: "The tmux control reply was too large.")
+                detach()
+            }
+            pump()
+        }
+
+        func setViewport(_ grid: Grid, customConfiguration: String, fontSize: Float?) {
+            self.grid = Grid(columns: min(10_000, max(2, grid.columns)), rows: min(10_000, max(2, grid.rows)))
+            self.customConfiguration = customConfiguration
+            if self.fontSize != fontSize {
+                self.fontSize = fontSize
+                if let fontSize {
+                    for pane in paneSessions.values where pane.terminal.fontSize != fontSize {
+                        _ = pane.terminal.performBindingAction("set_font_size:\(fontSize)")
+                    }
+                }
+            }
+            pump()
+        }
+
+        func selectWindow(_ id: UInt64) {
+            guard !closing, windows.contains(where: { $0.id == id }) else { return }
+            showWindow(id)
+            pending.removeAll { request in
+                guard case .select = request else { return false }
+                return true
+            }
+            pending.append(.select(id))
+            pump()
+        }
+
+        func detach() {
+            guard !closing else { return }
+            closing = true
+            // An empty control command tells tmux to detach. It also exits
+            // clients waiting for the final newline after %exit.
+            send?(Data([0x0a]))
+        }
+
+        var focusedTerminal: TerminalViewState? {
+            if let focusedPane, let session = paneSessions[focusedPane] {
+                return session.terminal
+            }
+            return selectedWindow?.panes.first(where: \.isActive).flatMap { paneSessions[$0.id]?.terminal }
+        }
+
+        func focusPane(_ pane: UInt64) {
+            guard !closing, paneSessions[pane] != nil, pane != focusedPane else { return }
+            focusedPane = pane
+            if selectedWindow?.panes.first(where: { $0.isActive })?.id != pane {
+                pending.append(.focus(pane))
+                pump()
+            }
+        }
+
+        func pane(_ id: UInt64) -> TmuxPaneSession? {
+            paneSessions[id]
+        }
+
+        func mountPane(_ id: UInt64, token: UUID, grid: Grid) {
+            let mount = Mount(token: token, grid: grid)
+            guard !closing, paneSessions[id] != nil, mounts[id] != mount else { return }
+            mounts[id] = mount
+            livePanes.remove(id)
+            pump()
+        }
+
+        func unmountPane(_ id: UInt64, token: UUID) {
+            guard mounts[id]?.token == token else { return }
+            mounts.removeValue(forKey: id)
+            livePanes.remove(id)
+            if let pane = paneSessions[id] {
+                pause?.update(pane: pane.backpressureID, paused: false)
+            }
+        }
+
+        func updateAppearance() {
+            let theme = GhosttyAppConfiguration.theme(custom: paneConfiguration)
+            for pane in paneSessions.values {
+                pane.terminal.controller.setTheme(theme)
+            }
+        }
+
+        func updateKeyboardBar() {
+            for pane in paneSessions.values {
+                KeyboardBarStore.shared.apply(to: pane.terminal)
+            }
+        }
+
+        private var paneConfiguration: String {
+            customConfiguration + "\nwindow-padding-x = 0\nwindow-padding-y = 0"
+        }
+
+        private func showWindow(_ id: UInt64?) {
+            guard id != selectedWindowID || paneSessions.isEmpty else { return }
+            mounts.removeAll()
+            livePanes.removeAll()
+            focusedPane = nil
+            pause?.reset()
+            selectedWindowID = id
+            paneSessions.removeAll()
+            syncPanes()
+        }
+
+        private func syncPanes() {
+            let visible = selectedWindow?.panes ?? []
+            let ids = Set(visible.map(\.id))
+            for id in Array(paneSessions.keys) where !ids.contains(id) {
+                if let session = paneSessions.removeValue(forKey: id) {
+                    pause?.remove(pane: session.backpressureID)
+                }
+                mounts.removeValue(forKey: id)
+                livePanes.remove(id)
+            }
+            for geometry in visible where paneSessions[geometry.id] == nil {
+                let id = geometry.id
+                let backpressureID = UUID()
+                pause?.register(pane: backpressureID)
+                paneSessions[id] = TmuxPaneSession(
+                    backpressureID: backpressureID,
+                    configuration: paneConfiguration,
+                    fontSize: fontSize,
+                    write: { [weak self] bytes in
+                        Task { @MainActor [weak self] in self?.write(bytes, to: id, from: backpressureID) }
+                    },
+                    backlog: { [pause] value in pause?.update(pane: backpressureID, paused: value) },
+                )
+            }
+        }
+
+        private func write(_ data: Data, to pane: UInt64, from session: UUID) {
+            // Capture gates incoming updates for a new surface. Input still
+            // belongs to the pane while a capture is queued or in flight.
+            guard !closing, paneSessions[pane]?.backpressureID == session, !data.isEmpty else { return }
+            guard data.count <= 512 * 1024 - pendingInputBytes else {
+                errorText = String(localized: "The tmux input queue is full.")
+                return
+            }
+            focusPane(pane)
+            for offset in stride(from: 0, to: data.count, by: 512) {
+                let start = data.startIndex + offset
+                let end = min(start + 512, data.endIndex)
+                pending.append(.input(pane, Data(data[start..<end])))
+            }
+            pendingInputBytes += data.count
+            pump()
+        }
+
+        private func invalidateScreens() {
+            captureGeneration &+= 1
+            livePanes.removeAll()
+        }
+
+        private func nextCapture() -> Capture? {
+            for pane in selectedWindow?.panes ?? [] where !livePanes.contains(pane.id) {
+                if let mount = mounts[pane.id], mount.grid == pane.grid {
+                    return Capture(pane: pane.id, mount: mount, generation: captureGeneration)
+                }
+            }
+            return nil
+        }
+
+        private func handle(_ event: TmuxControlParser.Event) {
+            switch event {
+            case let .output(pane, bytes):
+                if livePanes.contains(pane) {
+                    paneSessions[pane]?.session.receive(bytes)
+                }
+            case let .reply(isCommand, failed, body):
+                guard isCommand, let request = inFlight else { return }
+                inFlight = nil
+                finish(request, failed: failed, output: body)
+            case .attached:
+                attached = true
+                needsLayout = true
+            case let .windowsChanged(window):
+                if let window, window == selectedWindowID { invalidateScreens() }
+                needsLayout = true
+            case .exited:
+                // tmux -CC may wait for an empty line before writing ST.
+                if !closing { send?(Data([0x0a])) }
+                closing = true
+            case let .paused(pane):
+                livePanes.remove(pane)
+                pending.append(.resume(pane))
+            }
+        }
+
+        private func finish(_ command: Request, failed: Bool, output: String) {
+            switch command {
+            case .resize:
+                if failed { errorText = String(localized: "tmux refused the terminal size.") }
+                needsLayout = true
+            case .layout:
+                guard sentGrid == grid else { return }
+                if failed {
+                    errorText = String(localized: "Could not read the tmux windows.")
+                    return
+                }
+                let layout = Self.parseLayout(output)
+                windows = layout
+                // A selection requested locally can still be in the queue.
+                if let selectedWindowID, layout.contains(where: { $0.id == selectedWindowID }) {
+                    syncPanes()
+                } else {
+                    showWindow(layout.first(where: \.isActive)?.id ?? layout.first?.id)
+                }
+            case let .capturePosition(capture):
+                // Both commands were submitted together. Keep waiting for
+                // the screen's guard even if the cursor query failed.
+                inFlight = .captureScreen(capture, failed ? nil : ScreenPosition(output))
+            case let .captureScreen(capture, position):
+                let id = capture.pane
+                guard capture.generation == captureGeneration, mounts[id] == capture.mount,
+                      let pane = paneSessions[id] else { return }
+                guard !failed, let position else {
+                    livePanes.insert(id)
+                    return
+                }
+                guard capture.mount.grid == position.grid else {
+                    livePanes.remove(id)
+                    needsLayout = true
+                    return
+                }
+                pane.session.receiveReplay(Self.initialScreen(output, position: position))
+                livePanes.insert(id)
+            case .input where failed:
+                errorText = String(localized: "tmux refused input for this pane.")
+            case .input, .select, .focus, .resume:
+                break
+            }
+        }
+
+        private func pump() {
+            guard attached, !closing, inFlight == nil, let grid, let send else { return }
+            let request: Request
+            let command: String
+            if sentGrid != grid {
+                sentGrid = grid
+                invalidateScreens()
+                request = .resize(grid)
+                command = "refresh-client -C \(grid.columns)x\(grid.rows)"
+            } else if needsLayout {
+                needsLayout = false
+                request = .layout
+                command = "list-panes -s -F '#{window_id} #{window_width} #{window_height} #{window_active} #{window_zoomed_flag} #{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height} #{pane_active} #{window_name}'"
+            } else if let capture = nextCapture() {
+                request = .capturePosition(capture)
+                command = "display-message -p -t %\(capture.pane) '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}'"
+                    + "\ncapture-pane -p -e -t %\(capture.pane)"
+            } else {
+                guard !pending.isEmpty else { return }
+                request = pending.removeFirst()
+                switch request {
+                case let .select(id):
+                    command = "select-window -t @\(id)"
+                case let .focus(id):
+                    command = "select-pane -t %\(id)"
+                case let .input(id, bytes):
+                    pendingInputBytes -= bytes.count
+                    let hex = bytes.map { String($0, radix: 16) }.joined(separator: " ")
+                    command = "send-keys -H -t %\(id) \(hex)"
+                case let .resume(id):
+                    command = "refresh-client -A '%\(id):continue'"
+                case .layout, .resize, .capturePosition, .captureScreen:
+                    return
+                }
+            }
+            inFlight = request
+            send(Data((command + "\n").utf8))
+        }
+
+        static func initialScreen(_ output: String, position: ScreenPosition) -> Data {
+            // The snapshot contains physical tmux rows. Position each row
+            // explicitly so wrapping never shifts the rows that follow it.
+            var screen = "\u{1b}[0m\u{1b}[H\u{1b}[2J"
+            for (row, line) in output.split(separator: "\n", omittingEmptySubsequences: false)
+                .prefix(position.grid.rows).enumerated() where !line.isEmpty
+            {
+                screen += "\u{1b}[\(row + 1);1H"
+                screen += line
+            }
+            screen += "\u{1b}[0m\u{1b}[\(position.row + 1);\(position.column + 1)H"
+            return Data(screen.utf8)
+        }
+
+        static func parseLayout(_ output: String) -> [Window] {
+            var order: [UInt64] = []
+            var metadata: [UInt64: (title: String, grid: Grid, active: Bool)] = [:]
+            var panes: [UInt64: [PaneGeometry]] = [:]
+            for line in output.split(separator: "\n") {
+                let fields = line.split(separator: " ", maxSplits: 11, omittingEmptySubsequences: false)
+                guard fields.count == 12,
+                      fields[0].first == "@", let window = UInt64(fields[0].dropFirst()),
+                      fields[5].first == "%", let pane = UInt64(fields[5].dropFirst())
+                else { continue }
+                let numbers = [1, 2, 6, 7, 8, 9].compactMap { Int(fields[$0]) }
+                guard numbers.count == 6, numbers.allSatisfy({ (0...10_000).contains($0) }),
+                      numbers[0] > 0, numbers[1] > 0, numbers[4] > 0, numbers[5] > 0
+                else { continue }
+                let zoomed = fields[4] == "1"
+                let active = fields[10] == "1"
+                if metadata[window] == nil {
+                    order.append(window)
+                    metadata[window] = (String(fields[11]), Grid(columns: numbers[0], rows: numbers[1]), fields[3] == "1")
+                }
+                if !zoomed || active {
+                    panes[window, default: []].append(PaneGeometry(
+                        id: pane,
+                        x: zoomed ? 0 : numbers[2],
+                        y: zoomed ? 0 : numbers[3],
+                        columns: zoomed ? numbers[0] : numbers[4],
+                        rows: zoomed ? numbers[1] : numbers[5],
+                        isActive: active,
+                    ))
+                }
+            }
+            return order.compactMap { id in
+                guard let info = metadata[id], let panes = panes[id] else { return nil }
+                return Window(id: id, title: info.title, grid: info.grid, isActive: info.active, panes: panes)
+            }
+        }
+    }
+
+    @MainActor
+    final class TmuxPaneSession {
+        let backpressureID: UUID
+        let terminal: TerminalViewState
+        let session: InMemoryTerminalSession
+
+        init(
+            backpressureID: UUID,
+            configuration: String,
+            fontSize: Float?,
+            write: @escaping @Sendable (Data) -> Void,
+            backlog: @escaping @Sendable (Bool) -> Void,
+        ) {
+            self.backpressureID = backpressureID
+            session = InMemoryTerminalSession(write: write, resize: { _ in }, suppressesPixelOnlyResizes: true)
+            session.setOutputBacklogHandler(highWater: 512 * 1024, lowWater: 256 * 1024, backlog)
+            let theme = GhosttyAppConfiguration.theme(custom: configuration)
+            terminal = TerminalViewState(theme: theme, terminalConfiguration: GhosttyAppConfiguration.terminal)
+            terminal.configuration = TerminalSurfaceOptions(
+                backend: .inMemory(session),
+                fontSize: fontSize,
+                scrollBehavior: SmoothScrolling.behavior,
+            )
+            terminal.onOpenURL = { link, _ in TerminalLinkOpener.open(link) }
+            KeyboardBarStore.shared.apply(to: terminal)
+        }
+    }
+
+    final class TmuxPaneBackpressure: @unchecked Sendable {
+        private let lock = NSLock()
+        private var registered: Set<UUID> = []
+        private var pausedPanes: Set<UUID> = []
+        private let apply: @Sendable (Bool) -> Void
+
+        init(apply: @escaping @Sendable (Bool) -> Void) {
+            self.apply = apply
+        }
+
+        func register(pane: UUID) {
+            lock.withLock { _ = registered.insert(pane) }
+        }
+
+        func remove(pane: UUID) {
+            lock.withLock {
+                registered.remove(pane)
+                if pausedPanes.remove(pane) != nil, pausedPanes.isEmpty {
+                    apply(false)
+                }
+            }
+        }
+
+        func update(pane: UUID, paused: Bool) {
+            lock.withLock {
+                guard registered.contains(pane) else { return }
+                let wasEmpty = pausedPanes.isEmpty
+                if paused {
+                    pausedPanes.insert(pane)
+                } else {
+                    pausedPanes.remove(pane)
+                }
+                if wasEmpty != pausedPanes.isEmpty {
+                    apply(!pausedPanes.isEmpty)
+                }
+            }
+        }
+
+        func reset() {
+            lock.withLock {
+                registered.removeAll()
+                if !pausedPanes.isEmpty {
+                    pausedPanes.removeAll()
+                    apply(false)
+                }
+            }
+        }
+    }
+#endif

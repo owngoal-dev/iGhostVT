@@ -392,9 +392,16 @@ struct RootView: View {
     /// synchronously — `requestFocus` hops the run loop and the key would
     /// arrive before it.
     private func focusActiveTerminalForKeyPress() -> UIResponder? {
-        guard let tab = focusableActiveTab,
-              let view = tab.terminal.attachedPlatformView
-        else { return nil }
+        guard let tab = focusableActiveTab else { return nil }
+        #if canImport(TmuxControl)
+            if tab.store.tmux.isPresented {
+                guard let view = tab.store.tmux.focusedTerminal?.attachedPlatformView,
+                      view.isFirstResponder || view.becomeFirstResponder()
+                else { return nil }
+                return view
+            }
+        #endif
+        guard let view = tab.terminal.attachedPlatformView else { return nil }
         focusedTabID = tab.id
         guard view.isFirstResponder || view.becomeFirstResponder() else { return nil }
         return view
@@ -412,6 +419,12 @@ struct RootView: View {
             focusedTabID = nil
             return
         }
+        #if canImport(TmuxControl)
+            if tab.store.tmux.isPresented {
+                tab.store.tmux.focusedTerminal?.requestFocus()
+                return
+            }
+        #endif
         focusedTabID = tab.id
         // FocusState alone is best-effort — SwiftUI can reset it to nil
         // before the bridge acts, leaving the previous tab's surface holding
@@ -454,7 +467,7 @@ private struct TerminalPane: View {
     @State private var announcement = 0
 
     var body: some View {
-        surface
+        content
             .opacity(isActive ? 1 : 0)
             // The lock itself is not modeled here: `LockableTerminalView`
             // refuses hit testing and first responder at the view, so every
@@ -490,6 +503,14 @@ private struct TerminalPane: View {
                     onFindDismiss(terminalTakesFocus)
                 }
             }
+    }
+
+    @ViewBuilder private var content: some View {
+        #if canImport(TmuxControl)
+            TmuxPresentation(tab: tab, workspace: tab.store.tmux, isActive: isActive, shell: surface)
+        #else
+            surface
+        #endif
     }
 
     private var surface: some View {
@@ -594,3 +615,35 @@ private extension View {
         #endif
     }
 }
+
+#if canImport(TmuxControl)
+    private struct TmuxPresentation<Shell: View>: View {
+        let tab: TerminalTab
+        @ObservedObject var workspace: TmuxWorkspace
+        let isActive: Bool
+        let shell: Shell
+
+        var body: some View {
+            shell
+                .allowsHitTesting(!workspace.isPresented)
+                .accessibilityHidden(workspace.isPresented)
+                .overlay {
+                    if workspace.isPresented {
+                        TmuxWorkspaceView(
+                            workspace: workspace,
+                            hostTerminal: tab.terminal,
+                            customConfiguration: tab.customConfiguration,
+                            isActive: isActive,
+                            isLocked: tab.isLocked,
+                        )
+                    }
+                }
+                .onChange(of: workspace.isPresented) { showing in
+                    if showing {
+                        tab.search.dismiss()
+                        tab.terminal.attachedPlatformView?.resignFirstResponder()
+                    }
+                }
+        }
+    }
+#endif

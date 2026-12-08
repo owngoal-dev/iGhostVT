@@ -204,6 +204,10 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     let session: InMemoryTerminalSession
+    #if canImport(TmuxControl)
+        let tmux = TmuxWorkspace()
+        private var tmuxStream: TmuxControlStream?
+    #endif
     private let relay = TransportRelay()
     private let titleTracker = CommandTitleTracker()
     /// The ZMODEM endpoint for this connection, created in `connect()` when
@@ -383,6 +387,9 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     func connect(takingOver: Bool = false) {
+        #if canImport(TmuxControl)
+            let tmuxStream = tmuxStream ?? makeTmuxStream()
+        #endif
         let takingOver = takingOver || takesOverOnFirstConnect
         takesOverOnFirstConnect = false
         reconnectGeneration &+= 1
@@ -430,29 +437,36 @@ final class TerminalSessionStore: ObservableObject {
             // output stopped. The main actor now hears only that output
             // happened, through at most one pending hop (`OutputSignal`).
             if case let .received(data, replay) = event {
-                themeReports.feed(data, replacingState: replay)
-                if let engine, !replay {
-                    // Live bytes run through the engine (it renders non-ZMODEM
-                    // output and swallows a transfer); replayed scrollback is
-                    // historical, so it skips the engine — a stale rz/sz frame
-                    // in the buffer must not start a transfer.
-                    engine.ingest(data)
-                } else {
-                    // A transfer in the replay — finished minutes ago, or
-                    // cut off by the link that just dropped — is binary
-                    // that would cover the screen and retitle the tab.
-                    var data = data
-                    if replay {
-                        let stripped = ZmodemStreamScanner.strip([UInt8](data))
-                        if stripped.removed {
-                            AppLog.info(.zmodem, "replay: \(data.count - stripped.bytes.count) bytes of a transfer left out")
-                            data = Data(stripped.bytes)
+                #if canImport(TmuxControl)
+                    let chunks = replay ? [data] : tmuxStream.consume(data)
+                #else
+                    let chunks = [data]
+                #endif
+                for data in chunks {
+                    themeReports.feed(data, replacingState: replay)
+                    if let engine, !replay {
+                        // Live bytes run through the engine (it renders non-ZMODEM
+                        // output and swallows a transfer); replayed scrollback is
+                        // historical, so it skips the engine — a stale rz/sz frame
+                        // in the buffer must not start a transfer.
+                        engine.ingest(data)
+                    } else {
+                        // A transfer in the replay — finished minutes ago, or
+                        // cut off by the link that just dropped — is binary
+                        // that would cover the screen and retitle the tab.
+                        var data = data
+                        if replay {
+                            let stripped = ZmodemStreamScanner.strip([UInt8](data))
+                            if stripped.removed {
+                                AppLog.info(.zmodem, "replay: \(data.count - stripped.bytes.count) bytes of a transfer left out")
+                                data = Data(stripped.bytes)
+                            }
                         }
-                    }
-                    session.receive(data)
-                    if outputSignal.noteChunk(byteCount: data.count) {
-                        Task { @MainActor [weak self] in
-                            self?.noteReceived()
+                        session.receive(data)
+                        if outputSignal.noteChunk(byteCount: data.count) {
+                            Task { @MainActor [weak self] in
+                                self?.noteReceived()
+                            }
                         }
                     }
                 }
@@ -474,6 +488,9 @@ final class TerminalSessionStore: ObservableObject {
                     break
                 }
             case let .sessionResumed(resumed):
+                #if canImport(TmuxControl)
+                    if !resumed { tmuxStream.resetForNewSession() }
+                #endif
                 if resumed {
                     engine?.resume()
                 } else {
@@ -532,6 +549,10 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     func disconnect() {
+        #if canImport(TmuxControl)
+            tmux.detach()
+            resetTmuxStream()
+        #endif
         reconnectGeneration &+= 1
         reconnectAttempt = 0
         zmodemEngine?.reset()
@@ -541,6 +562,47 @@ final class TerminalSessionStore: ObservableObject {
         relay.transport = nil
         status = .idle
     }
+
+    #if canImport(TmuxControl)
+        private func makeTmuxStream() -> TmuxControlStream {
+            let relay = relay
+            let stream = TmuxControlStream(
+                setActive: { [weak relay] id, active in relay?.setTmuxActive(id, active) },
+                setPaused: { [weak relay] id, paused in relay?.setTmuxPaused(id, paused, source: .stream) },
+                drain: { [weak self] id, events in self?.applyTmuxEvents(id, events) },
+            )
+            tmuxStream = stream
+            relay.setTmuxID(stream.id)
+            return stream
+        }
+
+        private func resetTmuxStream() {
+            tmuxStream?.invalidate()
+            tmuxStream = nil
+            relay.setTmuxID(nil)
+            tmux.end()
+        }
+
+        private func applyTmuxEvents(_ id: UUID, _ events: [TmuxControlStream.Event]) {
+            guard tmuxStream?.id == id else { return }
+            let relay = relay
+            for event in events {
+                switch event {
+                case .begin:
+                    tmux.begin(
+                        send: { [weak relay] bytes in relay?.sendTmux(id, bytes) },
+                        backpressure: TmuxPaneBackpressure { [weak relay] paused in
+                            relay?.setTmuxPaused(id, paused, source: .renderer)
+                        },
+                    )
+                case let .bytes(bytes):
+                    tmux.consume(bytes)
+                case .end:
+                    tmux.end()
+                }
+            }
+        }
+    #endif
 
     func cancelZmodemTransfer() {
         if let fileUpload {
@@ -955,6 +1017,55 @@ private final class TransportRelay: @unchecked Sendable {
     private var _latestViewport: (columns: Int, rows: Int)?
     private var _onFirstViewport: (@Sendable () -> Void)?
     private var _isReceivingPaused = false
+    #if canImport(TmuxControl)
+        enum TmuxPauseSource: Hashable {
+            case stream, renderer
+        }
+
+        private var tmuxID: UUID?
+        private var tmuxActive = false
+        private var tmuxPauses: Set<TmuxPauseSource> = []
+
+        func setTmuxID(_ id: UUID?) {
+            lock.withLock {
+                tmuxID = id
+                tmuxActive = false
+                tmuxPauses.removeAll()
+                _transport?.setReceivingPaused(_isReceivingPaused)
+            }
+        }
+
+        func setTmuxActive(_ id: UUID, _ active: Bool) {
+            lock.withLock {
+                if tmuxID == id { tmuxActive = active }
+            }
+        }
+
+        func setTmuxPaused(_ id: UUID, _ paused: Bool, source: TmuxPauseSource) {
+            lock.withLock {
+                guard tmuxID == id else { return }
+                if paused {
+                    tmuxPauses.insert(source)
+                } else {
+                    tmuxPauses.remove(source)
+                }
+                _transport?.setReceivingPaused(isReceivingPaused)
+            }
+        }
+
+        func sendTmux(_ id: UUID, _ data: Data) {
+            let transport = lock.withLock { tmuxID == id && tmuxActive ? _transport : nil }
+            transport?.send(data)
+        }
+    #endif
+
+    private var isReceivingPaused: Bool {
+        #if canImport(TmuxControl)
+            _isReceivingPaused || !tmuxPauses.isEmpty
+        #else
+            _isReceivingPaused
+        #endif
+    }
 
     /// Fires once, on the first report. Later reports change nothing the
     /// store tracks — the relay forwards them itself — so they cost no hop
@@ -990,7 +1101,7 @@ private final class TransportRelay: @unchecked Sendable {
             if let newValue, let viewport = _latestViewport {
                 newValue.updateViewport(columns: viewport.columns, rows: viewport.rows)
             }
-            if let newValue, _isReceivingPaused {
+            if let newValue, isReceivingPaused {
                 newValue.setReceivingPaused(true)
             }
             lock.unlock()
@@ -998,6 +1109,9 @@ private final class TransportRelay: @unchecked Sendable {
     }
 
     func send(_ data: Data) {
+        #if canImport(TmuxControl)
+            let transport = lock.withLock { tmuxActive ? nil : _transport }
+        #endif
         transport?.send(data)
     }
 
@@ -1006,7 +1120,7 @@ private final class TransportRelay: @unchecked Sendable {
     func setReceivingPaused(_ paused: Bool) {
         lock.lock()
         _isReceivingPaused = paused
-        _transport?.setReceivingPaused(paused)
+        _transport?.setReceivingPaused(isReceivingPaused)
         lock.unlock()
     }
 

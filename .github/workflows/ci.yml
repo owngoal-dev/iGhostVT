@@ -41,8 +41,8 @@
 # Store's; from 1.6.43-456 on the tag carries it too.
 #
 # The terminal core comes from the released Lakr233/libghostty-spm package
-# (resolved by xcodebuild from Package.resolved), so this checkout is all
-# the build needs.
+# (resolved by xcodebuild from Package.resolved). The iOS jobs also
+# install the Rust target for the vendored tmux control parser.
 #
 # The relay (`Relay/`, Go, standard library only) is the fourth job. It
 # vets and tests the server, builds its image for linux/amd64 and
@@ -135,6 +135,9 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Install the Rust iOS target
+        run: rustup target add aarch64-apple-ios
+
       # The runner image ships with third-party taps Homebrew no longer trusts
       # by default and warns about on every invocation; none of them is used.
       - name: Install packaging tools
@@ -160,6 +163,9 @@ jobs:
             exit 1
           fi
           echo "release $release"
+
+      - name: Test the tmux parser
+        run: make tmux-control-test
 
       - name: Build roothide package (iphoneos-arm64e)
         run: make deb-roothide
@@ -208,6 +214,9 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install the Rust iOS target
+        run: rustup target add aarch64-apple-ios
 
       - name: Install packaging tools
         run: |
@@ -354,6 +363,9 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install the Rust iOS target
+        run: rustup target add aarch64-apple-ios
 
       # Like the Mac zip, nothing but Xcode: `make ipa` does not run `check`.
       - name: Install build tools

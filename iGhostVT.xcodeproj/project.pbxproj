@@ -321,6 +321,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA0000000000000000000901 /* Build configuration list for PBXNativeTarget "iGhostVT" */;
 			buildPhases = (
+				AA0000000000000000000714 /* Build iOS tmux parser */,
 				AA0000000000000000000702 /* Sources */,
 				AA0000000000000000000701 /* Frameworks */,
 				AA0000000000000000000703 /* Resources */,
@@ -501,6 +502,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA0000000000000000000908 /* Build configuration list for PBXNativeTarget "GhostRemote" */;
 			buildPhases = (
+				AA0000000000000000000715 /* Build iOS tmux parser */,
 				AA000000000000000000070C /* Sources */,
 				AA000000000000000000070D /* Frameworks */,
 				AA000000000000000000070E /* Resources */,
@@ -679,6 +681,10 @@
 				"$(SRCROOT)/Licenses",
 				"$(SRCROOT)/Licenses/ghostty/LICENSE",
 				"$(SRCROOT)/Licenses/ghostty/notice.json",
+				"$(SRCROOT)/Licenses/tmux-rust/LICENSE",
+				"$(SRCROOT)/Licenses/tmux-rust/notice.json",
+				"$(SRCROOT)/Licenses/wezterm/LICENSE",
+				"$(SRCROOT)/Licenses/wezterm/notice.json",
 				"$(SRCROOT)/Licenses/zstd/LICENSE",
 				"$(SRCROOT)/Licenses/zstd/notice.json",
 				"$(SRCROOT)/manifest.json",
@@ -708,6 +714,10 @@
 				"$(SRCROOT)/Licenses",
 				"$(SRCROOT)/Licenses/ghostty/LICENSE",
 				"$(SRCROOT)/Licenses/ghostty/notice.json",
+				"$(SRCROOT)/Licenses/tmux-rust/LICENSE",
+				"$(SRCROOT)/Licenses/tmux-rust/notice.json",
+				"$(SRCROOT)/Licenses/wezterm/LICENSE",
+				"$(SRCROOT)/Licenses/wezterm/notice.json",
 				"$(SRCROOT)/Licenses/zstd/LICENSE",
 				"$(SRCROOT)/Licenses/zstd/notice.json",
 				"$(SRCROOT)/manifest.json",
@@ -723,6 +733,32 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
+		};
+		AA0000000000000000000714 /* Build iOS tmux parser */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Build iOS tmux parser";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/bin/bash \"$SRCROOT/Scripts/build-tmux-control.sh\"\n";
+		};
+		AA0000000000000000000715 /* Build iOS tmux parser */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Build iOS tmux parser";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/bin/bash \"$SRCROOT/Scripts/build-tmux-control.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -954,8 +990,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"ENABLE_USER_SCRIPT_SANDBOXING[sdk=iphone*]" = NO;
+				"SWIFT_INCLUDE_PATHS[sdk=iphone*]" = "$(inherited) $(SRCROOT)/TmuxControl/include";
 				"OTHER_LDFLAGS[sdk=iphone*]" = (
 					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
 					"-weak_framework",
 					ActivityKit,
 				);
@@ -984,8 +1023,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"ENABLE_USER_SCRIPT_SANDBOXING[sdk=iphone*]" = NO;
+				"SWIFT_INCLUDE_PATHS[sdk=iphone*]" = "$(inherited) $(SRCROOT)/TmuxControl/include";
 				"OTHER_LDFLAGS[sdk=iphone*]" = (
 					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
 					"-weak_framework",
 					ActivityKit,
 				);
@@ -1201,8 +1243,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"ENABLE_USER_SCRIPT_SANDBOXING[sdk=iphone*]" = NO;
+				"SWIFT_INCLUDE_PATHS[sdk=iphone*]" = "$(inherited) $(SRCROOT)/TmuxControl/include";
 				"OTHER_LDFLAGS[sdk=iphone*]" = (
 					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
 					"-weak_framework",
 					ActivityKit,
 				);
@@ -1232,8 +1277,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"ENABLE_USER_SCRIPT_SANDBOXING[sdk=iphone*]" = NO;
+				"SWIFT_INCLUDE_PATHS[sdk=iphone*]" = "$(inherited) $(SRCROOT)/TmuxControl/include";
 				"OTHER_LDFLAGS[sdk=iphone*]" = (
 					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libighostvt_tmux_control.a",
 					"-weak_framework",
 					ActivityKit,
 				);
