@@ -111,13 +111,16 @@
         }
 
         private func splitWindow(_ window: TmuxWorkspace.Window, cell: CGSize, scale: CGFloat) -> some View {
-            // Ghostty floors the view's dimensions after pixel scaling.
-            // Leave room for floating-point round-off at integer pixel edges.
-            let pixelFraction = 0.25 / scale
+            // SwiftUI can round the hosted view's frame before Ghostty floors
+            // its pixel dimensions. Give the surface room to keep its last row
+            // and column, then clip the excess to the pane's layout rectangle.
+            let allowance = min(2 / scale, min(cell.width, cell.height) / 2)
             return ZStack(alignment: .topLeading) {
                 Color.primary.opacity(0.16)
                 ForEach(window.panes) { pane in
                     if let session = workspace.pane(pane.id) {
+                        let width = CGFloat(pane.columns) * cell.width
+                        let height = CGFloat(pane.rows) * cell.height
                         TmuxPaneView(
                             pane: pane,
                             terminal: session.terminal,
@@ -126,10 +129,8 @@
                             isLocked: isLocked,
                         )
                         .id(ObjectIdentifier(session))
-                        .frame(
-                            width: CGFloat(pane.columns) * cell.width + pixelFraction,
-                            height: CGFloat(pane.rows) * cell.height + pixelFraction,
-                        )
+                        .frame(width: width + allowance, height: height + allowance)
+                        .frame(width: width, height: height, alignment: .topLeading)
                         .clipped()
                         .offset(x: CGFloat(pane.x) * cell.width, y: CGFloat(pane.y) * cell.height)
                     }
