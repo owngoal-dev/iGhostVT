@@ -329,11 +329,13 @@
         private func handle(_ event: TmuxControlParser.Event) {
             switch event {
             case let .output(pane, bytes):
+                guard let paneSession = paneSessions[pane] else { return }
+                let output = paneSession.output.consume(bytes)
                 if livePanes.contains(pane) {
-                    if loggedLiveOutput.insert(pane).inserted {
-                        diagnose("pane %\(pane) forwarded first live output to Ghostty (\(bytes.count) bytes)")
+                    if !output.isEmpty, loggedLiveOutput.insert(pane).inserted {
+                        diagnose("pane %\(pane) forwarded first live output to Ghostty (\(output.count) bytes)")
                     }
-                    paneSessions[pane]?.session.receive(bytes)
+                    paneSession.session.receive(output)
                 } else if loggedEarlyOutput.insert(pane).inserted {
                     diagnose("pane %\(pane) received output before capture (\(bytes.count) bytes)")
                 }
@@ -515,6 +517,7 @@
         let backpressureID: UUID
         let terminal: TerminalViewState
         let session: InMemoryTerminalSession
+        var output = TmuxPaneOutput()
 
         init(
             backpressureID: UUID,

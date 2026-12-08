@@ -12,7 +12,7 @@ import time
 
 def exercise(socket, wire):
     tmux = ["tmux", "-S", str(socket), "-f", "/dev/null"]
-    subprocess.run(tmux + ["new-session", "-d", "-s", "wire-test", "/bin/cat"], check=True)
+    subprocess.run(tmux + ["new-session", "-d", "-s", "wire-test", "stty -echo; exec /bin/cat"], check=True)
     master, slave = pty.openpty()
     try:
         client = subprocess.Popen(
@@ -46,6 +46,10 @@ def exercise(socket, wire):
         start = len(transcript)
         command(b"send-keys -H -t %0 54 4d 55 58 2d 4c 49 56 45 d")
         read_until(rb"%output %0 [^\r\n]*TMUX-LIVE", start)
+        start = len(transcript)
+        title_line = b"\x1bkHIDDEN-WINDOW-TITLE\x1b\\VISIBLE-PANE-LINE\r"
+        command(b"send-keys -H -t %0 " + b" ".join(f"{byte:02x}".encode() for byte in title_line))
+        read_until(rb"%output %0 \\033kHIDDEN-WINDOW-TITLE\\033\\134VISIBLE-PANE-LINE", start)
         command(b"display-message -p -t %0 '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}'")
         command(b"capture-pane -p -e -t %0")
         start = len(transcript)

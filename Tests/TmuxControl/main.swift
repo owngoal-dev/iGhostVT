@@ -110,6 +110,22 @@ fixture(
     events: [.begin, .attached, .exited, .end, .begin, .attached, .exited, .end],
 )
 
+// zsh sets both the OSC title and the screen window name before running a
+// command. Only the latter should disappear from the forwarded pane stream.
+let passthrough = "\u{1b}Ptmux;\u{1b}\u{1b}knested\u{1b}\u{1b}\\" + st
+let paneWithTitles = Data(("echo\r\n\u{1b}]2;whoami" + st + passthrough + "\u{1b}kwhoami" + st
+    + "\u{1b}[32m中文\u{1b}[0m\r\n\u{1b}kbad title\u{1b}[Hdone").utf8)
+let paneWithoutScreenTitles = Data(("echo\r\n\u{1b}]2;whoami" + st + passthrough
+    + "\u{1b}[32m中文\u{1b}[0m\r\n\u{1b}[Hdone").utf8)
+for split in 0...paneWithTitles.count {
+    var filter = TmuxPaneOutput()
+    let output = filter.consume(paneWithTitles.prefix(split)) + filter.consume(paneWithTitles.dropFirst(split))
+    check(output == paneWithoutScreenTitles, "screen title filter with byte split at \(split)")
+}
+var titleFilter = TmuxPaneOutput()
+let bytewiseOutput = paneWithTitles.reduce(into: Data()) { $0.append(titleFilter.consume(Data([$1]))) }
+check(bytewiseOutput == paneWithoutScreenTitles, "screen title filter with one byte per chunk")
+
 if CommandLine.arguments.count == 2 {
     let wire = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
     let (shell, events) = observe(wire.map { Data([$0]) }, "real tmux")
@@ -117,10 +133,11 @@ if CommandLine.arguments.count == 2 {
     check(events.first == .begin && events.contains(.attached) && events.suffix(2) == [.exited, .end],
           "real tmux: attach or detach was lost")
     var output = Data()
+    var filter = TmuxPaneOutput()
     var lastReply: String?
     for event in events {
         switch event {
-        case let .pane(0, data): output.append(data)
+        case let .pane(0, data): output.append(filter.consume(data))
         case let .reply(command, failed, body) where command:
             check(!failed, "real tmux: command failed: \(body)")
             lastReply = body
@@ -128,6 +145,9 @@ if CommandLine.arguments.count == 2 {
         }
     }
     check(String(decoding: output, as: UTF8.self).contains("TMUX-LIVE"), "real tmux: pane did not echo input")
+    let visible = String(decoding: output, as: UTF8.self)
+    check(visible.contains("VISIBLE-PANE-LINE") && !visible.contains("HIDDEN-WINDOW-TITLE"),
+          "real tmux: screen title was forwarded or visible output was lost")
     check(events.contains { event in
         guard case let .reply(true, false, body) = event else { return false }
         return body.hasPrefix("71 17 ")
