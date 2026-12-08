@@ -160,7 +160,7 @@ struct BottomEdgeInsetReader: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            #if !targetEnvironment(macCatalyst)
+            #if !targetEnvironment(macCatalyst) && !IGHOSTVT_LEGACY_IOS_SDK
                 if #available(iOS 27.1, *) {
                     registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
                         (view: ProbeView, _: UITraitCollection) in
@@ -203,15 +203,16 @@ struct BottomEdgeInsetReader: UIViewRepresentable {
                 return BottomEdgeInset()
             #else
                 guard let window else { return BottomEdgeInset() }
-                var unused: CGFloat = 0
-                if #available(iOS 27.1, *) {
-                    unused = BottomEdgeInset.unusedSafeArea(
-                        bottomInset: safeAreaInsets.bottom,
-                        windowSize: window.bounds.size,
-                        hasVerticalBar: traitCollection.verticalBarEdge != .unspecified,
-                    )
-                }
-                guard unused == 0 else { return BottomEdgeInset(unusedSafeArea: unused) }
+                #if !IGHOSTVT_LEGACY_IOS_SDK
+                    if #available(iOS 27.1, *) {
+                        let unused = BottomEdgeInset.unusedSafeArea(
+                            bottomInset: safeAreaInsets.bottom,
+                            windowSize: window.bounds.size,
+                            hasVerticalBar: traitCollection.verticalBarEdge != .unspecified,
+                        )
+                        if unused > 0 { return BottomEdgeInset(unusedSafeArea: unused) }
+                    }
+                #endif
                 return BottomEdgeInset(contentGap: BottomEdgeInset.contentGap(
                     statusBarCrossesTop: statusBarCrossesTop(of: window),
                 ))
