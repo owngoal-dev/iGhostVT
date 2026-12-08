@@ -1,0 +1,18 @@
+[package]
+name = "ighostvt-tmux-control"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+anyhow = "1"
+log = "0.4"
+pest = "2"
+pest_derive = "2"
+
+[profile.release]
+panic = "abort"

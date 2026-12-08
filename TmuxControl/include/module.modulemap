@@ -1,0 +1,4 @@
+module TmuxControl {
+    header "TmuxControl.h"
+    export *
+}

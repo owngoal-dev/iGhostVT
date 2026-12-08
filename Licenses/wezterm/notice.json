@@ -1,0 +1,5 @@
+{
+  "name": "WezTerm tmux control mode parser",
+  "url": "https://github.com/wezterm/wezterm/tree/a8bf87e5bcb1135161cb7a86d4e1451ce5c61f38/wezterm-escape-parser/src/tmux_cc",
+  "version": "a8bf87e5bcb1135161cb7a86d4e1451ce5c61f38"
+}

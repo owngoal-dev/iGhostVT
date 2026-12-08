@@ -2,6 +2,7 @@
 xcuserdata/
 DerivedData/
 build/
+/TmuxControl/target/
 .build/
 .swiftpm/
 Configuration/Developer*.xcconfig

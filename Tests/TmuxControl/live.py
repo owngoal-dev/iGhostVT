@@ -1,0 +1,71 @@
+"""Run the client against a private tmux server and verify its actual wire."""
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def exercise(socket, wire):
+    tmux = ["tmux", "-S", str(socket), "-f", "/dev/null"]
+    subprocess.run(tmux + ["new-session", "-d", "-s", "wire-test", "/bin/cat"], check=True)
+    master, slave = pty.openpty()
+    try:
+        client = subprocess.Popen(
+            tmux + ["-CC", "attach", "-t", "wire-test"],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+        )
+    finally:
+        os.close(slave)
+
+    transcript = bytearray()
+
+    def read_until(pattern, start=None):
+        start = len(transcript) if start is None else start
+        deadline = time.monotonic() + 5
+        while not re.search(pattern, transcript[start:]):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                raise AssertionError(f"Timed out waiting for {pattern!r}: {transcript[start:]!r}")
+            transcript.extend(os.read(master, 65536))
+
+    def command(line):
+        start = len(transcript)
+        os.write(master, line + b"\n")
+        read_until(rb"(?m)^%end \d+ \d+ 1\r?$", start)
+
+    try:
+        read_until(rb"%session-changed")
+        command(b"refresh-client -C 71x17")
+        start = len(transcript)
+        command(b"send-keys -H -t %0 54 4d 55 58 2d 4c 49 56 45 d")
+        read_until(rb"%output %0 [^\r\n]*TMUX-LIVE", start)
+        command(b"display-message -p -t %0 '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}'")
+        command(b"capture-pane -p -e -t %0")
+        start = len(transcript)
+        os.write(master, b"\n")
+        read_until(rb"%exit[^\n]*\n\x1b\\", start)
+        wire.write_bytes(transcript)
+    finally:
+        os.close(master)
+        subprocess.run(tmux + ["kill-server"], capture_output=True)
+        client.wait(timeout=5)
+
+
+def main():
+    test = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix="live-", dir=test.parent) as directory:
+        root = Path(directory)
+        wire = root / "tmux.wire"
+        exercise(root / "tmux.sock", wire)
+        subprocess.run([str(test), str(wire)], check=True)
+
+
+if __name__ == "__main__":
+    main()

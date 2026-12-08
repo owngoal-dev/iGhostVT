@@ -298,6 +298,24 @@ check:
 # remote access, Zmodem, ReleaseVersion's update ordering, …) — and the relay.
 test: harness
 
+# The Rust parser and the Swift transport framing share a byte-stream fixture.
+.PHONY: tmux-control-test tmux-control-live-test
+tmux-control-test:
+	@cargo test --locked --manifest-path "$(ROOT_DIR)/TmuxControl/Cargo.toml"
+	@cargo build --locked --release --manifest-path "$(ROOT_DIR)/TmuxControl/Cargo.toml" \
+		--target-dir "$(ROOT_DIR)/build/tmux-control-test"
+	@xcrun --sdk macosx swiftc -swift-version 6 -I "$(ROOT_DIR)/TmuxControl/include" \
+		-module-cache-path "$(ROOT_DIR)/build/tmux-control-test/ModuleCache" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxControlStream.swift" \
+		"$(ROOT_DIR)/Tests/TmuxControl/main.swift" \
+		"$(ROOT_DIR)/build/tmux-control-test/release/libighostvt_tmux_control.a" \
+		-o "$(ROOT_DIR)/build/tmux-control-test/swift-parser-tests"
+	@"$(ROOT_DIR)/build/tmux-control-test/swift-parser-tests"
+
+# Run the same parser against a private server, leaving existing sessions alone.
+tmux-control-live-test: tmux-control-test
+	@python3 "$(ROOT_DIR)/Tests/TmuxControl/live.py" "$(ROOT_DIR)/build/tmux-control-test/swift-parser-tests"
+
 # The daemon on the host, where launchd and the mach service are out of
 # reach but everything else is real: `ighostvtd-io` is built and spawned as
 # the proxy's child, the socket between them carries the protocol, and

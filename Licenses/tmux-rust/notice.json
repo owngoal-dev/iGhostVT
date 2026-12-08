@@ -1,0 +1,4 @@
+{
+  "name": "Rust dependencies of the tmux control parser",
+  "url": "https://github.com/pest-parser/pest"
+}
