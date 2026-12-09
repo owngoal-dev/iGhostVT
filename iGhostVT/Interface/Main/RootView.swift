@@ -395,6 +395,7 @@ struct RootView: View {
         guard let tab = focusableActiveTab else { return nil }
         #if canImport(TmuxControl)
             if tab.store.tmux.isPresented {
+                focusedTabID = nil
                 guard let view = tab.store.tmux.focusedTerminal?.attachedPlatformView,
                       view.isFirstResponder || view.becomeFirstResponder()
                 else { return nil }
@@ -421,6 +422,7 @@ struct RootView: View {
         }
         #if canImport(TmuxControl)
             if tab.store.tmux.isPresented {
+                focusedTabID = nil
                 tab.store.tmux.focusedTerminal?.requestFocus()
                 return
             }
@@ -468,6 +470,24 @@ private struct TerminalPane: View {
 
     var body: some View {
         content
+            .overlay(alignment: .topTrailing) {
+                if let lock = announcedLock {
+                    HStack(spacing: DS.Padding.xs) {
+                        TabLockBadge(lock: lock, font: DS.Font.caption)
+                        Text(lock.badgeTitle)
+                            .font(DS.Font.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, DS.Padding.m)
+                    .padding(.vertical, DS.Padding.xs)
+                    .background(.thinMaterial, in: Capsule())
+                    .padding(DS.Padding.m)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(lock.badgeTitle)
+                    .transition(.opacity)
+                }
+            }
             .opacity(isActive ? 1 : 0)
             // The lock itself is not modeled here: `LockableTerminalView`
             // refuses hit testing and first responder at the view, so every
@@ -475,9 +495,13 @@ private struct TerminalPane: View {
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)
             .onChange(of: attributes.lock) { lock in
-                announce(lock)
-                onLockChange()
+                if isActive {
+                    announce(lock)
+                    onLockChange()
+                }
             }
+            .onAppear { if isActive { announce(attributes.lock) } }
+            .onChange(of: isActive) { announce($0 ? attributes.lock : nil) }
             // A touch the lock swallowed says why it did nothing.
             .onReceive(tab.lockedTouches) {
                 if isActive, let lock = attributes.lock {
@@ -522,30 +546,6 @@ private struct TerminalPane: View {
                     isAwaitingClose: isAwaitingClose,
                     onCloseTab: onCloseTab,
                 )
-            }
-            // Said as the lock changes, and again when a touch lands on the
-            // locked surface (`lockedTouches`): the padlock on the tab's own
-            // label (strip chip, title capsule, sidebar row) is what stays.
-            // A caption left over the surface covered the terminal's first
-            // rows for as long as the tab was locked.
-            .overlay(alignment: .topTrailing) {
-                if let lock = announcedLock {
-                    HStack(spacing: DS.Padding.xs) {
-                        TabLockBadge(lock: lock, font: DS.Font.caption)
-                        Text(lock.badgeTitle)
-                            .font(DS.Font.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, DS.Padding.m)
-                    .padding(.vertical, DS.Padding.xs)
-                    .background(.thinMaterial, in: Capsule())
-                    .padding(DS.Padding.m)
-                    // Badge and caption carry the same word, so the capsule
-                    // is one element that says it once.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(lock.badgeTitle)
-                    .transition(.opacity)
-                }
             }
     }
 
@@ -634,8 +634,6 @@ private extension View {
                             hostTerminal: tab.terminal,
                             customConfiguration: tab.customConfiguration,
                             isActive: isActive,
-                            isLocked: tab.isLocked,
-                            isKeyboardLocked: tab.isKeyboardLocked,
                         )
                     }
                 }

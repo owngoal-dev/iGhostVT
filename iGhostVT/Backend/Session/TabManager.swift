@@ -379,6 +379,12 @@ final class TabManager: ObservableObject {
             if tab.terminal.isSurfaceVisible != visible {
                 if !visible {
                     tab.capturePreview()
+                    if let view = tab.terminal.attachedPlatformView, view.isFirstResponder {
+                        view.resignFirstResponder()
+                    }
+                    #if canImport(TmuxControl)
+                        tab.store.tmux.resignPaneFocus()
+                    #endif
                 }
                 tab.terminal.isSurfaceVisible = visible
                 AppLog.verbose(.tabs, "tab \(tab.id) isSurfaceVisible=\(visible)")

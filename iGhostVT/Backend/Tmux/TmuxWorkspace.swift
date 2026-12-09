@@ -96,6 +96,8 @@
         private var pending: [Request] = []
         private var pendingInputBytes = 0
         private var paneSessions: [UInt64: TmuxPaneSession] = [:]
+        private var tabLock: TabLock?
+        var onLockedTouch: (() -> Void)?
         private var mounts: [UInt64: Mount] = [:]
         private var captureGeneration: UInt64 = 0
         private var livePanes: Set<UInt64> = []
@@ -119,6 +121,7 @@
 
         func end() {
             if isPresented { diagnose("control workspace ended") }
+            resignPaneFocus()
             pause?.reset()
             pause = nil
             parser = nil
@@ -326,12 +329,22 @@
             }
         }
 
+        func setTabLock(_ lock: TabLock?) {
+            tabLock = lock
+            for pane in paneSessions.values { pane.setTabLock(lock) }
+        }
+
+        func resignPaneFocus() {
+            for pane in paneSessions.values { pane.setVisibility(false) }
+        }
+
         private var paneConfiguration: String {
             customConfiguration + "\nwindow-padding-x = 0\nwindow-padding-y = 0"
         }
 
         private func showWindow(_ id: UInt64?) {
             guard id != selectedWindowID || paneSessions.isEmpty else { return }
+            resignPaneFocus()
             mounts.removeAll()
             livePanes.removeAll()
             focusedPane = nil
@@ -347,6 +360,7 @@
             if let focusedPane, !ids.contains(focusedPane) { self.focusedPane = nil }
             for id in Array(paneSessions.keys) where !ids.contains(id) {
                 if let session = paneSessions.removeValue(forKey: id) {
+                    session.setVisibility(false)
                     pause?.remove(pane: session.backpressureID)
                 }
                 mounts.removeValue(forKey: id)
@@ -360,6 +374,8 @@
                     backpressureID: backpressureID,
                     configuration: paneConfiguration,
                     fontSize: fontSize,
+                    tabLock: tabLock,
+                    onLockedTouch: { [weak self] in self?.onLockedTouch?() },
                     write: { [weak self] bytes in
                         Task { @MainActor [weak self] in self?.write(bytes, to: id, from: backpressureID) }
                     },
@@ -633,15 +649,19 @@
         let terminal: TerminalViewState
         let session: InMemoryTerminalSession
         var output = TmuxPaneOutput()
+        private var tabLock: TabLock?
 
         init(
             backpressureID: UUID,
             configuration: String,
             fontSize: Float?,
+            tabLock: TabLock?,
+            onLockedTouch: @escaping () -> Void,
             write: @escaping @Sendable (Data) -> Void,
             backlog: @escaping @Sendable (Bool) -> Void,
         ) {
             self.backpressureID = backpressureID
+            self.tabLock = tabLock
             session = InMemoryTerminalSession(write: write, resize: { _ in }, suppressesPixelOnlyResizes: true)
             session.setOutputBacklogHandler(highWater: 512 * 1024, lowWater: 256 * 1024, backlog)
             let theme = GhosttyAppConfiguration.theme(custom: configuration)
@@ -652,8 +672,28 @@
                 scrollBehavior: SmoothScrolling.behavior,
             )
             terminal.onOpenURL = { link, _ in TerminalLinkOpener.open(link) }
-            terminal.makePlatformView = { LockableTerminalView(frame: .zero) }
+            terminal.makePlatformView = { [weak self] in
+                let view = LockableTerminalView(frame: .zero)
+                view.applyTabLock(self?.tabLock)
+                view.onLockedTouch = onLockedTouch
+                view.permitsTerminalFocus = { [weak self] in
+                    self?.terminal.isSurfaceVisible == true
+                }
+                return view
+            }
             KeyboardBarStore.shared.apply(to: terminal)
+        }
+
+        func setTabLock(_ lock: TabLock?) {
+            tabLock = lock
+            (terminal.attachedPlatformView as? LockableTerminalView)?.applyTabLock(lock)
+        }
+
+        func setVisibility(_ visible: Bool) {
+            if terminal.isSurfaceVisible != visible { terminal.isSurfaceVisible = visible }
+            if !visible, let view = terminal.attachedPlatformView, view.isFirstResponder {
+                view.resignFirstResponder()
+            }
         }
     }
 

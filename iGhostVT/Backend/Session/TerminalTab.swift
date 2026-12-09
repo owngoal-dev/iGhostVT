@@ -392,11 +392,16 @@ final class TerminalTab: ObservableObject, Identifiable {
         // A mounted surface hears a lock change through its view; one that
         // is not mounted reads the lock as it is made, below.
         lockObservation = attributes.$lock.removeDuplicates().sink { [weak self] lock in
-            self?.storeLockInSession(lock)
-            guard let view = self?.terminal.attachedPlatformView as? LockableTerminalView else { return }
-            view.isInteractionLocked = lock == .interaction
-            view.isSoftwareKeyboardLocked = lock == .keyboard
+            guard let self else { return }
+            (terminal.attachedPlatformView as? LockableTerminalView)?.applyTabLock(lock)
+            #if canImport(TmuxControl)
+                store.tmux.setTabLock(lock)
+            #endif
+            storeLockInSession(lock)
         }
+        #if canImport(TmuxControl)
+            store.tmux.onLockedTouch = { [weak self] in self?.lockedTouches.send() }
+        #endif
         // The lock lives in the daemon's session as well, so a relaunch —
         // or a crash, which runs no termination code — finds it again: an
         // attach states what the session kept, and the tab adopts it.
@@ -422,8 +427,15 @@ final class TerminalTab: ObservableObject, Identifiable {
             view.terminalColumns = { [weak self] in
                 self?.store.viewportColumns
             }
-            view.isInteractionLocked = self?.isLocked ?? false
-            view.isSoftwareKeyboardLocked = self?.isKeyboardLocked ?? false
+            view.applyTabLock(self?.lock)
+            view.permitsTerminalFocus = { [weak self] in
+                guard let self, terminal.isSurfaceVisible else { return false }
+                #if canImport(TmuxControl)
+                    return !store.tmux.isPresented
+                #else
+                    return true
+                #endif
+            }
             view.onLockedTouch = { [weak self] in
                 self?.lockedTouches.send()
             }

@@ -59,6 +59,16 @@ final class LockableTerminalView: TerminalView {
         }
     }
 
+    func applyTabLock(_ lock: TabLock?) {
+        guard isInteractionLocked != (lock == .interaction) || isSoftwareKeyboardLocked != (lock == .keyboard) else { return }
+        isInteractionLocked = lock == .interaction
+        isSoftwareKeyboardLocked = lock == .keyboard
+        AppLog.info(.keyboard, "terminal lock=\(lock?.sessionAttribute ?? "none") firstResponder=\(isFirstResponder)")
+    }
+
+    /// A delayed focus request can outlive a tab switch or a pane unmount.
+    var permitsTerminalFocus: (() -> Bool)?
+
     /// Set on a tab whose shell runs on another device: a dropped file is
     /// copied there and its path on that device is what gets pasted
     /// (`TerminalDropDelegate`), since no path on this one means anything
@@ -90,7 +100,7 @@ final class LockableTerminalView: TerminalView {
     var dictatedText = DictatedText()
 
     override var canBecomeFirstResponder: Bool {
-        !isInteractionLocked && super.canBecomeFirstResponder
+        !isInteractionLocked && (permitsTerminalFocus?() ?? true) && super.canBecomeFirstResponder
     }
 
     #if !targetEnvironment(macCatalyst)
@@ -615,7 +625,10 @@ final class LockableTerminalView: TerminalView {
         /// sent; only the keyboard raise/dismiss is ours to swallow. On
         /// Catalyst there is no software keyboard and no such member.
         override func toggleSoftwareKeyboard() {
-            guard !isSoftwareKeyboardLocked else { return }
+            if isSoftwareKeyboardLocked {
+                onLockedTouch?()
+                return
+            }
             super.toggleSoftwareKeyboard()
         }
     #endif
