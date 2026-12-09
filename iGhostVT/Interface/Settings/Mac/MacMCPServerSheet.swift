@@ -10,8 +10,8 @@ import SwiftUI
     /// The MCP server's sheet in the Mac's Advanced pane, laid out as the
     /// pane is: the addresses — this Mac's, then the local network's, each
     /// copied by a click — and how many apps are authorized, with Forget
-    /// All — all of them at once, since nothing tells one client from
-    /// another.
+    /// All in the footer — all of them at once, since nothing tells one
+    /// client from another.
     struct MacMCPServerSheet: View {
         @ObservedObject var model: MCPServerModel
         @Environment(\.dismiss) private var dismiss
@@ -29,16 +29,16 @@ import SwiftUI
                     }
                 }
                 MacSettingsRow("Authorized Apps", labelWidth: Self.labelWidth) {
-                    HStack(alignment: .firstTextBaseline, spacing: DS.Padding.m) {
-                        Text(model.status.authorizedClients.formatted())
-                        Button("Forget All") { model.forgetClients() }
-                            .disabled(model.status.authorizedClients == 0)
-                    }
+                    Text(model.status.authorizedClients.formatted())
                 } details: {
                     MacSettingsNote("Forgotten apps must be approved again.")
                 }
-                Button("Done") { dismiss() }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack {
+                    Button("Forget All") { model.forgetClients() }
+                        .disabled(model.status.authorizedClients == 0)
+                    Spacer()
+                    Button("Done") { dismiss() }
+                }
             }
             .padding(DS.Padding.xl)
             // As wide as the address wants, within what a sheet on the
