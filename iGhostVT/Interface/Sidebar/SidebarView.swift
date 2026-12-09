@@ -6,9 +6,8 @@ import SwiftUI
 /// and switcher use.
 struct SidebarView: View {
     @ObservedObject var tabManager: TabManager
-    /// The sidebar carries its own toggle while open, at the trailing end
-    /// of its top strip — beside the separator it closes.
-    @Binding var showsSidebar: Bool
+    /// Per-window sidebar visibility and folded device groups.
+    @ObservedObject var interface: WindowInterfaceState
     /// How far above the bottom safe area the gear's glyph ends
     /// (`BottomEdgeInset.contentGap`); nil to centre its target
     /// `DS.Padding.s` above the bottom, as the title is centred below the
@@ -20,9 +19,6 @@ struct SidebarView: View {
     @State private var window: UIWindow?
     @StateObject private var reorderPacing = TabReorderPacing()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
-    /// The folded device groups' keys, one per line; remembered like the
-    /// sidebar's visibility and width.
-    @AppStorage("Sidebar.collapsedDevices") private var collapsedStorage = ""
     @AppStorage(TabGrouping.key) private var groupsByDevice = false
 
     var body: some View {
@@ -52,7 +48,7 @@ struct SidebarView: View {
                 // drag and drop hooks mounted while a reorder moves them.
                 VStack(spacing: 2) {
                     ForEach(groups, id: \.key) { group in
-                        let isCollapsed = showsHeaders && collapsedGroups.contains(group.key)
+                        let isCollapsed = showsHeaders && interface.isDeviceCollapsed(group.key)
                         if showsHeaders {
                             SidebarGroupHeader(
                                 tabManager: tabManager,
@@ -60,8 +56,8 @@ struct SidebarView: View {
                                 tabs: group.items,
                                 isCollapsed: isCollapsed,
                                 holdsActiveTab: group.items.contains { $0.id == tabManager.activeTabID },
-                                onToggle: { toggleCollapse(group.key) },
-                                onOpen: { expand(group.key) },
+                                onToggle: { interface.toggleDeviceCollapsed(group.key) },
+                                onOpen: { interface.expandDevice(group.key) },
                             )
                             .padding(.top, group.key == groups.first?.key ? 0 : DS.Padding.s)
                         }
@@ -99,9 +95,9 @@ struct SidebarView: View {
                 .padding(DS.Padding.m)
                 .frame(maxWidth: .infinity)
                 .tabReorderContainer()
-                // On the container, keyed on the value: a write to
-                // `@AppStorage` does not land inside a `withAnimation`.
-                .animation(DS.Motion.smooth, value: collapsedStorage)
+                // Keyed on this window's folded groups so folding or unfolding
+                // from either the header or a group's `+` animates smoothly.
+                .animation(DS.Motion.smooth, value: interface.collapsedDevices)
             }
 
             footer
@@ -121,26 +117,6 @@ struct SidebarView: View {
                 .frame(width: 1)
                 .ignoresSafeArea()
         }
-    }
-
-    /// The folded groups' keys (`TabGrouping.Group.key`).
-    private var collapsedGroups: Set<String> {
-        Set(collapsedStorage.split(separator: "\n").map(String.init))
-    }
-
-    private func toggleCollapse(_ key: String) {
-        var groups = collapsedGroups
-        if groups.remove(key) == nil {
-            groups.insert(key)
-        }
-        collapsedStorage = groups.sorted().joined(separator: "\n")
-    }
-
-    /// A terminal opened from a folded group's `+` shows up in it.
-    private func expand(_ key: String) {
-        var groups = collapsedGroups
-        guard groups.remove(key) != nil else { return }
-        collapsedStorage = groups.sorted().joined(separator: "\n")
     }
 
     /// The top bar's height, so the list starts level with the terminal
@@ -163,7 +139,7 @@ struct SidebarView: View {
     /// Styled like the footer's gear: the sidebar's controls are quiet,
     /// the glass disc belongs to the bar.
     private var toggle: some View {
-        SidebarToggleButton(showsSidebar: $showsSidebar)
+        SidebarToggleButton(showsSidebar: $interface.showsSidebar)
             .foregroundColor(.secondary)
     }
 

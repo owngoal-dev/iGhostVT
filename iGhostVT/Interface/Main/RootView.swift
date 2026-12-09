@@ -25,14 +25,6 @@ struct RootView: View {
     /// by the time a card is picked; without this, leaving the overview
     /// would always look like "keyboard was down".
     @State private var keyboardVisibleBeforeSwitcher = false
-
-    /// See `SidebarVisibility`; a UserDefaults value so View ▸ Show Sidebar
-    /// can flip it from UIKit.
-    @AppStorage(SidebarVisibility.key) private var showsSidebar = true
-
-    /// User-dragged sidebar width, remembered like the visibility. The
-    /// resize handle clamps it, so a stored value is always presentable.
-    @AppStorage("Sidebar.width") private var sidebarWidth = 300.0
     /// The strip an iPadOS window's own controls take at its top edge
     /// (`WindowControlsInsetReader`); zero everywhere else.
     @State private var windowControls = WindowControlsInset()
@@ -68,16 +60,16 @@ struct RootView: View {
                 .background(WindowReader(window: $window))
 
             HStack(spacing: 0) {
-                if isRegularWidth, showsSidebar {
+                if isRegularWidth, interface.showsSidebar {
                     SidebarView(
                         tabManager: tabManager,
-                        showsSidebar: $showsSidebar,
+                        interface: interface,
                         bottomGap: bottomEdge.contentGap,
                         onShowSettings: { interface.showsSettingsSheet = true },
                     )
-                    .frame(width: sidebarWidth)
+                    .frame(width: interface.sidebarWidth)
                     .overlay(alignment: .trailing) {
-                        SidebarResizeHandle(width: $sidebarWidth)
+                        SidebarResizeHandle(width: $interface.sidebarWidth)
                     }
                     // The keyboard is the terminal's: the sidebar keeps its
                     // full height, settings button at the bottom, under it.
@@ -99,11 +91,10 @@ struct RootView: View {
                 }
                 terminalColumn
             }
-            // The animation must hang off the container, keyed on the value:
-            // `showsSidebar` is `@AppStorage`, and a UserDefaults-backed write
-            // does not reliably land inside a `withAnimation` transaction, so
-            // wrapping the setter leaves the transition unanimated.
-            .animation(DS.Motion.smooth, value: showsSidebar)
+            // The animation hangs off the container, keyed on the per-window
+            // value so toggles from both SwiftUI controls and UIKit's
+            // `TerminalWindow.toggleTabSidebar` animate consistently.
+            .animation(DS.Motion.smooth, value: interface.showsSidebar)
             // A windowed iPad's red, yellow and green buttons, which the
             // safe area does not keep clear: the phone layout starts under
             // them; the sidebar layout's top row moves past them instead.
@@ -184,7 +175,7 @@ struct RootView: View {
                 if isRegularWidth {
                     TabStripBar(
                         tabManager: tabManager,
-                        showsSidebar: $showsSidebar,
+                        showsSidebar: $interface.showsSidebar,
                     )
                 }
             }

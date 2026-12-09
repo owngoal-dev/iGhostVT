@@ -389,6 +389,11 @@ harness:
 		-o "$$harness_dir/key-chord" && \
 	"$$harness_dir/key-chord" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Application/SidebarState.swift" \
+		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
+		-o "$$harness_dir/sidebar-state" && \
+	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
 		-o "$$harness_dir/release-version" && \
