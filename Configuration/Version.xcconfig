@@ -9,5 +9,5 @@
 // numbered the build from its own runs; 1.6.42 shipped build 454, and 1.6.43
 // (build 455, tag v1.6.43) was the last release without the build in its id.
 
-MARKETING_VERSION = 1.6.43
-CURRENT_PROJECT_VERSION = 459
+MARKETING_VERSION = 1.6.44
+CURRENT_PROJECT_VERSION = 460
