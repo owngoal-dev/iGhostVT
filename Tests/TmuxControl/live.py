@@ -83,6 +83,14 @@ def exercise(socket, wire):
         read_until(rb"%output %0 \\033\[\?1049l", start)
         command(screen_metadata)
         command(b"capture-pane -p -e -t %0")
+        # Simulate showing and hiding the keyboard while the process is idle.
+        # Screen contents must be retrievable after each resize without a write to the PTY.
+        start = len(transcript)
+        for rows in (9, 17):
+            command(f"refresh-client -C 71x{rows}".encode())
+            command(screen_metadata)
+            command(b"capture-pane -p -e -t %0")
+        assert not re.search(rb"(?m)^%(?:extended-)?output %0 ", transcript[start:])
         start = len(transcript)
         os.write(master, b"\n")
         read_until(rb"%exit[^\n]*\n\x1b\\", start)

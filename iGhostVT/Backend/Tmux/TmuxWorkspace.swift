@@ -5,12 +5,7 @@
 
     @MainActor
     final class TmuxWorkspace: ObservableObject {
-        struct Grid: Equatable, CustomStringConvertible {
-            let columns: Int
-            let rows: Int
-
-            var description: String { "\(columns)x\(rows)" }
-        }
+        typealias Grid = TmuxPaneGrid
 
         struct Window: Identifiable, Equatable {
             let id: UInt64
@@ -303,6 +298,15 @@
             }
         }
 
+        private func paneDidResize(_ id: UInt64, from session: UUID, to grid: Grid) {
+            guard !closing, let pane = paneSessions[id], pane.backpressureID == session,
+                  pane.engineGrid != grid else { return }
+            pane.engineGrid = grid
+            livePanes.remove(id)
+            diagnose("pane %\(id) Ghostty backend resize \(grid)")
+            pump()
+        }
+
         func updateAppearance() {
             let theme = GhosttyAppConfiguration.theme(custom: paneConfiguration)
             for pane in paneSessions.values {
@@ -374,6 +378,12 @@
                     write: { [weak self] bytes in
                         Task { @MainActor [weak self] in self?.write(bytes, to: id, from: backpressureID) }
                     },
+                    resize: { [weak self] viewport in
+                        let grid = Grid(columns: Int(viewport.columns), rows: Int(viewport.rows))
+                        DispatchQueue.main.async { [weak self] in
+                            self?.paneDidResize(id, from: backpressureID, to: grid)
+                        }
+                    },
                     backlog: { [pause] value in pause?.update(pane: backpressureID, paused: value) },
                 )
             }
@@ -404,12 +414,14 @@
 
         private func nextCapture() -> Capture? {
             for pane in selectedWindow?.panes ?? [] where !livePanes.contains(pane.id) {
-                if let mount = mounts[pane.id], mount.grid == pane.grid {
+                let engineGrid = paneSessions[pane.id]?.engineGrid
+                if let mount = mounts[pane.id], pane.grid.canReplay(view: mount.grid, engine: engineGrid) {
                     captureWait.removeValue(forKey: pane.id)
                     return Capture(pane: pane.id, mount: mount, generation: captureGeneration)
                 }
                 let actual = mounts[pane.id]?.grid.description ?? "unavailable"
-                let reason = "pane %\(pane.id) awaiting capture: tmux grid \(pane.grid), Ghostty grid \(actual)"
+                let engine = engineGrid?.description ?? "unavailable"
+                let reason = "pane %\(pane.id) awaiting capture: tmux \(pane.grid), Ghostty view \(actual), backend \(engine)"
                 if captureWait[pane.id] != reason {
                     captureWait[pane.id] = reason
                     diagnose(reason)
@@ -499,8 +511,8 @@
                 inFlight = .captureScreen(capture, snapshot)
             case let .captureScreen(capture, snapshot):
                 let id = capture.pane
-                guard capture.generation == captureGeneration, mounts[id] == capture.mount,
-                      let pane = paneSessions[id] else {
+                guard sentGrid == grid, capture.generation == captureGeneration, mounts[id] == capture.mount,
+                      let pane = paneSessions[id], pane.engineGrid == capture.mount.grid else {
                     diagnose("pane %\(id) discarded capture after a layout or mount change")
                     return
                 }
@@ -632,6 +644,7 @@
         let backpressureID: UUID
         let terminal: TerminalViewState
         let session: InMemoryTerminalSession
+        var engineGrid: TmuxPaneGrid?
         var output = TmuxPaneOutput()
         private var tabLock: TabLock?
 
@@ -642,11 +655,15 @@
             tabLock: TabLock?,
             onLockedTouch: @escaping () -> Void,
             write: @escaping @Sendable (Data) -> Void,
+            resize: @escaping @Sendable (InMemoryTerminalViewport) -> Void,
             backlog: @escaping @Sendable (Bool) -> Void,
         ) {
             self.backpressureID = backpressureID
             self.tabLock = tabLock
-            session = InMemoryTerminalSession(write: write, resize: { _ in }, suppressesPixelOnlyResizes: true)
+            // The view publishes its requested size before Ghostty's IO
+            // thread applies it. The backend callback runs under the same
+            // lock as replay, so a snapshot cannot paint into the old grid.
+            session = InMemoryTerminalSession(write: write, resize: resize, suppressesPixelOnlyResizes: true)
             session.setOutputBacklogHandler(highWater: 512 * 1024, lowWater: 256 * 1024, backlog)
             let theme = GhosttyAppConfiguration.theme(custom: configuration)
             terminal = TerminalViewState(theme: theme, terminalConfiguration: GhosttyAppConfiguration.terminal)

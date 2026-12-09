@@ -73,6 +73,12 @@ let st = "\u{1b}\\"
 check(TmuxPaneSnapshot("80 24 4 2 2 0 0 0 0 0") == nil, "reject an invalid screen mode")
 let pendingWrap = TmuxPaneSnapshot("80 24 80 2 1 0 0 0 0 0")
 check(pendingWrap?.column == 79, "keep the cursor on the last column after a full row")
+let fullGrid = TmuxPaneGrid(columns: 71, rows: 17)
+let keyboardGrid = TmuxPaneGrid(columns: 71, rows: 9)
+check(!fullGrid.canReplay(view: fullGrid, engine: nil), "wait for the initial Ghostty backend resize")
+check(!keyboardGrid.canReplay(view: keyboardGrid, engine: fullGrid), "the UIKit resize can arrive before Ghostty reflows")
+check(!keyboardGrid.canReplay(view: fullGrid, engine: keyboardGrid), "the Ghostty resize can arrive before SwiftUI publishes it")
+check(keyboardGrid.canReplay(view: keyboardGrid, engine: keyboardGrid), "replay as soon as both sizes match")
 
 fixture(
     "attach, resize, output and command failure",
@@ -144,6 +150,7 @@ if CommandLine.arguments.count == 2 {
     var lastReply: String?
     var pendingSnapshot: TmuxPaneSnapshot?
     var screens: [Bool: String] = [:]
+    var primaryGrids: [TmuxPaneGrid] = []
     for event in events {
         switch event {
         case let .pane(0, data): output.append(filter.consume(data))
@@ -152,6 +159,11 @@ if CommandLine.arguments.count == 2 {
             lastReply = body
             if let snapshot = pendingSnapshot {
                 screens[snapshot.isAlternateScreen] = String(decoding: snapshot.render(body), as: UTF8.self)
+                if !snapshot.isAlternateScreen {
+                    let grid = TmuxPaneGrid(columns: snapshot.columns, rows: snapshot.rows)
+                    check(body.contains("TMUX-LIVE"), "real tmux: recover existing text without new pane output")
+                    primaryGrids.append(grid)
+                }
                 pendingSnapshot = nil
             } else {
                 pendingSnapshot = TmuxPaneSnapshot(body)
@@ -168,6 +180,8 @@ if CommandLine.arguments.count == 2 {
         return body.hasPrefix("71 17 ")
     }, "real tmux: pane size reply did not match resize")
     check(lastReply?.contains("TMUX-LIVE") == true, "real tmux: capture did not contain the pane output")
+    check(primaryGrids == [fullGrid, keyboardGrid, fullGrid],
+          "real tmux: capture the idle pane at each size after showing and hiding the keyboard")
     check(screens[true]?.hasPrefix("\u{1b}[?1049h") == true && screens[true]?.contains("TMUX-ALTERNATE") == true,
           "real tmux: restore the alternate screen before painting it")
     check(screens[false]?.hasPrefix("\u{1b}[?1049l") == true && screens[false]?.contains("TMUX-LIVE") == true,

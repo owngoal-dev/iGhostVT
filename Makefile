@@ -307,6 +307,7 @@ tmux-control-test:
 	@xcrun --sdk macosx swiftc -swift-version 6 -I "$(ROOT_DIR)/TmuxControl/include" \
 		-module-cache-path "$(ROOT_DIR)/build/tmux-control-test/ModuleCache" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxControlStream.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxPaneGrid.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxPaneOutput.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxPaneSnapshot.swift" \
 		"$(ROOT_DIR)/Tests/TmuxControl/main.swift" \
