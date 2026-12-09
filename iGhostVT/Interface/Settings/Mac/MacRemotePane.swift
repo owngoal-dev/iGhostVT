@@ -421,7 +421,7 @@ import SwiftUI
         }
 
         /// Under the table: the multi-select hint, and the button that updates
-        /// every selected device.
+        /// every selected device when one can be checked.
         private var updateBar: some View {
             HStack(spacing: DS.Padding.m) {
                 if directory.paired.count > 1 {
@@ -431,10 +431,11 @@ import SwiftUI
                         .lineLimit(1)
                 }
                 Spacer(minLength: DS.Padding.m)
-                Button("Check for Updates") {
-                    updates.update(updatableSelection, in: window)
+                if !updatableSelection.isEmpty, !updates.isAsking {
+                    Button("Check for Updates") {
+                        updates.update(updatableSelection, in: window)
+                    }
                 }
-                .disabled(updatableSelection.isEmpty || updates.isAsking)
             }
         }
 
