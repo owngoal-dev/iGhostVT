@@ -7,9 +7,10 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// Interface state a menu command has to reach: the two presentations the
-/// window has. Per window, like the `TabManager` — ⇧⌘\ in one window must
-/// not open the switcher in another.
+/// Interface state a menu command has to reach: the window's presentations
+/// and its sidebar (visibility, width, and folded device groups). Per window,
+/// like the `TabManager` — toggling the sidebar or pressing ⇧⌘\ in one window
+/// must not change another.
 ///
 /// Main-actor bound: every caller is a window, a scene delegate or a view,
 /// and the overview is presented a turn or a transition after the tap that
@@ -21,6 +22,47 @@ final class WindowInterfaceState: ObservableObject {
     /// because nothing but a panel on screen puts it up.
     @Published private(set) var showsSwitcher = false
     @Published var showsSettingsSheet = false
+    /// Per-window sidebar state, seeded from `UserDefaults` on window creation
+    /// and persisted on change as the default for newly opened windows.
+    @Published var sidebar: SidebarState
+
+    init(defaults: UserDefaults = .standard) {
+        sidebar = SidebarState(defaults: defaults)
+    }
+
+    var showsSidebar: Bool {
+        get { sidebar.showsSidebar }
+        set {
+            guard sidebar.showsSidebar != newValue else { return }
+            sidebar.showsSidebar = newValue
+        }
+    }
+
+    var sidebarWidth: Double {
+        get { sidebar.sidebarWidth }
+        set {
+            let clamped = SidebarState.clampWidth(newValue)
+            guard sidebar.sidebarWidth != clamped else { return }
+            sidebar.sidebarWidth = clamped
+        }
+    }
+
+    var collapsedDevices: Set<String> {
+        sidebar.collapsedDevices
+    }
+
+    func isDeviceCollapsed(_ key: String) -> Bool {
+        sidebar.isDeviceCollapsed(key)
+    }
+
+    func toggleDeviceCollapsed(_ key: String) {
+        sidebar.toggleDeviceCollapsed(key)
+    }
+
+    func expandDevice(_ key: String) {
+        guard sidebar.isDeviceCollapsed(key) else { return }
+        sidebar.expandDevice(key)
+    }
     /// The window just became key — on the Mac, came to the front — and its
     /// terminal may take the keyboard again. Sent on the Mac only.
     let didBecomeKey = PassthroughSubject<Void, Never>()
@@ -156,20 +198,6 @@ final class WindowInterfaceState: ObservableObject {
         switcherAttempt?.cancel()
         switcherAttempt = attempt
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: attempt)
-    }
-}
-
-/// The sidebar's visibility, a UserDefaults value so a menu command can flip
-/// it from UIKit while `RootView` observes it through `@AppStorage`. Compact
-/// width never shows a sidebar, so this only describes iPad-sized layouts.
-enum SidebarVisibility {
-    static let key = "Sidebar.visible"
-
-    /// Open by default at regular width, the way Safari shows its sidebar on
-    /// iPad, and remembered once the user takes a side.
-    static var isVisible: Bool {
-        get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 }
 
@@ -358,7 +386,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         super.validate(command)
         switch command.action {
         case #selector(toggleTabSidebar(_:)):
-            command.title = SidebarVisibility.isVisible
+            command.title = interface.showsSidebar
                 ? NSLocalizedString("Hide Sidebar", comment: "Menu item: hides the tab sidebar")
                 : NSLocalizedString("Show Sidebar", comment: "Menu item: shows the tab sidebar")
         case #selector(toggleTabSwitcher(_:)):
@@ -465,7 +493,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     // MARK: - View
 
     func toggleTabSidebar(_: Any?) {
-        SidebarVisibility.isVisible.toggle()
+        interface.showsSidebar.toggle()
     }
 
     func toggleTabSwitcher(_: Any?) {

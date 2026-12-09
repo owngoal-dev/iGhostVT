@@ -1608,8 +1608,11 @@ they are and lets them move freely. The sidebar heads each device only when the 
 two or more, so one device looks as it always did: the name
 (`SidebarGroupName`, observed on its own), a count when folded, a glyph
 while a tab connects or has failed (`SidebarGroupStatus`), a click that
-folds — remembered app-wide in `Sidebar.collapsedDevices`, like the
-sidebar's visibility and width — and a `+` that is a `NewTabMenu` scoped
+folds — per window on `WindowInterfaceState` (`SidebarState`), seeded from
+and written back to `Sidebar.collapsedDevices` as the default for newly
+opened windows, like `Sidebar.visible` and `Sidebar.width`, so open
+windows never sync sidebar changes to each other — and a `+` that is a
+`NewTabMenu` scoped
 to the device (`NewTabMenuScope.device`), whose popover opens on that
 device (`NewTabPicker`'s `scope`). Rows under a header leave the
 device off their second line; the strip marks no groups. An `ssh` in a

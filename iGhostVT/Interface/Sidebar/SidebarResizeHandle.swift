@@ -14,7 +14,7 @@ struct SidebarResizeHandle: View {
 
     /// Wide enough for tab titles, narrow enough to leave the terminal a
     /// usable grid in a half-width Split View window.
-    static let widthRange: ClosedRange<Double> = 240 ... 420
+    static let widthRange = SidebarState.widthRange
 
     /// Width at the drag's start; translations apply against this so a drag
     /// that wanders past a clamp edge and back stays anchored to the finger.
