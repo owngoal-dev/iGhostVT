@@ -70,8 +70,8 @@ func fixture(_ name: String, wire: String, shell: String, events: [Observed]) {
 let dcs = "\u{1b}P1000p"
 let st = "\u{1b}\\"
 
-check(TmuxPaneSnapshot("80 24 4 2 2") == nil, "reject an invalid screen mode")
-let pendingWrap = TmuxPaneSnapshot("80 24 80 2 1")
+check(TmuxPaneSnapshot("80 24 4 2 2 0 0 0 0 0") == nil, "reject an invalid screen mode")
+let pendingWrap = TmuxPaneSnapshot("80 24 80 2 1 0 0 0 0 0")
 check(pendingWrap?.column == 79, "keep the cursor on the last column after a full row")
 
 fixture(
@@ -172,6 +172,13 @@ if CommandLine.arguments.count == 2 {
           "real tmux: restore the alternate screen before painting it")
     check(screens[false]?.hasPrefix("\u{1b}[?1049l") == true && screens[false]?.contains("TMUX-LIVE") == true,
           "real tmux: return to the primary screen before painting it")
+    check(screens[true]?.contains("\u{1b}[?1003h\u{1b}[?1006h") == true,
+          "real tmux: restore all-motion tracking and SGR mouse reports")
+    check(screens[false]?.contains("\u{1b}[?1003l") == true
+        && screens[false]?.contains("\u{1b}[?1006l") == true
+        && screens[false]?.contains("\u{1b}[?1003h") == false
+        && screens[false]?.contains("\u{1b}[?1006h") == false,
+        "real tmux: clear previous mouse reporting when it is no longer active")
     print("real tmux: attach, resize, window and pane operations, typed input, pane output, capture, detach passed")
 }
 

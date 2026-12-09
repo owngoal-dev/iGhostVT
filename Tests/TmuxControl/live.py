@@ -66,15 +66,20 @@ def exercise(socket, wire):
         title_line = b"\x1bkHIDDEN-WINDOW-TITLE\x1b\\VISIBLE-PANE-LINE\r"
         command(b"send-keys -H -t %0 " + b" ".join(f"{byte:02x}".encode() for byte in title_line))
         read_until(rb"%output %0 \\033kHIDDEN-WINDOW-TITLE\\033\\134VISIBLE-PANE-LINE", start)
-        screen_metadata = b"display-message -p -t %0 '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{alternate_on}'"
+        screen_metadata = (
+            b"display-message -p -t %0 '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{alternate_on}"
+            b" #{?mouse_standard_flag,1,0} #{?mouse_button_flag,1,0} #{?mouse_all_flag,1,0}"
+            b" #{?mouse_utf8_flag,1,0} #{?mouse_sgr_flag,1,0}'"
+        )
         start = len(transcript)
-        alternate_screen = b"\x1b[?1049hTMUX-ALTERNATE\r"
+        alternate_screen = b"\x1b[?1049h\x1b[?1003h\x1b[?1006hTMUX-ALTERNATE\r"
         command(b"send-keys -H -t %0 " + b" ".join(f"{byte:02x}".encode() for byte in alternate_screen))
         read_until(rb"%output %0 [^\r\n]*TMUX-ALTERNATE", start)
         command(screen_metadata)
         command(b"capture-pane -p -e -t %0")
         start = len(transcript)
-        command(b"send-keys -H -t %0 1b 5b 3f 31 30 34 39 6c d")
+        primary_screen = b"\x1b[?1049l\x1b[?1003l\x1b[?1006l\r"
+        command(b"send-keys -H -t %0 " + b" ".join(f"{byte:02x}".encode() for byte in primary_screen))
         read_until(rb"%output %0 \\033\[\?1049l", start)
         command(screen_metadata)
         command(b"capture-pane -p -e -t %0")
