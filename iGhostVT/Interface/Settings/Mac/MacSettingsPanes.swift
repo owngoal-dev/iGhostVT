@@ -126,7 +126,7 @@ import SwiftUI
                     }
                 }
                 if agent.status != .unsupported {
-                    MacSettingsRow("Terminal Helper") {
+                    MacSettingsRow("Terminal Helper", alignment: .firstTextBaseline) {
                         Text(agent.status.settingsDescription)
                     } details: {
                         MacSettingsNote(

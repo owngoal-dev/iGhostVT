@@ -548,9 +548,8 @@ Devices sheet selects the Finder's way (click, ⌘, ⇧ — modifiers read off
 like each row's own button, runs `HostUpdateBatch`: every chosen device
 checks, one alert confirms the install on all that found an update, and
 each then downloads, verifies and installs on its own, its phase on its
-row (a bar while it downloads) and one overall bar under the table. It
-outlives the sheet; a newer run or Cancel retires a host's run, whose
-asks then change nothing, and Cancel never reaches past the swap. The
+row (a bar while it downloads). It outlives the sheet; a newer run
+retires a host's run, whose asks then change nothing. The
 iPhone and iPad keep `HostUpdateFlow`'s alerts for one device.
 
 ## The MCP server

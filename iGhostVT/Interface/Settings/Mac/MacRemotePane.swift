@@ -420,13 +420,11 @@ import SwiftUI
             }
         }
 
-        /// Under the table: how the updates under way are going, and the
-        /// button that updates every selected device.
+        /// Under the table: the multi-select hint, and the button that updates
+        /// every selected device.
         private var updateBar: some View {
             HStack(spacing: DS.Padding.m) {
-                if updates.isBusy {
-                    MacUpdateProgressSummary(updates: updates)
-                } else if directory.paired.count > 1 {
+                if directory.paired.count > 1 {
                     Text("Hold ⌘ or ⇧ to select more than one device.")
                         .font(DS.Font.detail)
                         .foregroundColor(.secondary)
@@ -690,49 +688,6 @@ import SwiftUI
             }
             .buttonStyle(.borderless)
             .disabled(message.isEmpty)
-        }
-    }
-
-    /// Beside the button while updates run: one bar for all of them — how
-    /// far the installs have come, or moving while the devices still check
-    /// — what they are doing, and Cancel while there is something it can
-    /// still stop.
-    private struct MacUpdateProgressSummary: View {
-        @ObservedObject var updates: HostUpdateBatch
-
-        var body: some View {
-            HStack(spacing: DS.Padding.s) {
-                Group {
-                    if let fraction = updates.overallFraction {
-                        ProgressView(value: fraction)
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-                .progressViewStyle(.linear)
-                .frame(width: 140)
-                Text(title)
-                    .font(DS.Font.detail)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                if updates.isCancellable {
-                    Button("Cancel") { updates.cancel() }
-                        .buttonStyle(.borderless)
-                        .font(DS.Font.detail)
-                }
-            }
-        }
-
-        private var title: String {
-            let count = updates.installingCount
-            if count > 0 {
-                return String.localizedStringWithFormat(
-                    NSLocalizedString("Updating %lld devices…", comment: "Under the Accessible Devices table, beside one progress bar for every paired Mac installing an update"),
-                    count,
-                )
-            }
-            return String(localized: "Checking for Updates…")
         }
     }
 
