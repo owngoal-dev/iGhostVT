@@ -70,6 +70,10 @@ func fixture(_ name: String, wire: String, shell: String, events: [Observed]) {
 let dcs = "\u{1b}P1000p"
 let st = "\u{1b}\\"
 
+check(TmuxPaneSnapshot("80 24 4 2 2") == nil, "reject an invalid screen mode")
+let pendingWrap = TmuxPaneSnapshot("80 24 80 2 1")
+check(pendingWrap?.column == 79, "keep the cursor on the last column after a full row")
+
 fixture(
     "attach, resize, output and command failure",
     wire: "shell before" + dcs
@@ -138,12 +142,20 @@ if CommandLine.arguments.count == 2 {
     var output = Data()
     var filter = TmuxPaneOutput()
     var lastReply: String?
+    var pendingSnapshot: TmuxPaneSnapshot?
+    var screens: [Bool: String] = [:]
     for event in events {
         switch event {
         case let .pane(0, data): output.append(filter.consume(data))
         case let .reply(command, failed, body) where command:
             check(!failed, "real tmux: command failed: \(body)")
             lastReply = body
+            if let snapshot = pendingSnapshot {
+                screens[snapshot.isAlternateScreen] = String(decoding: snapshot.render(body), as: UTF8.self)
+                pendingSnapshot = nil
+            } else {
+                pendingSnapshot = TmuxPaneSnapshot(body)
+            }
         default: break
         }
     }
@@ -156,6 +168,10 @@ if CommandLine.arguments.count == 2 {
         return body.hasPrefix("71 17 ")
     }, "real tmux: pane size reply did not match resize")
     check(lastReply?.contains("TMUX-LIVE") == true, "real tmux: capture did not contain the pane output")
+    check(screens[true]?.hasPrefix("\u{1b}[?1049h") == true && screens[true]?.contains("TMUX-ALTERNATE") == true,
+          "real tmux: restore the alternate screen before painting it")
+    check(screens[false]?.hasPrefix("\u{1b}[?1049l") == true && screens[false]?.contains("TMUX-LIVE") == true,
+          "real tmux: return to the primary screen before painting it")
     print("real tmux: attach, resize, window and pane operations, typed input, pane output, capture, detach passed")
 }
 

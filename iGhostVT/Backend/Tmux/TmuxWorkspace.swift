@@ -42,27 +42,11 @@
             let generation: UInt64
         }
 
-        struct ScreenPosition {
-            let grid: Grid
-            let column: Int
-            let row: Int
-
-            init?(_ output: String) {
-                let numbers = output.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
-                guard numbers.count == 4, numbers[0] > 0, numbers[1] > 0,
-                      (0...numbers[0]).contains(numbers[2]), (0..<numbers[1]).contains(numbers[3])
-                else { return nil }
-                grid = Grid(columns: numbers[0], rows: numbers[1])
-                column = min(numbers[2], numbers[0] - 1)
-                row = numbers[3]
-            }
-        }
-
         private enum Request {
             case resize(Grid)
             case layout
             case capturePosition(Capture)
-            case captureScreen(Capture, ScreenPosition?)
+            case captureScreen(Capture, TmuxPaneSnapshot?)
             case select(UInt64)
             case focus(UInt64)
             case input(UInt64, Data)
@@ -510,30 +494,31 @@
             case let .capturePosition(capture):
                 // Both commands were submitted together. Keep waiting for
                 // the screen's guard even if the cursor query failed.
-                let position = failed ? nil : ScreenPosition(output)
-                if position == nil { diagnose("pane %\(capture.pane) cursor query failed or returned invalid dimensions", warning: true) }
-                inFlight = .captureScreen(capture, position)
-            case let .captureScreen(capture, position):
+                let snapshot = failed ? nil : TmuxPaneSnapshot(output)
+                if snapshot == nil { diagnose("pane %\(capture.pane) screen metadata unavailable", warning: true) }
+                inFlight = .captureScreen(capture, snapshot)
+            case let .captureScreen(capture, snapshot):
                 let id = capture.pane
                 guard capture.generation == captureGeneration, mounts[id] == capture.mount,
                       let pane = paneSessions[id] else {
                     diagnose("pane %\(id) discarded capture after a layout or mount change")
                     return
                 }
-                guard !failed, let position else {
+                guard !failed, let snapshot else {
                     diagnose("pane %\(id) capture unavailable; enabling live output", warning: true)
                     livePanes.insert(id)
                     return
                 }
-                guard capture.mount.grid == position.grid else {
-                    diagnose("pane %\(id) discarded capture: tmux grid \(position.grid), Ghostty grid \(capture.mount.grid)", warning: true)
+                let snapshotGrid = Grid(columns: snapshot.columns, rows: snapshot.rows)
+                guard capture.mount.grid == snapshotGrid else {
+                    diagnose("pane %\(id) discarded capture: tmux grid \(snapshotGrid), Ghostty grid \(capture.mount.grid)", warning: true)
                     livePanes.remove(id)
                     needsLayout = true
                     return
                 }
-                let screen = Self.initialScreen(output, position: position)
+                let screen = snapshot.render(output)
                 pane.session.receiveReplay(screen)
-                diagnose("pane %\(id) queued capture for Ghostty at \(position.grid) (\(screen.count) bytes)")
+                diagnose("pane %\(id) queued capture for Ghostty at \(snapshotGrid), alternate=\(snapshot.isAlternateScreen) (\(screen.count) bytes)")
                 livePanes.insert(id)
             case .input where failed:
                 diagnose("tmux send-keys failed", warning: true)
@@ -575,7 +560,7 @@
             } else if let capture = nextCapture() {
                 request = .capturePosition(capture)
                 diagnose("requesting pane %\(capture.pane) capture at \(capture.mount.grid)")
-                command = "display-message -p -t %\(capture.pane) '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}'"
+                command = "display-message -p -t %\(capture.pane) '\(TmuxPaneSnapshot.format)'"
                     + "\ncapture-pane -p -e -t %\(capture.pane)"
             } else {
                 guard !pending.isEmpty else { return }
@@ -602,20 +587,6 @@
                 diagnose("sent \(operation)")
             }
             send(Data((command + "\n").utf8))
-        }
-
-        static func initialScreen(_ output: String, position: ScreenPosition) -> Data {
-            // The snapshot contains physical tmux rows. Position each row
-            // explicitly so wrapping never shifts the rows that follow it.
-            var screen = "\u{1b}[0m\u{1b}[H\u{1b}[2J"
-            for (row, line) in output.split(separator: "\n", omittingEmptySubsequences: false)
-                .prefix(position.grid.rows).enumerated() where !line.isEmpty
-            {
-                screen += "\u{1b}[\(row + 1);1H"
-                screen += line
-            }
-            screen += "\u{1b}[0m\u{1b}[\(position.row + 1);\(position.column + 1)H"
-            return Data(screen.utf8)
         }
 
         static func parseLayout(_ output: String) -> [Window] {
