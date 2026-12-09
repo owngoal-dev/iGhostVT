@@ -61,6 +61,8 @@ enum AppMenus {
     nonisolated static let lastTabIndex = -1
 
     static func install(into builder: UIMenuBuilder) {
+        removeReplacedItems(from: builder)
+        KeyShortcuts.systemChords = systemChords(in: builder)
         installFileMenu(into: builder)
         installFindMenu(into: builder)
         installSettings(into: builder)
@@ -69,6 +71,35 @@ enum AppMenus {
         #endif
         installViewMenu(into: builder)
         installWindowMenu(into: builder)
+    }
+
+    /// Before any insert: the builder drops a whole inserted group when a
+    /// system item still holds one of its keys.
+    private static func removeReplacedItems(from builder: UIMenuBuilder) {
+        var removed: [UIMenu.Identifier] = [.newScene, .close, .open, .openRecent, .sidebar]
+        if #available(iOS 16.0, *) {
+            removed.append(.document)
+        }
+        for identifier in removed where builder.menu(for: identifier) != nil {
+            builder.remove(menu: identifier)
+        }
+        for identifier in [UIMenu.Identifier.find, .preferences] where builder.menu(for: identifier) != nil {
+            builder.replaceChildren(ofMenu: identifier) { _ in [] }
+        }
+    }
+
+    private static func systemChords(in builder: UIMenuBuilder) -> [KeyChord: String] {
+        guard let root = builder.menu(for: .root) else { return [:] }
+        var found: [KeyChord: String] = [:]
+        var pending: [UIMenuElement] = [root]
+        while let element = pending.popLast() {
+            if let menu = element as? UIMenu {
+                pending.append(contentsOf: menu.children)
+            } else if let command = element as? UIKeyCommand, let input = command.input {
+                found[KeyChord(keyCommandInput: input, KeyChord.Modifiers(command.modifierFlags)).normalized] = command.title
+            }
+        }
+        return found
     }
 
     // MARK: - File
@@ -81,14 +112,6 @@ enum AppMenus {
     /// anything for a terminal; the file is opened from the Finder or from
     /// Settings, so those go.
     private static func installFileMenu(into builder: UIMenuBuilder) {
-        var removed: [UIMenu.Identifier] = [.newScene, .close, .open, .openRecent]
-        if #available(iOS 16.0, *) {
-            removed.append(.document)
-        }
-        for identifier in removed where builder.menu(for: identifier) != nil {
-            builder.remove(menu: identifier)
-        }
-
         let newGroup = UIMenu(
             title: "",
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.new"),
@@ -264,12 +287,9 @@ enum AppMenus {
 
     // MARK: - View
 
+    /// Catalyst's own Show Sidebar item targets a split view controller
+    /// this app does not have; ours takes its place and its key.
     private static func installViewMenu(into builder: UIMenuBuilder) {
-        // Catalyst's own Show Sidebar item targets a split view controller
-        // this app does not have; ours takes its place and its key.
-        if builder.menu(for: .sidebar) != nil {
-            builder.remove(menu: .sidebar)
-        }
         let chrome = UIMenu(
             title: "",
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.view.chrome"),
@@ -348,18 +368,18 @@ enum AppMenus {
 
     // MARK: - Helpers
 
-    /// The listed item for an action: its key command while its switch is
-    /// on, a keyless `UICommand` while it is off.
+    /// The listed item for an action: its key command while it has a key,
+    /// a keyless `UICommand` while its switch is off.
     private static func command(_ action: Selector, propertyList: Int? = nil) -> UICommand {
         let shortcut = KeyShortcuts.shortcut(action, propertyList: propertyList)
-        guard shortcut.isEnabled else {
+        guard let chord = shortcut.chord else {
             return UICommand(title: shortcut.title, action: action, propertyList: propertyList)
         }
         return UIKeyCommand(
             title: shortcut.title,
             action: action,
-            input: shortcut.input,
-            modifierFlags: shortcut.modifiers,
+            input: chord.keyCommandInput,
+            modifierFlags: chord.modifiers.keyModifierFlags,
             propertyList: propertyList,
         )
     }
@@ -379,12 +399,12 @@ enum AppMenus {
 
     private static func hidden(_ action: Selector) -> UIKeyCommand? {
         let shortcut = KeyShortcuts.alias(action)
-        guard shortcut.isEnabled else { return nil }
+        guard let chord = shortcut.chord else { return nil }
         return UIKeyCommand(
             title: "",
             action: action,
-            input: shortcut.input,
-            modifierFlags: shortcut.modifiers,
+            input: chord.keyCommandInput,
+            modifierFlags: chord.modifiers.keyModifierFlags,
             propertyList: aliasPropertyList,
             attributes: .hidden,
         )

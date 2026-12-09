@@ -384,6 +384,11 @@ harness:
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
+		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \
+		-o "$$harness_dir/key-chord" && \
+	"$$harness_dir/key-chord" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
 		-o "$$harness_dir/release-version" && \

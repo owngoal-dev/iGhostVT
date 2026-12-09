@@ -36,12 +36,12 @@ import SwiftUI
         MacTableStripe.color(index)
     }
 
-    /// Every shortcut as a table row: a checkmark column (on or off), what
-    /// the shortcut does, and its keys — grouped the way the menu groups
-    /// them. Unchecked, the key reaches the program in the terminal.
+    /// Every shortcut as a table row: a checkmark (on or off), what the
+    /// shortcut does, and its keys, which a click records anew — grouped
+    /// the way the menu groups them. Unchecked, the key reaches the program
+    /// in the terminal.
     struct MacShortcutsPane: View {
-        /// Flipped on every change so the rows re-read UserDefaults.
-        @State private var revision = 0
+        @StateObject private var model = MacShortcutsModel()
 
         var body: some View {
             VStack(alignment: .leading, spacing: DS.Padding.m) {
@@ -65,35 +65,98 @@ import SwiftUI
                         .padding(.bottom, DS.Padding.s)
                     }
                 }
-                MacSettingsNote(
-                    "A shortcut that is off hands its key to the program running in the terminal. Escape always reaches the terminal.",
-                )
+                HStack(alignment: .top, spacing: DS.Padding.m) {
+                    status
+                    Spacer(minLength: DS.Padding.m)
+                    Button("Restore Defaults") {
+                        model.restoreDefaults()
+                    }
+                }
             }
             .padding(DS.Padding.xl)
+            .onAppear {
+                model.refreshTakenKeys()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: MacShortcutsModel.appBecameActive)) { _ in
+                model.refreshTakenKeys()
+            }
+            .onDisappear {
+                model.stopRecording()
+            }
+        }
+
+        @ViewBuilder
+        private var status: some View {
+            if let notice = model.notice {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Padding.xs) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                    Text(verbatim: notice)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(DS.Font.detail)
+            } else if let recording = model.recording {
+                Text("Press the keys for “\(recording.title)”. Escape cancels.")
+                    .font(DS.Font.detail)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                MacSettingsNote("Click keys to change them.")
+            }
         }
 
         private func row(_ shortcut: KeyShortcut) -> some View {
-            let isOn = { _ = revision; return shortcut.isEnabled }()
-            return Button {
-                KeyShortcuts.setEnabled(!isOn, for: shortcut)
-                revision += 1
-            } label: {
-                HStack(spacing: DS.Padding.m) {
-                    MacCheckboxBox(isOn: isOn)
-                    Text(shortcut.title)
-                        .foregroundColor(.primary)
-                    Spacer(minLength: DS.Padding.m)
-                    Text(verbatim: shortcut.display)
-                        .font(.system(.body, design: .rounded))
-                        .foregroundColor(.secondary)
+            let isOn = shortcut.isEnabled
+            return HStack(spacing: DS.Padding.m) {
+                Button {
+                    model.toggle(shortcut)
+                } label: {
+                    HStack(spacing: DS.Padding.m) {
+                        MacCheckboxBox(isOn: isOn)
+                        Text(shortcut.title)
+                            .foregroundColor(.primary)
+                        Spacer(minLength: DS.Padding.m)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, DS.Padding.m)
-                .padding(.vertical, DS.Padding.xs + 2)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isOn ? [.isSelected] : [])
+                if shortcut.isCustomized {
+                    MacInlineIconButton(symbol: "arrow.uturn.backward", label: "Restore Default") {
+                        model.restoreDefault(shortcut)
+                    }
+                }
+                if let warning = model.warning(for: shortcut) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                        .help(warning)
+                        .accessibilityLabel(Text(verbatim: warning))
+                }
+                keys(of: shortcut, isOn: isOn)
+            }
+            .padding(.horizontal, DS.Padding.m)
+            .padding(.vertical, DS.Padding.xs)
+        }
+
+        private func keys(of shortcut: KeyShortcut, isOn: Bool) -> some View {
+            let isRecording = model.isRecording(shortcut)
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+            return Button {
+                model.record(shortcut)
+            } label: {
+                Text(verbatim: isRecording ? String(localized: "Type Shortcut") : shortcut.display)
+                    .font(.system(.body, design: .rounded))
+                    .foregroundColor(isRecording ? .accentColor : isOn ? .primary : .secondary)
+                    .padding(.horizontal, DS.Padding.s)
+                    .padding(.vertical, 2)
+                    .frame(minWidth: 56)
+                    .background(shape.fill(Color.primary.opacity(0.06)))
+                    .overlay(shape.strokeBorder(isRecording ? Color.accentColor : .clear, lineWidth: 1.5))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isOn ? [.isSelected] : [])
+            .accessibilityLabel(Text(verbatim: "\(shortcut.title) \(shortcut.display)"))
         }
     }
 
