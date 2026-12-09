@@ -246,12 +246,14 @@
             pump()
         }
 
-        var focusedTerminal: TerminalViewState? {
+        var focusedSession: TmuxPaneSession? {
             if let focusedPane, let session = paneSessions[focusedPane] {
-                return session.terminal
+                return session
             }
-            return selectedWindow?.panes.first(where: \.isActive).flatMap { paneSessions[$0.id]?.terminal }
+            return selectedWindow?.panes.first(where: \.isActive).flatMap { paneSessions[$0.id] }
         }
+
+        var focusedTerminal: TerminalViewState? { focusedSession?.terminal }
 
         func focusPane(_ pane: UInt64) {
             guard !closing, paneSessions[pane] != nil, pane != focusedPane else { return }
@@ -621,6 +623,7 @@
                 scrollBehavior: SmoothScrolling.behavior,
             )
             terminal.onOpenURL = { link, _ in TerminalLinkOpener.open(link) }
+            terminal.makePlatformView = { LockableTerminalView(frame: .zero) }
             KeyboardBarStore.shared.apply(to: terminal)
         }
     }

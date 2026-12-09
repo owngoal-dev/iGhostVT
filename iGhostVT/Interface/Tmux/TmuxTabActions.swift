@@ -4,7 +4,6 @@
 
     struct TmuxTabActions: View {
         let tab: TerminalTab
-        let tabManager: TabManager
         let window: UIWindow?
 
         var body: some View {
@@ -36,12 +35,6 @@
                 .disabled(window == nil)
             } label: {
                 Label("tmux Controls", systemImage: "terminal")
-            }
-            if tab.tmuxWindowID != nil {
-                Divider()
-                Button(role: .destructive) { tabManager.requestClose(tab, from: .contextMenu) } label: {
-                    Label("Close Tab", systemImage: "trash")
-                }
             }
         }
     }

@@ -8,6 +8,7 @@
         let customConfiguration: String
         let isActive: Bool
         let isLocked: Bool
+        var isKeyboardLocked = false
         @Environment(\.colorScheme) private var colorScheme
         @ObservedObject private var theme = AppTheme.shared
 
@@ -92,6 +93,7 @@
                             workspace: workspace,
                             isActive: isActive,
                             isLocked: isLocked,
+                            isKeyboardLocked: isKeyboardLocked,
                         )
                         .id(ObjectIdentifier(session))
                         .frame(width: width + allowance, height: height + allowance)
@@ -112,6 +114,7 @@
         let workspace: TmuxWorkspace
         let isActive: Bool
         let isLocked: Bool
+        let isKeyboardLocked: Bool
         @State private var mount = UUID()
         @State private var showsSizeWait = false
 
@@ -147,11 +150,16 @@
                 .onAppear { updateVisibility() }
                 .onChange(of: isActive) { _ in updateVisibility() }
                 .onChange(of: isLocked) { _ in updateVisibility() }
+                .onChange(of: isKeyboardLocked) { _ in updateVisibility() }
                 .onDisappear { workspace.unmountPane(pane.id, token: mount) }
         }
 
         private func updateVisibility() {
             terminal.isSurfaceVisible = isActive
+            if let view = terminal.attachedPlatformView as? LockableTerminalView {
+                view.isInteractionLocked = isLocked
+                view.isSoftwareKeyboardLocked = isKeyboardLocked
+            }
             if !isActive || isLocked {
                 terminal.attachedPlatformView?.resignFirstResponder()
             }

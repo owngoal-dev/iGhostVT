@@ -67,10 +67,21 @@ final class TerminalSearch: ObservableObject {
     private var isFlushScheduled = false
 
     init(terminal: TerminalViewState) {
+        useTerminal(terminal)
+    }
+
+    func useTerminal(_ terminal: TerminalViewState) {
+        guard self.terminal !== terminal else { return }
+        dismiss()
+        self.terminal?.onSearch = nil
         self.terminal = terminal
         terminal.onSearch = { [weak self] event in
             self?.surfaceDidReport(event)
         }
+    }
+
+    func dismissIfTargetChanged(to terminal: TerminalViewState?) {
+        if self.terminal !== terminal { dismiss() }
     }
 
     // MARK: - Presentation

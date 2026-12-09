@@ -516,7 +516,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     // MARK: - Find
 
     func findInTerminal(_: Any?) {
-        activeTab?.search.present()
+        activeTab?.presentFind()
     }
 
     func findNextMatch(_: Any?) {
@@ -528,7 +528,9 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     func findSelection(_: Any?) {
-        _ = activeTab?.terminal.performBindingAction("search_selection")
+        guard let tab = activeTab, let terminal = tab.actionTerminal else { return }
+        tab.search.useTerminal(terminal)
+        _ = terminal.performBindingAction("search_selection")
     }
 
     // MARK: - Window

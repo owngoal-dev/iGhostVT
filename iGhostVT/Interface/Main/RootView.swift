@@ -635,6 +635,7 @@ private extension View {
                             customConfiguration: tab.customConfiguration,
                             isActive: isActive,
                             isLocked: tab.isLocked,
+                            isKeyboardLocked: tab.isKeyboardLocked,
                         )
                     }
                 }
@@ -642,7 +643,12 @@ private extension View {
                     if showing {
                         tab.search.dismiss()
                         tab.terminal.attachedPlatformView?.resignFirstResponder()
+                    } else {
+                        tab.search.useTerminal(tab.terminal)
                     }
+                }
+                .onChange(of: workspace.selectedWindowID) { _ in
+                    tab.search.dismissIfTargetChanged(to: workspace.focusedTerminal)
                 }
         }
     }

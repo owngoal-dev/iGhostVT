@@ -40,15 +40,17 @@ struct TabContextMenu: View {
     }
 
     var body: some View {
+        terminalActions
         #if canImport(TmuxControl)
             if tab.store.tmux.isPresented {
-                TmuxTabActions(tab: tab, tabManager: tabManager, window: window)
-            } else {
-                terminalActions
+                Divider()
+                TmuxTabActions(tab: tab, window: window)
             }
-        #else
-            terminalActions
         #endif
+        Divider()
+        Button(role: .destructive, action: { tabManager.requestClose(tab, from: .contextMenu) }) {
+            Label("Close Tab", systemImage: "trash")
+        }
     }
 
     @ViewBuilder private var terminalActions: some View {
@@ -80,12 +82,8 @@ struct TabContextMenu: View {
         // in a section of its own, last.
         Divider()
         lockMenu
-        if TabWindowMove.isAvailable {
+        if TabWindowMove.isAvailable, tab.tmuxWindowID == nil {
             TabMoveButton(tab: tab, tabManager: tabManager)
-        }
-        Divider()
-        Button(role: .destructive, action: { tabManager.requestClose(tab, from: .contextMenu) }) {
-            Label("Close Tab", systemImage: "trash")
         }
     }
 
@@ -142,7 +140,7 @@ struct TabContextMenu: View {
 
     private func find() {
         tabManager.activate(tab)
-        tab.search.present()
+        tab.presentFind()
     }
 
     private func pasteDroppedFile(_ file: DroppedFile) {
@@ -234,8 +232,8 @@ struct TabContextMenu: View {
     /// tab's surface is paused (`isSurfaceVisible == false`) and its last
     /// frame cannot be trusted to exist; the text fallback covers it.
     private func surfaceImage() -> UIImage? {
-        guard tab.terminal.isSurfaceVisible else { return nil }
-        return tab.terminal.attachedPlatformView?.snapshotImage()
+        guard let terminal = tab.actionTerminal, terminal.isSurfaceVisible else { return nil }
+        return terminal.attachedPlatformView?.snapshotImage()
     }
 
     /// The page text drawn in a monospaced face on the system background —
@@ -329,10 +327,12 @@ struct TabOverflowMenuContent: View {
             NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
                 Label("New Tab", systemImage: "plus")
             }
-            if UIApplication.shared.supportsMultipleScenes {
-                Button(action: { TerminalWindow.requestNewWindow() }) {
-                    Label("New Window", systemImage: "macwindow.badge.plus")
-                }
+        }
+        if UIApplication.shared.supportsMultipleScenes {
+            Button {
+                if !tabManager.newTmuxTabIfActive() { TerminalWindow.requestNewWindow() }
+            } label: {
+                Label("New Window", systemImage: "macwindow.badge.plus")
             }
         }
         if let tab = tabManager.activeTab {

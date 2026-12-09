@@ -35,6 +35,22 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// The native tabs of a control session share one underlying transport.
     var backingTab: TerminalTab { tmuxHost ?? self }
 
+    var actionTerminal: TerminalViewState? {
+        #if canImport(TmuxControl)
+            if store.tmux.isPresented {
+                guard tmuxWindowID == store.tmux.selectedWindowID else { return nil }
+                return store.tmux.focusedTerminal
+            }
+        #endif
+        return terminal
+    }
+
+    func presentFind() {
+        guard let terminal = actionTerminal else { return }
+        search.useTerminal(terminal)
+        search.present()
+    }
+
     func setTmuxWindow(id: UInt64?, title: String? = nil) {
         guard tmuxWindowID != id || tmuxWindowTitle != title else { return }
         tmuxWindowTitle = title
@@ -649,6 +665,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// drawn (a reattached session not yet selected); the card falls back
     /// to `snapshotPreview()` then.
     @Published private(set) var previewImage: UIImage?
+    private var tmuxPreviewText = ""
 
     /// Records the surface's current frame as the preview. Only a
     /// rendering surface has one to give: a paused one
@@ -659,9 +676,10 @@ final class TerminalTab: ObservableObject, Identifiable {
     func capturePreview() {
         var source = terminal
         #if canImport(TmuxControl)
-            if let tmuxWindowID {
-                guard store.tmux.selectedWindowID == tmuxWindowID, let pane = store.tmux.focusedTerminal else { return }
+            if tmuxWindowID != nil {
+                guard let pane = actionTerminal else { return }
                 source = pane
+                tmuxPreviewText = store.tmux.focusedSession?.session.readViewportText() ?? tmuxPreviewText
             }
         #endif
         guard source.isSurfaceVisible,
@@ -697,10 +715,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     func snapshotPreview() -> String {
         #if canImport(TmuxControl)
             if let tmuxWindowID {
-                guard store.tmux.selectedWindowID == tmuxWindowID,
-                      let id = store.tmux.selectedWindow?.panes.first(where: \.isActive)?.id
-                else { return "" }
-                return store.tmux.pane(id)?.session.readViewportText() ?? ""
+                guard store.tmux.selectedWindowID == tmuxWindowID else { return tmuxPreviewText }
+                return store.tmux.focusedSession?.session.readViewportText() ?? tmuxPreviewText
             }
         #endif
         return store.session.readViewportText() ?? ""
