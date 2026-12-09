@@ -242,7 +242,8 @@
             case reply(isCommand: Bool, failed: Bool, String)
             case attached
             case windowsChanged(layoutOf: UInt64?)
-            case exited
+            case exited(reason: String)
+            case diagnostic(String)
             case paused(pane: UInt64)
         }
 
@@ -275,7 +276,11 @@
                 case IGVTmWindowsChanged:
                     emit(.windowsChanged(layoutOf: event.flags == 1 ? event.id : nil))
                 case IGVTmExited:
-                    emit(.exited)
+                    let payload = UnsafeBufferPointer(start: event.bytes, count: event.length)
+                    emit(.exited(reason: String(decoding: payload, as: UTF8.self)))
+                case IGVTmDiagnostic:
+                    let payload = UnsafeBufferPointer(start: event.bytes, count: event.length)
+                    emit(.diagnostic(String(decoding: payload, as: UTF8.self)))
                 case IGVTmPaused:
                     emit(.paused(pane: event.id))
                 default:

@@ -13,6 +13,7 @@ const ATTACHED: u32 = 3;
 const WINDOWS_CHANGED: u32 = 4;
 const EXITED: u32 = 5;
 const PAUSED: u32 = 6;
+const DIAGNOSTIC: u32 = 7;
 const MAX_LINE_BYTES: usize = 1024 * 1024;
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 
@@ -85,6 +86,7 @@ impl IGVTmInput {
                 | Event::WindowRenamed { .. }
                 | Event::WindowPaneChanged { .. } => (WINDOWS_CHANGED, Vec::new()),
                 Event::Exit { reason } => (EXITED, reason.unwrap_or_default().into_bytes()),
+                Event::Diagnostic(text) => (DIAGNOSTIC, text.into_bytes()),
                 Event::Pause { pane } => {
                     id = pane;
                     (PAUSED, Vec::new())

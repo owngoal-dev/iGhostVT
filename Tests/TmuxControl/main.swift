@@ -1,7 +1,9 @@
 import Foundation
 
 enum Observed: Equatable {
-    case begin, attached, exited, end
+    case begin, attached, end
+    case exited(String)
+    case diagnostic(String)
     case reply(command: Bool, failed: Bool, String)
     case pane(UInt64, Data)
     case windowsChanged(UInt64?)
@@ -35,7 +37,8 @@ func observe(_ chunks: [Data], _ label: String) -> (Data, [Observed]) {
                 let parsed = parser?.consume(bytes) { event in
                     switch event {
                     case .attached: events.append(.attached)
-                    case .exited: events.append(.exited)
+                    case let .exited(reason): events.append(.exited(reason))
+                    case let .diagnostic(text): events.append(.diagnostic(text))
                     case let .output(pane, bytes): events.append(.pane(pane, bytes))
                     case let .reply(command, failed, body): events.append(.reply(command: command, failed: failed, body))
                     case let .windowsChanged(window): events.append(.windowsChanged(window))
@@ -84,7 +87,7 @@ fixture(
         .reply(command: true, failed: false, ""), .windowsChanged(0),
         .pane(42, Data("\u{1b}[0m中文\r\n".utf8)),
         .pane(42, Data(Array("slash\\".utf8) + [255])), .paused(42),
-        .reply(command: true, failed: true, "missing pane\n"), .exited, .end,
+        .reply(command: true, failed: true, "missing pane\n"), .exited(""), .end,
     ],
 )
 
@@ -98,7 +101,7 @@ fixture(
     events: [
         .begin, .attached,
         .reply(command: true, failed: false, "%exit\n" + st + "still reply\n%end 1 9 1\n"),
-        .exited, .end,
+        .exited("detached"), .end,
     ],
 )
 
@@ -107,7 +110,7 @@ fixture(
     wire: "\u{1b}P1001pother" + st + dcs + "%session-changed $1 one\n%exit\n" + st
         + dcs + "%session-changed $2 two\n%exit\n" + st,
     shell: "\u{1b}P1001pother" + st,
-    events: [.begin, .attached, .exited, .end, .begin, .attached, .exited, .end],
+    events: [.begin, .attached, .exited(""), .end, .begin, .attached, .exited(""), .end],
 )
 
 // zsh sets both the OSC title and the screen window name before running a
@@ -130,7 +133,7 @@ if CommandLine.arguments.count == 2 {
     let wire = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
     let (shell, events) = observe(wire.map { Data([$0]) }, "real tmux")
     check(shell.isEmpty, "real tmux: control bytes leaked into the shell")
-    check(events.first == .begin && events.contains(.attached) && events.suffix(2) == [.exited, .end],
+    check(events.first == .begin && events.contains(.attached) && events.suffix(2) == [.exited(""), .end],
           "real tmux: attach or detach was lost")
     var output = Data()
     var filter = TmuxPaneOutput()
@@ -154,6 +157,22 @@ if CommandLine.arguments.count == 2 {
     }, "real tmux: pane size reply did not match resize")
     check(lastReply?.contains("TMUX-LIVE") == true, "real tmux: capture did not contain the pane output")
     print("real tmux: attach, resize, window and pane operations, typed input, pane output, capture, detach passed")
+}
+
+if CommandLine.arguments.count == 3 {
+    let wire = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+    let expected = CommandLine.arguments[2]
+    let (_, events) = observe(wire.map { Data([$0]) }, "failed tmux attach")
+    check(events.first == .begin && !events.contains(.attached) && events.last == .end,
+          "failed tmux attach: expected an unattached control frame")
+    check(events.contains { event in
+        switch event {
+        case let .reply(false, true, body), let .diagnostic(body), let .exited(body):
+            return body.contains(expected)
+        default: return false
+        }
+    }, "failed tmux attach: missing server diagnostic \(expected)")
+    print("real tmux: received startup failure: \(expected)")
 }
 
 print("tmux framing and Rust bridge tests passed")

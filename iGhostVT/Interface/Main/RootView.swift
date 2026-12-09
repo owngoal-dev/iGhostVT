@@ -650,6 +650,14 @@ private extension View {
                 .onChange(of: workspace.selectedWindowID) { _ in
                     tab.search.dismissIfTargetChanged(to: workspace.focusedTerminal)
                 }
+                .alert("tmux Control Mode Failed", isPresented: Binding(
+                    get: { isActive && workspace.failureNotice != nil },
+                    set: { if !$0 { workspace.dismissFailureNotice() } },
+                )) {
+                    Button("OK", role: .cancel) { workspace.dismissFailureNotice() }
+                } message: {
+                    Text(verbatim: workspace.failureNotice ?? "")
+                }
         }
     }
 #endif

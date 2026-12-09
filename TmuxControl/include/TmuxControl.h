@@ -13,6 +13,7 @@ enum {
     IGVTmWindowsChanged,
     IGVTmExited,
     IGVTmPaused,
+    IGVTmDiagnostic,
 };
 
 typedef struct {

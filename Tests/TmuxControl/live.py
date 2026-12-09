@@ -78,6 +78,32 @@ def exercise(socket, wire):
         client.wait(timeout=5)
 
 
+def failed_startup(socket, wire, arguments):
+    master, slave = pty.openpty()
+    try:
+        client = subprocess.Popen(
+            ["tmux", "-S", str(socket), "-f", "/dev/null", "-CC"] + arguments,
+            stdin=slave, stdout=slave, stderr=slave,
+        )
+    finally:
+        os.close(slave)
+    transcript = bytearray()
+    deadline = time.monotonic() + 5
+    acknowledged = False
+    try:
+        while b"\x1b\\" not in transcript:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0 and select.select([master], [], [], remaining)[0]
+            transcript.extend(os.read(master, 65536))
+            if b"%exit" in transcript and not acknowledged:
+                os.write(master, b"\n")
+                acknowledged = True
+        wire.write_bytes(transcript)
+    finally:
+        os.close(master)
+        assert client.wait(timeout=5) != 0
+
+
 def main():
     test = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="live-", dir=test.parent) as directory:
@@ -85,6 +111,16 @@ def main():
         wire = root / "tmux.wire"
         exercise(root / "tmux.sock", wire)
         subprocess.run([str(test), str(wire)], check=True)
+        failed_startup(root / "missing.sock", wire, ["attach", "-t", "missing"])
+        subprocess.run([str(test), str(wire), "no sessions"], check=True)
+        socket = root / "unknown.sock"
+        tmux = ["tmux", "-S", str(socket), "-f", "/dev/null"]
+        subprocess.run(tmux + ["new-session", "-d", "-s", "probe", "/bin/cat"], check=True)
+        try:
+            failed_startup(socket, wire, ["bogus-command"])
+            subprocess.run([str(test), str(wire), "unknown command: bogus-command"], check=True)
+        finally:
+            subprocess.run(tmux + ["kill-server"], check=True)
 
 
 if __name__ == "__main__":

@@ -74,6 +74,7 @@
         @Published private(set) var windows: [Window] = []
         @Published private(set) var selectedWindowID: UInt64?
         @Published private(set) var errorText: String?
+        @Published private(set) var failureNotice: String?
         @Published private(set) var commandResult: String?
         @Published var logsProtocol = false
         var forceExit: (() -> Void)?
@@ -86,6 +87,7 @@
         private var send: ((Data) -> Void)?
         private var pause: TmuxPaneBackpressure?
         private var attached = false
+        private var startupDiagnostic: String?
         private var closing = false
         private var grid: Grid?
         private var sentGrid: Grid?
@@ -122,6 +124,7 @@
             parser = nil
             send = nil
             attached = false
+            startupDiagnostic = nil
             closing = false
             grid = nil
             sentGrid = nil
@@ -139,10 +142,30 @@
             windows = []
             selectedWindowID = nil
             errorText = nil
+            failureNotice = nil
             commandResult = nil
             logsProtocol = false
             forceExit = nil
             isPresented = false
+        }
+
+        func finishControl() {
+            guard isPresented else { return }
+            let failure = startupDiagnostic
+                ?? (attached ? nil : errorText ?? String(localized: "tmux exited before attaching to a session."))
+            end()
+            failureNotice = failure
+        }
+
+        func dismissFailureNotice() {
+            failureNotice = nil
+        }
+
+        private func recordStartupDiagnostic(_ text: String) {
+            let readable = String(String.UnicodeScalarView(text.unicodeScalars.prefix(512).filter {
+                $0 == "\n" || !CharacterSet.controlCharacters.contains($0)
+            })).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !readable.isEmpty { startupDiagnostic = readable }
         }
 
         func consume(_ data: Data) {
@@ -155,6 +178,7 @@
                 // Leave a broken reply stream by the tmux client's empty-line
                 // handshake. It cannot be used to attribute another command.
                 errorText = String(localized: "The tmux control reply was too large.")
+                startupDiagnostic = errorText
                 detach()
             }
             pump()
@@ -406,17 +430,22 @@
                     diagnose("pane %\(pane) received output before capture (\(bytes.count) bytes)")
                 }
             case let .reply(isCommand, failed, body):
+                if !attached, !isCommand, failed { recordStartupDiagnostic(body) }
                 guard isCommand, let request = inFlight else { return }
                 inFlight = nil
                 finish(request, failed: failed, output: body)
             case .attached:
+                startupDiagnostic = nil
                 diagnose("received %session-changed; \(grid == nil ? "awaiting viewport" : "viewport available")")
                 attached = true
                 needsLayout = true
             case let .windowsChanged(window):
                 if let window, window == selectedWindowID { invalidateScreens() }
                 needsLayout = true
-            case .exited:
+            case let .diagnostic(text):
+                if !attached, startupDiagnostic == nil { recordStartupDiagnostic(text) }
+            case let .exited(reason):
+                if !closing, startupDiagnostic == nil, reason != "detached" { recordStartupDiagnostic(reason) }
                 diagnose("received %exit")
                 // tmux -CC may wait for an empty line before writing ST.
                 if !closing { send?(Data([0x0a])) }

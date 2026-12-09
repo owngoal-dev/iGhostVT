@@ -44,6 +44,7 @@ pub enum Event {
         flags: i64,
     },
     Guarded(Guarded),
+    Diagnostic(String),
 
     // Tmux specific events
     ClientDetached {
@@ -935,6 +936,9 @@ impl Parser {
                 None
             }
             Ok(event) => Some(event),
+            Err(_) if !self.buffer.is_empty() && self.buffer.first() != Some(&b'%') => {
+                Some(Event::Diagnostic(String::from_utf8_lossy(&self.buffer).into_owned()))
+            }
             Err(err) => {
                 log::error!("Unrecognized tmux cc line: {}", err);
                 self.buffer.clear();

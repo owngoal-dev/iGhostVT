@@ -599,7 +599,7 @@ final class TerminalSessionStore: ObservableObject {
                 case let .bytes(bytes):
                     tmux.consume(bytes)
                 case .end:
-                    tmux.end()
+                    tmux.finishControl()
                 }
             }
         }
