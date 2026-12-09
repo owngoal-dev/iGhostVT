@@ -587,8 +587,7 @@
                     command = "select-pane -t %\(id)"
                 case let .input(id, bytes):
                     pendingInputBytes -= bytes.count
-                    let hex = bytes.map { String($0, radix: 16) }.joined(separator: " ")
-                    command = "send-keys -H -t %\(id) \(hex)"
+                    command = TmuxPaneInput.command(for: bytes, pane: id)
                 case let .resume(id):
                     command = "refresh-client -A '%\(id):continue'"
                 case let .command(line, _):

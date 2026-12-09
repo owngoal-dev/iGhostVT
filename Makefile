@@ -308,6 +308,7 @@ tmux-control-test:
 		-module-cache-path "$(ROOT_DIR)/build/tmux-control-test/ModuleCache" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxControlStream.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxPaneOutput.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Tmux/TmuxPaneInput.swift" \
 		"$(ROOT_DIR)/Tests/TmuxControl/main.swift" \
 		"$(ROOT_DIR)/build/tmux-control-test/release/libighostvt_tmux_control.a" \
 		-o "$(ROOT_DIR)/build/tmux-control-test/swift-parser-tests"
