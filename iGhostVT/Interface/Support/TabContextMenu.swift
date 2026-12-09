@@ -28,6 +28,7 @@ struct TabContextMenu: View {
     let tabManager: TabManager
     let window: UIWindow?
     @ObservedObject private var attributes: TabAttributes
+    @ObservedObject private var lockAttributes: TabAttributes
     /// Settings ▸ Text Size, so the size Text Size names follows it; it
     /// changes only in Settings, never with output.
     @AppStorage(TerminalFontSize.key) private var baseFontSize = TerminalFontSize.default
@@ -37,6 +38,7 @@ struct TabContextMenu: View {
         self.tabManager = tabManager
         self.window = window
         attributes = tab.attributes
+        lockAttributes = tab.lockAttributes
     }
 
     var body: some View {
@@ -158,7 +160,7 @@ struct TabContextMenu: View {
             Menu {
                 lockControls
             } label: {
-                Label("Lock", systemImage: attributes.lock == nil ? "lock" : "lock.fill")
+                Label("Lock", systemImage: lockAttributes.lock == nil ? "lock" : "lock.fill")
             }
         #endif
     }
@@ -171,13 +173,13 @@ struct TabContextMenu: View {
     /// that is on clears it.
     @ViewBuilder
     private var lockControls: some View {
-        lockControl($attributes.isLocked, lock: "Lock Tab", lockImage: "lock", unlock: "Unlock Tab", unlockImage: "lock.open")
+        lockControl($lockAttributes.isLocked, lock: "Lock Tab", lockImage: "lock", unlock: "Unlock Tab", unlockImage: "lock.open")
         // Not on the Mac: there is no software keyboard to lock, and the
         // empty-inputView trick deliberately lets hardware keys through —
         // which is every key a Mac has, so the lock read as broken there.
         #if !targetEnvironment(macCatalyst)
             lockControl(
-                $attributes.isKeyboardLocked,
+                $lockAttributes.isKeyboardLocked,
                 lock: "Lock Keyboard",
                 lockImage: "keyboard",
                 unlock: "Unlock Keyboard",

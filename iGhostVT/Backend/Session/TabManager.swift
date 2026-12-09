@@ -73,6 +73,7 @@ final class TabManager: ObservableObject {
             let windows = workspace.isPresented ? workspace.windows : []
             let children = tabs.filter { $0.tmuxHost === host }
             let hostWindow = windows.first { $0.id == host.tmuxWindowID } ?? windows.first
+            let hostChangedWindow = host.tmuxWindowID != hostWindow?.id
             host.setTmuxWindow(id: hostWindow?.id, title: hostWindow?.title)
             let replacement = windows.map { window in
                 if window.id == hostWindow?.id { return host }
@@ -86,7 +87,7 @@ final class TabManager: ObservableObject {
             if let hostIndex = updated.firstIndex(where: { $0 === host }), !replacement.isEmpty {
                 updated.replaceSubrange(hostIndex...hostIndex, with: replacement)
             }
-            if updated.map(\.id) != tabs.map(\.id) { tabs = updated }
+            if hostChangedWindow || updated.map(\.id) != tabs.map(\.id) { tabs = updated }
             if wasActive {
                 let target = replacement.first { $0.tmuxWindowID == workspace.selectedWindowID } ?? host
                 if activeTabID != target.id { activeTabID = target.id }

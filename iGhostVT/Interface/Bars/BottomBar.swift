@@ -314,7 +314,7 @@ private struct TitleCapsuleLabel: View {
         // and device beside it left the title a few letters and an
         // ellipsis. The strip, the sidebar and the switcher still show them.
         HStack(spacing: DS.Padding.s) {
-            ObservedTabLockBadge(attributes: tab.attributes)
+            ObservedTabLockBadge(attributes: tab.lockAttributes)
             ObservedTabTitle(tab: tab)
         }
         .accessibilityElement(children: .combine)

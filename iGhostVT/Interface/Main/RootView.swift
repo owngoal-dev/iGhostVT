@@ -283,10 +283,12 @@ struct RootView: View {
                     .transition(.opacity)
             }
             ForEach(tabManager.backingTabs) { tab in
+                let visibleTab = tabManager.activeTab
+                let isActive = tab === visibleTab?.backingTab
                 TerminalPane(
                     tab: tab,
-                    attributes: tab.attributes,
-                    isActive: tab === tabManager.activeTab?.backingTab,
+                    lockAttributes: isActive ? (visibleTab?.lockAttributes ?? tab.lockAttributes) : tab.lockAttributes,
+                    isActive: isActive,
                     focusedTabID: $focusedTabID,
                     isAwaitingClose: tabManager.closeRequest === tab,
                     onCloseTab: { tabManager.requestClose(tab, from: .statusCard) },
@@ -444,7 +446,7 @@ struct RootView: View {
 /// re-evaluate the surface's whole chrome with it.
 private struct TerminalPane: View {
     let tab: TerminalTab
-    @ObservedObject var attributes: TabAttributes
+    @ObservedObject var lockAttributes: TabAttributes
     let isActive: Bool
     let focusedTabID: FocusState<UUID?>.Binding
     /// The close alert for this tab is up; its status card steps aside.
@@ -494,17 +496,20 @@ private struct TerminalPane: View {
             // input path closes in one place while output keeps rendering.
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)
-            .onChange(of: attributes.lock) { lock in
+            .onChange(of: lockAttributes.lock) { lock in
                 if isActive {
                     announce(lock)
                     onLockChange()
                 }
             }
-            .onAppear { if isActive { announce(attributes.lock) } }
-            .onChange(of: isActive) { announce($0 ? attributes.lock : nil) }
+            .onAppear { if isActive { announce(lockAttributes.lock) } }
+            .onChange(of: isActive) { announce($0 ? lockAttributes.lock : nil) }
+            .onChange(of: ObjectIdentifier(lockAttributes)) { _ in
+                if isActive { announce(lockAttributes.lock) }
+            }
             // A touch the lock swallowed says why it did nothing.
             .onReceive(tab.lockedTouches) {
-                if isActive, let lock = attributes.lock {
+                if isActive, let lock = lockAttributes.lock {
                     announce(lock)
                 }
             }

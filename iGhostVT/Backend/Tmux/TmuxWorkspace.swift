@@ -96,7 +96,8 @@
         private var pending: [Request] = []
         private var pendingInputBytes = 0
         private var paneSessions: [UInt64: TmuxPaneSession] = [:]
-        private var tabLock: TabLock?
+        private var windowLocks: [UInt64: TabAttributes] = [:]
+        private var selectedLockObservation: AnyCancellable?
         var onLockedTouch: (() -> Void)?
         private var mounts: [UInt64: Mount] = [:]
         private var captureGeneration: UInt64 = 0
@@ -136,6 +137,8 @@
             pending.removeAll()
             pendingInputBytes = 0
             paneSessions.removeAll()
+            selectedLockObservation = nil
+            windowLocks.removeAll()
             mounts.removeAll()
             livePanes.removeAll()
             captureWait.removeAll()
@@ -329,9 +332,11 @@
             }
         }
 
-        func setTabLock(_ lock: TabLock?) {
-            tabLock = lock
-            for pane in paneSessions.values { pane.setTabLock(lock) }
+        func lockAttributes(for window: UInt64) -> TabAttributes {
+            if let attributes = windowLocks[window] { return attributes }
+            let attributes = TabAttributes()
+            windowLocks[window] = attributes
+            return attributes
         }
 
         func resignPaneFocus() {
@@ -351,6 +356,12 @@
             pause?.reset()
             selectedWindowID = id
             paneSessions.removeAll()
+            selectedLockObservation = id.map { id in
+                lockAttributes(for: id).$lock.removeDuplicates().sink { [weak self] lock in
+                    guard let self else { return }
+                    for pane in paneSessions.values { pane.setTabLock(lock) }
+                }
+            }
             syncPanes()
         }
 
@@ -374,7 +385,7 @@
                     backpressureID: backpressureID,
                     configuration: paneConfiguration,
                     fontSize: fontSize,
-                    tabLock: tabLock,
+                    tabLock: selectedWindowID.flatMap { windowLocks[$0]?.lock },
                     onLockedTouch: { [weak self] in self?.onLockedTouch?() },
                     write: { [weak self] bytes in
                         Task { @MainActor [weak self] in self?.write(bytes, to: id, from: backpressureID) }
@@ -494,6 +505,8 @@
                     ? selectedWindowID : (layout.first(where: \.isActive) ?? layout.first)?.id
                 showWindow(selection)
                 syncPanes()
+                let windowIDs = Set(layout.map(\.id))
+                windowLocks = windowLocks.filter { windowIDs.contains($0.key) }
             case let .capturePosition(capture):
                 // Both commands were submitted together. Keep waiting for
                 // the screen's guard even if the cursor query failed.

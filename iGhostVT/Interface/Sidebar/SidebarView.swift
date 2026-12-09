@@ -235,7 +235,7 @@ private struct SidebarRow: View {
                 // two. The row's close button stays its own element.
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
-                SidebarRowTrailingSlot(attributes: tab.attributes, onClose: onClose)
+                SidebarRowTrailingSlot(attributes: tab.lockAttributes, onClose: onClose)
             }
             .padding(.horizontal, DS.Padding.m)
             .padding(.vertical, DS.Padding.s)

@@ -80,22 +80,32 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// stream of moments — so nothing re-renders for it.
     let lockedTouches = PassthroughSubject<Void, Never>()
 
-    /// The tab's lock (`TabAttributes.lock`).
+    /// tmux window locks are local to this control connection. The backing
+    /// shell keeps its own lock in its session attributes.
+    var lockAttributes: TabAttributes {
+        #if canImport(TmuxControl)
+            if let tmuxWindowID, store.tmux.isPresented {
+                return store.tmux.lockAttributes(for: tmuxWindowID)
+            }
+        #endif
+        return attributes
+    }
+
     var lock: TabLock? {
-        get { attributes.lock }
-        set { attributes.lock = newValue }
+        get { lockAttributes.lock }
+        set { lockAttributes.lock = newValue }
     }
 
     /// `TabAttributes.isLocked`.
     var isLocked: Bool {
-        get { attributes.isLocked }
-        set { attributes.isLocked = newValue }
+        get { lockAttributes.isLocked }
+        set { lockAttributes.isLocked = newValue }
     }
 
     /// `TabAttributes.isKeyboardLocked`.
     var isKeyboardLocked: Bool {
-        get { attributes.isKeyboardLocked }
-        set { attributes.isKeyboardLocked = newValue }
+        get { lockAttributes.isKeyboardLocked }
+        set { lockAttributes.isKeyboardLocked = newValue }
     }
 
     /// The session's process ended — on its own, or because someone asked
@@ -394,9 +404,6 @@ final class TerminalTab: ObservableObject, Identifiable {
         lockObservation = attributes.$lock.removeDuplicates().sink { [weak self] lock in
             guard let self else { return }
             (terminal.attachedPlatformView as? LockableTerminalView)?.applyTabLock(lock)
-            #if canImport(TmuxControl)
-                store.tmux.setTabLock(lock)
-            #endif
             storeLockInSession(lock)
         }
         #if canImport(TmuxControl)
@@ -427,7 +434,7 @@ final class TerminalTab: ObservableObject, Identifiable {
             view.terminalColumns = { [weak self] in
                 self?.store.viewportColumns
             }
-            view.applyTabLock(self?.lock)
+            view.applyTabLock(self?.attributes.lock)
             view.permitsTerminalFocus = { [weak self] in
                 guard let self, terminal.isSurfaceVisible else { return false }
                 #if canImport(TmuxControl)
@@ -471,7 +478,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// it; the same rules as the lock.
     private func storeFontOffsetInSession(_ fontOffset: Int) {
         guard fontOffset != sessionFontOffset || isFontOffsetUnsent else { return }
-        let lock = isLockUnsent ? self.lock : sessionLock
+        let lock = isLockUnsent ? attributes.lock : sessionLock
         if !storeAttributesInSession(lock: lock, fontOffset: fontOffset) {
             isFontOffsetUnsent = true
         }
@@ -525,15 +532,15 @@ final class TerminalTab: ObservableObject, Identifiable {
         sessionOtherAttributes = attributes.filter { !Self.ownedAttributeKeys.contains($0.key) }
         defer { storeTitleInSession() }
         if isResumed, !isLockUnsent {
-            if lock != held {
+            if self.attributes.lock != held {
                 AppLog.info(
                     .tabs,
                     "tab \(id) takes the lock its session kept: \(held?.sessionAttribute ?? "none")",
                 )
-                lock = held
+                self.attributes.lock = held
             }
         } else {
-            storeLockInSession(lock)
+            storeLockInSession(self.attributes.lock)
         }
         if isResumed, !isFontOffsetUnsent {
             if self.attributes.fontOffset != heldFontOffset {

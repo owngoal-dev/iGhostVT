@@ -231,7 +231,7 @@ private struct TabCard: View {
             .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction { onSelect() }
             Spacer(minLength: 4)
-            ObservedTabLockBadge(attributes: tab.attributes)
+            ObservedTabLockBadge(attributes: tab.lockAttributes)
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(DS.Font.captionEmphasis)

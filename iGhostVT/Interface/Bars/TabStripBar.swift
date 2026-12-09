@@ -599,7 +599,7 @@ private struct TabChip: View {
             HStack(spacing: DS.Padding.xs) {
                 ObservedTabTitle(tab: tab, font: .label)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                ObservedTabLockBadge(attributes: tab.attributes)
+                ObservedTabLockBadge(attributes: tab.lockAttributes)
                 Button(action: onClose) {
                     ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
                         .font(DS.Font.captionEmphasis)
