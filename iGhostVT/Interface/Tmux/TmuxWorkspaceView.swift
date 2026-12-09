@@ -15,7 +15,6 @@
             let scale = surfaceScale
             let cell = cellSize(for: hostTerminal.surfaceSize)
             VStack(spacing: 0) {
-                windowPicker
                 if let error = workspace.errorText {
                     Text(error)
                         .font(.caption)
@@ -45,40 +44,6 @@
             .background(theme.background(for: colorScheme))
             .onChange(of: theme.selection) { _ in workspace.updateAppearance() }
             .onReceive(KeyboardBarStore.shared.$entries) { _ in workspace.updateKeyboardBar() }
-        }
-
-        private var windowPicker: some View {
-            HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(workspace.windows) { window in
-                            Button {
-                                workspace.selectWindow(window.id)
-                            } label: {
-                                Text(window.title.isEmpty ? "@\(window.id)" : window.title)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        window.id == workspace.selectedWindowID ? Color.primary.opacity(0.12) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6),
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(window.id == workspace.selectedWindowID ? .isSelected : [])
-                        }
-                    }
-                }
-                Button(action: workspace.detach) {
-                    Image(systemName: "eject")
-                        .padding(8)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Detach tmux")
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
         }
 
         // Ghostty sizes the UIKit surface in native display pixels. SwiftUI's

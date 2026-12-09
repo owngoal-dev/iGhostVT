@@ -40,6 +40,18 @@ struct TabContextMenu: View {
     }
 
     var body: some View {
+        #if canImport(TmuxControl)
+            if tab.store.tmux.isPresented {
+                TmuxTabActions(tab: tab, tabManager: tabManager)
+            } else {
+                terminalActions
+            }
+        #else
+            terminalActions
+        #endif
+    }
+
+    @ViewBuilder private var terminalActions: some View {
         #if DEBUG
             let _ = BodyTrace.note("TabContextMenu")
         #endif
@@ -309,13 +321,18 @@ struct TabOverflowMenuContent: View {
         #if DEBUG
             let _ = BodyTrace.note("TabOverflowMenuContent")
         #endif
-        NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
-            Label("New Tab", systemImage: "plus")
-        }
-        // A phone runs one scene; the request would do nothing there.
-        if UIApplication.shared.supportsMultipleScenes {
-            Button(action: { TerminalWindow.requestNewWindow() }) {
-                Label("New Window", systemImage: "macwindow.badge.plus")
+        if tabManager.hasActiveTmux {
+            Button { tabManager.newTmuxTabIfActive() } label: {
+                Label("New Tab", systemImage: "plus")
+            }
+        } else {
+            NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
+                Label("New Tab", systemImage: "plus")
+            }
+            if UIApplication.shared.supportsMultipleScenes {
+                Button(action: { TerminalWindow.requestNewWindow() }) {
+                    Label("New Window", systemImage: "macwindow.badge.plus")
+                }
             }
         }
         if let tab = tabManager.activeTab {

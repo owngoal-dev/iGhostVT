@@ -4,7 +4,8 @@
     import GhosttyTerminal
 
     @MainActor
-    final class TmuxWorkspace: ObservableObject {
+    final class TmuxWorkspace: ObservableObject, Identifiable {
+        let id = UUID()
         struct Grid: Equatable, CustomStringConvertible {
             let columns: Int
             let rows: Int
@@ -67,12 +68,16 @@
             case focus(UInt64)
             case input(UInt64, Data)
             case resume(UInt64)
+            case command(String, report: Bool)
         }
 
         @Published private(set) var isPresented = false
         @Published private(set) var windows: [Window] = []
         @Published private(set) var selectedWindowID: UInt64?
         @Published private(set) var errorText: String?
+        @Published private(set) var commandResult: String?
+        @Published var logsProtocol = false
+        var forceExit: (() -> Void)?
 
         var selectedWindow: Window? {
             windows.first { $0.id == selectedWindowID }
@@ -135,11 +140,17 @@
             windows = []
             selectedWindowID = nil
             errorText = nil
+            commandResult = nil
+            logsProtocol = false
+            forceExit = nil
             isPresented = false
         }
 
         func consume(_ data: Data) {
             guard !closing, let parser else { return }
+            if logsProtocol {
+                AppLog.info(.tmux, "[\(logID)] received \(data.count) control bytes")
+            }
             if !parser.consume(data, emit: handle) {
                 diagnose("control parser rejected a reply", warning: true)
                 // Leave a broken reply stream by the tmux client's empty-line
@@ -181,6 +192,59 @@
             // An empty control command tells tmux to detach. It also exits
             // clients waiting for the final newline after %exit.
             send?(Data([0x0a]))
+        }
+
+        func forceQuit() {
+            // Send an empty command even after a graceful detach has stalled.
+            send?(Data([0x0a]))
+            let exit = forceExit
+            end()
+            exit?()
+        }
+
+        func newWindow() {
+            enqueue("new-window")
+        }
+
+        func closeWindow(_ id: UInt64) {
+            guard windows.contains(where: { $0.id == id }) else { return }
+            enqueue("kill-window -t @\(id)")
+        }
+
+        func splitPane(in window: UInt64, sideBySide: Bool) {
+            guard let pane = activePane(in: window) else { return }
+            splitPane(pane, sideBySide: sideBySide)
+        }
+
+        func splitPane(_ pane: UInt64, sideBySide: Bool) {
+            enqueue("split-window \(sideBySide ? "-h" : "-v") -t %\(pane)")
+        }
+
+        func closePane(in window: UInt64) {
+            guard let pane = activePane(in: window) else { return }
+            closePane(pane)
+        }
+
+        func closePane(_ pane: UInt64) {
+            enqueue("kill-pane -t %\(pane)")
+        }
+
+        private func activePane(in window: UInt64) -> UInt64? {
+            if window == selectedWindowID, let focusedPane { return focusedPane }
+            return windows.first(where: { $0.id == window })?.panes.first(where: \.isActive)?.id
+        }
+
+        func runCommand(_ command: String) {
+            let line = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, !line.contains(where: \.isNewline), !line.utf8.contains(0) else { return }
+            commandResult = nil
+            enqueue(line, report: true)
+        }
+
+        private func enqueue(_ command: String, report: Bool = false) {
+            guard attached, !closing else { return }
+            pending.append(.command(command, report: report))
+            pump()
         }
 
         var focusedTerminal: TerminalViewState? {
@@ -255,6 +319,7 @@
         private func syncPanes() {
             let visible = selectedWindow?.panes ?? []
             let ids = Set(visible.map(\.id))
+            if let focusedPane, !ids.contains(focusedPane) { self.focusedPane = nil }
             for id in Array(paneSessions.keys) where !ids.contains(id) {
                 if let session = paneSessions.removeValue(forKey: id) {
                     pause?.remove(pane: session.backpressureID)
@@ -378,11 +443,11 @@
                 diagnose("list-panes returned \(layout.count) windows and \(layout.reduce(0) { $0 + $1.panes.count }) panes")
                 windows = layout
                 // A selection requested locally can still be in the queue.
-                if let selectedWindowID, layout.contains(where: { $0.id == selectedWindowID }) {
-                    syncPanes()
-                } else {
-                    showWindow(layout.first(where: \.isActive)?.id ?? layout.first?.id)
-                }
+                let hasQueuedSelection = pending.contains { if case .select = $0 { true } else { false } }
+                let selection = hasQueuedSelection && layout.contains(where: { $0.id == selectedWindowID })
+                    ? selectedWindowID : (layout.first(where: \.isActive) ?? layout.first)?.id
+                showWindow(selection)
+                syncPanes()
             case let .capturePosition(capture):
                 // Both commands were submitted together. Keep waiting for
                 // the screen's guard even if the cursor query failed.
@@ -414,7 +479,22 @@
             case .input where failed:
                 diagnose("tmux send-keys failed", warning: true)
                 errorText = String(localized: "tmux refused input for this pane.")
-            case .input, .select, .focus, .resume:
+            case let .command(_, report):
+                if report {
+                    commandResult = if !output.isEmpty {
+                        output
+                    } else if failed {
+                        String(localized: "tmux command failed.")
+                    } else {
+                        String(localized: "tmux command completed.")
+                    }
+                } else if failed {
+                    errorText = output.isEmpty ? String(localized: "tmux command failed.") : output
+                }
+                needsLayout = true
+            case .select, .focus:
+                needsLayout = true
+            case .input, .resume:
                 break
             }
         }
@@ -452,11 +532,16 @@
                     command = "send-keys -H -t %\(id) \(hex)"
                 case let .resume(id):
                     command = "refresh-client -A '%\(id):continue'"
+                case let .command(line, _):
+                    command = line
                 case .layout, .resize, .capturePosition, .captureScreen:
                     return
                 }
             }
             inFlight = request
+            if logsProtocol, let operation = command.split(separator: " ").first {
+                diagnose("sent \(operation)")
+            }
             send(Data((command + "\n").utf8))
         }
 

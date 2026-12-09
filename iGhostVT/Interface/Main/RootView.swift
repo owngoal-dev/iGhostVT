@@ -148,14 +148,14 @@ struct RootView: View {
         .onChange(of: tabManager.closeRequest != nil) { _ in refocus() }
         .onChange(of: tabManager.clipboardRequests.isEmpty) { _ in refocus() }
         .onChange(of: theme.selection) { _ in
-            for tab in tabManager.tabs {
+            for tab in tabManager.backingTabs {
                 tab.terminal.controller.setTheme(
                     GhosttyAppConfiguration.theme(custom: tab.customConfiguration),
                 )
             }
         }
         .onReceive(KeyboardBarStore.shared.$entries) { _ in
-            for tab in tabManager.tabs {
+            for tab in tabManager.backingTabs {
                 KeyboardBarStore.shared.apply(to: tab.terminal)
             }
         }
@@ -167,6 +167,7 @@ struct RootView: View {
         .clipboardConfirmation(tabManager)
         .relocationPrompt(MacLaunchAgent.shared)
         .updatePrompt(UpdateNotice.shared)
+        .tmuxControlSheet(tabManager)
     }
 
     private var terminalColumn: some View {
@@ -282,11 +283,11 @@ struct RootView: View {
                 EmptyTabsView()
                     .transition(.opacity)
             }
-            ForEach(tabManager.tabs) { tab in
+            ForEach(tabManager.backingTabs) { tab in
                 TerminalPane(
                     tab: tab,
                     attributes: tab.attributes,
-                    isActive: tab.id == tabManager.activeTabID,
+                    isActive: tab === tabManager.activeTab?.backingTab,
                     focusedTabID: $focusedTabID,
                     isAwaitingClose: tabManager.closeRequest === tab,
                     onCloseTab: { tabManager.requestClose(tab, from: .statusCard) },
@@ -338,8 +339,8 @@ struct RootView: View {
     /// hardware accessory that is not a software keyboard) would eat keys
     /// after a switch that did not acquire the new surface.
     private func resignInactiveTerminals() {
-        let active = tabManager.activeTabID
-        for tab in tabManager.tabs where tab.id != active {
+        let active = tabManager.activeTab?.backingTab
+        for tab in tabManager.backingTabs where tab !== active {
             guard let view = tab.terminal.attachedPlatformView, view.isFirstResponder else {
                 continue
             }

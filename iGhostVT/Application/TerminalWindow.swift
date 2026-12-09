@@ -314,6 +314,8 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         switch action {
         case #selector(newTab(_:)), #selector(showSettings(_:)), #selector(closeTab(_:)):
             return !isShowingModal
+        case #selector(splitTmuxPaneSideBySide(_:)), #selector(splitTmuxPaneTopAndBottom(_:)), #selector(closeTmuxPane(_:)):
+            return hasActiveTab && activeTab?.tmuxWindowID != nil
         case #selector(toggleTabSwitcher(_:)):
             return !isShowingModal || interface.showsSwitcher
         case #selector(newWindow(_:)), #selector(closeWindow(_:)):
@@ -397,6 +399,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     /// ⌘T copies the active tab — its device, its directory — right beside
     /// it. ⌘N, its hidden alias, is a fresh local shell at the end.
     func newTab(_ sender: Any?) {
+        if tabManager.newTmuxTabIfActive() { return }
         if (sender as? UIKeyCommand)?.propertyList as? String == AppMenus.aliasPropertyList {
             _ = tabManager.newTab(.home)
         } else {
@@ -405,6 +408,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     func newWindow(_: Any?) {
+        if tabManager.newTmuxTabIfActive() { return }
         Self.requestNewWindow()
     }
 
@@ -414,6 +418,24 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     func closeTab(_: Any?) {
         guard let tab = activeTab else { return closeEmptyWindow() }
         tabManager.requestClose(tab, from: .keyCommand)
+    }
+
+    func splitTmuxPaneSideBySide(_: Any?) { splitTmuxPane(sideBySide: true) }
+
+    func splitTmuxPaneTopAndBottom(_: Any?) { splitTmuxPane(sideBySide: false) }
+
+    private func splitTmuxPane(sideBySide: Bool) {
+        #if canImport(TmuxControl)
+            guard let tab = activeTab, let id = tab.tmuxWindowID else { return }
+            tab.store.tmux.splitPane(in: id, sideBySide: sideBySide)
+        #endif
+    }
+
+    func closeTmuxPane(_: Any?) {
+        #if canImport(TmuxControl)
+            guard let tab = activeTab, let id = tab.tmuxWindowID else { return }
+            tab.store.tmux.closePane(in: id)
+        #endif
     }
 
     /// The Mac quits through AppKit's `terminate:` when this was the last

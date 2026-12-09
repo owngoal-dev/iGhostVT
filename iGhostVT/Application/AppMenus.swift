@@ -15,6 +15,9 @@ import UIKit
     func newWindow(_ sender: Any?)
     func closeTab(_ sender: Any?)
     func closeWindow(_ sender: Any?)
+    func splitTmuxPaneSideBySide(_ sender: Any?)
+    func splitTmuxPaneTopAndBottom(_ sender: Any?)
+    func closeTmuxPane(_ sender: Any?)
     func exportTabText(_ sender: Any?)
     func showSettings(_ sender: Any?)
     func toggleTabSidebar(_ sender: Any?)
@@ -98,6 +101,8 @@ enum AppMenus {
                 hidden(#selector(AppCommandResponder.newTab(_:))),
                 remoteTabMenu(),
                 command(#selector(AppCommandResponder.newWindow(_:))),
+                command(#selector(AppCommandResponder.splitTmuxPaneSideBySide(_:))),
+                command(#selector(AppCommandResponder.splitTmuxPaneTopAndBottom(_:))),
             ].compactMap(\.self),
         )
         let closeGroup = UIMenu(
@@ -107,6 +112,7 @@ enum AppMenus {
             children: [
                 command(#selector(AppCommandResponder.closeTab(_:))),
                 command(#selector(AppCommandResponder.closeWindow(_:))),
+                command(#selector(AppCommandResponder.closeTmuxPane(_:))),
             ],
         )
         let exportGroup = UIMenu(

@@ -48,7 +48,7 @@ enum TabWindowMove {
     /// not the window's only tab — moving that one would trade the window
     /// for an identical one.
     static func canMove(_ tab: TerminalTab, in tabManager: TabManager) -> Bool {
-        isAvailable && tab.daemonSessionID != nil && tabManager.tabs.count > 1
+        isAvailable && tab.tmuxWindowID == nil && tab.daemonSessionID != nil && tabManager.tabs.count > 1
     }
 
     /// The activity that asks for `tab`'s session in a new window; `nil`

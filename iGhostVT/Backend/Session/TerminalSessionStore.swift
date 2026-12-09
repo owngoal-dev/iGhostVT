@@ -595,6 +595,7 @@ final class TerminalSessionStore: ObservableObject {
                             relay?.setTmuxPaused(id, paused, source: .renderer)
                         },
                     )
+                    tmux.forceExit = { [weak self] in self?.tmuxStream?.resetForNewSession() }
                 case let .bytes(bytes):
                     tmux.consume(bytes)
                 case .end:

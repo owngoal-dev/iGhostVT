@@ -51,7 +51,15 @@ struct NewTabMenu<Label: View>: View {
             remoteHosts: remoteHosts,
             remoteSessions: remoteSessions,
         )
-        if let origin = plainOrigin(choices) {
+        if scope == .allDevices, tabManager.hasActiveTmux {
+            Button {
+                tabManager.newTmuxTabIfActive()
+                onOpen()
+            } label: {
+                label()
+            }
+            .accessibilityLabel(controlLabel)
+        } else if let origin = plainOrigin(choices) {
             Button {
                 tabManager.newTab(origin)
                 onOpen()

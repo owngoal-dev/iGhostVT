@@ -153,7 +153,7 @@ if CommandLine.arguments.count == 2 {
         return body.hasPrefix("71 17 ")
     }, "real tmux: pane size reply did not match resize")
     check(lastReply?.contains("TMUX-LIVE") == true, "real tmux: capture did not contain the pane output")
-    print("real tmux: attach, resize, typed input, pane output, capture, detach passed")
+    print("real tmux: attach, resize, window and pane operations, typed input, pane output, capture, detach passed")
 }
 
 print("tmux framing and Rust bridge tests passed")

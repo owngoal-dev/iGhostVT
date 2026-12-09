@@ -153,6 +153,12 @@ enum KeyShortcuts {
                 .tabs,
             ),
             alias(of: "newTab", #selector(R.newTab(_:)), "n", .command, .tabs),
+            listed("splitTmuxPaneSideBySide", L("Split Pane Side by Side", "tmux pane menu"),
+                   #selector(R.splitTmuxPaneSideBySide(_:)), "d", .command, .tabs),
+            listed("splitTmuxPaneTopAndBottom", L("Split Pane Top and Bottom", "tmux pane menu"),
+                   #selector(R.splitTmuxPaneTopAndBottom(_:)), "d", [.command, .shift], .tabs),
+            listed("closeTmuxPane", L("Close Pane", "tmux pane menu"),
+                   #selector(R.closeTmuxPane(_:)), "w", [.command, .alternate], .tabs),
             listed(
                 "newWindow",
                 L("New Window", "Menu item: opens a new window"),

@@ -75,6 +75,7 @@
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>wiki.qaq.ighostvt.move-tab</string>
+		<string>wiki.qaq.ighostvt.tmux-controls</string>
 		<string>wiki.qaq.ighostvt.settings</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>

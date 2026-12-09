@@ -22,8 +22,89 @@ final class TabManager: ObservableObject {
     static let tabTransition = DS.Motion.structure
     @Published private(set) var tabs: [TerminalTab] = []
     @Published var activeTabID: UUID? {
-        didSet { syncSurfaceVisibility() }
+        didSet {
+            #if canImport(TmuxControl)
+                if !reconcilingTmuxTabs, activeTabID != oldValue,
+                   let oldTab = tabs.first(where: { $0.id == oldValue }), oldTab.tmuxWindowID != nil
+                {
+                    oldTab.capturePreview()
+                }
+                if !reconcilingTmuxTabs, activeTabID != oldValue, let tab = activeTab, let id = tab.tmuxWindowID,
+                   tab.store.tmux.selectedWindowID != id
+                {
+                    tab.store.tmux.selectWindow(id)
+                }
+            #endif
+            syncSurfaceVisibility()
+        }
     }
+
+    #if canImport(TmuxControl)
+        private var tmuxObservations: [UUID: AnyCancellable] = [:]
+        private var reconcilingTmuxTabs = false
+        @Published var tmuxControlSheet: TmuxWorkspace?
+
+        var hasActiveTmux: Bool { activeTab?.store.tmux.isPresented == true }
+
+        func showTmuxControls(_ workspace: TmuxWorkspace) {
+            TmuxControlWindow.open(workspace) { [weak self] in
+                if workspace.isPresented { self?.tmuxControlSheet = workspace }
+            }
+        }
+
+        @discardableResult
+        func newTmuxTabIfActive() -> Bool {
+            guard let workspace = activeTab?.store.tmux, workspace.isPresented else { return false }
+            workspace.newWindow()
+            return true
+        }
+
+        private func observeTmux(_ host: TerminalTab) {
+            let workspace = host.store.tmux
+            tmuxObservations[host.id] = Publishers.CombineLatest3(
+                workspace.$isPresented, workspace.$windows, workspace.$selectedWindowID,
+            )
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak host] _, _, _ in
+                guard let self, let host else { return }
+                reconcileTmuxTabs(for: host)
+            }
+        }
+
+        private func reconcileTmuxTabs(for host: TerminalTab) {
+            guard tabs.contains(where: { $0 === host }) else { return }
+            let workspace = host.store.tmux
+            let wasActive = activeTab?.backingTab === host
+            reconcilingTmuxTabs = true
+            defer { reconcilingTmuxTabs = false }
+            let windows = workspace.isPresented ? workspace.windows : []
+            let children = tabs.filter { $0.tmuxHost === host }
+            let hostWindow = windows.first { $0.id == host.tmuxWindowID } ?? windows.first
+            host.setTmuxWindow(id: hostWindow?.id, title: hostWindow?.title)
+            let replacement = windows.map { window in
+                if window.id == hostWindow?.id { return host }
+                let tab = children.first { $0.tmuxWindowID == window.id }
+                    ?? TerminalTab(tmuxHost: host, windowID: window.id, title: window.title)
+                tab.setTmuxWindow(id: window.id, title: window.title)
+                return tab
+            }
+            var updated = tabs
+            updated.removeAll { $0.tmuxHost === host }
+            if let hostIndex = updated.firstIndex(where: { $0 === host }), !replacement.isEmpty {
+                updated.replaceSubrange(hostIndex...hostIndex, with: replacement)
+            }
+            if updated.map(\.id) != tabs.map(\.id) { tabs = updated }
+            if wasActive {
+                let target = replacement.first { $0.tmuxWindowID == workspace.selectedWindowID } ?? host
+                if activeTabID != target.id { activeTabID = target.id }
+            }
+        }
+    #else
+        var hasActiveTmux: Bool { false }
+        func newTmuxTabIfActive() -> Bool { false }
+    #endif
+
+    var backingTabs: [TerminalTab] { tabs.filter { $0.tmuxHost == nil } }
 
     /// Where a close came from, for the log line every close writes — so a
     /// tab that vanished can be traced to the control, the key, or the
@@ -275,6 +356,13 @@ final class TabManager: ObservableObject {
     /// whose own window takes it back. The other half of a remote tab's
     /// close; the confirmation offers both.
     func detach(_ tab: TerminalTab) {
+        #if canImport(TmuxControl)
+            guard tab.tmuxHost == nil else { return }
+            tab.store.tmux.detach()
+            tab.store.tmux.end()
+            reconcileTmuxTabs(for: tab)
+            tmuxObservations.removeValue(forKey: tab.id)
+        #endif
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         AppLog.info(.tabs, "detaching tab \(tab.id), session \(Self.describeSession(of: tab))")
         tab.detach()
@@ -291,8 +379,9 @@ final class TabManager: ObservableObject {
     /// surface is paused there is no frame to capture, and the switcher's
     /// card would show nothing.
     private func syncSurfaceVisibility() {
-        for tab in tabs {
-            let visible = tab.id == activeTabID
+        let active = activeTab?.backingTab
+        for tab in backingTabs {
+            let visible = tab === active
             tab.store.isFrontTab = visible
             if tab.terminal.isSurfaceVisible != visible {
                 if !visible {
@@ -324,7 +413,7 @@ final class TabManager: ObservableObject {
     func noteSceneActive() {
         isSceneActive = true
         AppLog.info(.tabs, "scene active, \(tabs.count) tab(s)")
-        for tab in tabs {
+        for tab in backingTabs {
             tab.store.noteSceneActive()
         }
     }
@@ -338,7 +427,7 @@ final class TabManager: ObservableObject {
     /// clears, these tabs deserve the attempt they would have got had the
     /// helper been there at launch.
     func retryFailedTabs() {
-        for tab in tabs {
+        for tab in backingTabs {
             if tab.store.hasFailed {
                 tab.store.connect()
             } else {
@@ -353,7 +442,7 @@ final class TabManager: ObservableObject {
     /// back, once, the first time it is in front
     /// (`TerminalSessionStore.armForegroundTakeover`).
     func armForegroundTakeover() {
-        for tab in tabs {
+        for tab in backingTabs {
             tab.store.armForegroundTakeover()
         }
     }
@@ -362,7 +451,7 @@ final class TabManager: ObservableObject {
     /// (`TerminalSessionStore.reconnectNow`): the network came back or
     /// moved, or the app came forward.
     func reconnectRemoteTabs() {
-        for tab in tabs {
+        for tab in backingTabs {
             tab.store.reconnectNow()
         }
     }
@@ -397,6 +486,9 @@ final class TabManager: ObservableObject {
             guard let self, let tab else { return }
             close(tab, from: .sessionEnded)
         }
+        #if canImport(TmuxControl)
+            observeTmux(tab)
+        #endif
         return tab
     }
 
@@ -503,6 +595,7 @@ final class TabManager: ObservableObject {
     /// `besideActiveTab` is ⌘T's alone (`adopt`).
     @discardableResult
     func newTab(_ origin: Origin = .activeTab, besideActiveTab: Bool = false) -> TerminalTab? {
+        if case .activeTab = origin, newTmuxTabIfActive() { return nil }
         if AppEdition.isRemoteOnly, !origin.isRemote {
             guard let hostID = activeTab?.remoteHostID ?? RemoteTabDefaults.preferredHostID else {
                 terminalWindow?.interface.showRemoteAccess()
@@ -556,6 +649,15 @@ final class TabManager: ObservableObject {
     /// attach), which is exactly the kind of half-mounted terminal that gets
     /// stuck on its connect.
     func close(_ tab: TerminalTab, from origin: TabCloseOrigin) {
+        #if canImport(TmuxControl)
+            if origin != .sessionEnded, let id = tab.tmuxWindowID {
+                tab.store.tmux.closeWindow(id)
+                return
+            }
+            tmuxObservations.removeValue(forKey: tab.id)
+            if activeTab?.tmuxHost === tab { activeTabID = tab.id }
+            tabs.removeAll { $0.tmuxHost === tab }
+        #endif
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else {
             return
         }
@@ -568,6 +670,10 @@ final class TabManager: ObservableObject {
     /// one detached, never closed — the shell is the one the other window
     /// is about to attach to, and that attach waits out this detach.
     func handOff(_ tab: TerminalTab) {
+        #if canImport(TmuxControl)
+            guard !tab.store.tmux.isPresented else { return }
+            tmuxObservations.removeValue(forKey: tab.id)
+        #endif
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else {
             return
         }
@@ -597,6 +703,12 @@ final class TabManager: ObservableObject {
     /// would die with the tab, close straight away when there is nothing to
     /// lose — no session, or a shell idling at its prompt.
     func requestClose(_ tab: TerminalTab, from origin: TabCloseOrigin) {
+        #if canImport(TmuxControl)
+            if let id = tab.tmuxWindowID {
+                tab.store.tmux.closeWindow(id)
+                return
+            }
+        #endif
         // A remote tab another device is using has nothing to end from
         // here: it lets go and the shell keeps running, without a question.
         // (A local tab held elsewhere still asks — detached, it would come
@@ -643,7 +755,10 @@ final class TabManager: ObservableObject {
     func detachAllTabs() {
         AppLog.info(.tabs, "scene gone, detaching \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))")
         Self.detachedLocalSessionIDs.formUnion(tabs.compactMap(\.daemonSessionID))
-        for tab in tabs {
+        #if canImport(TmuxControl)
+            tmuxObservations.removeAll()
+        #endif
+        for tab in backingTabs {
             tab.detach()
         }
         tabs.removeAll()
@@ -674,6 +789,13 @@ final class TabManager: ObservableObject {
     func closeAll() {
         AppLog.info(.tabs, "closing all \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))")
         for tab in tabs {
+            #if canImport(TmuxControl)
+                if let id = tab.tmuxWindowID {
+                    tab.store.tmux.closeWindow(id)
+                    continue
+                }
+                tmuxObservations.removeValue(forKey: tab.id)
+            #endif
             if tab.isRemote {
                 tab.detach()
             } else {
@@ -682,8 +804,8 @@ final class TabManager: ObservableObject {
         }
         releaseKeyboard(of: tabs)
         withAnimation(Self.tabTransition) {
-            tabs.removeAll()
-            activeTabID = nil
+            tabs.removeAll { $0.tmuxWindowID == nil }
+            if activeTab == nil { activeTabID = tabs.last?.id }
         }
         SessionActivityController.shared.refresh()
         RemoteBackgroundGrace.noteTabsChanged()

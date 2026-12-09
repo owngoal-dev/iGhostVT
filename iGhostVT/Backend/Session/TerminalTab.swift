@@ -28,6 +28,32 @@ final class TerminalTab: ObservableObject, Identifiable {
     let search: TerminalSearch
     /// The tab's text size: Settings ▸ Text Size and the tab's own offset.
     let fontSize: TabFontSize
+    private(set) var tmuxHost: TerminalTab?
+    @Published private(set) var tmuxWindowID: UInt64?
+    private var tmuxWindowTitle: String?
+
+    /// The native tabs of a control session share one underlying transport.
+    var backingTab: TerminalTab { tmuxHost ?? self }
+
+    func setTmuxWindow(id: UInt64?, title: String? = nil) {
+        guard tmuxWindowID != id || tmuxWindowTitle != title else { return }
+        tmuxWindowTitle = title
+        tmuxWindowID = id
+    }
+
+    init(tmuxHost host: TerminalTab, windowID: UInt64, title: String) {
+        tmuxHost = host
+        tmuxWindowTitle = title
+        tmuxWindowID = windowID
+        terminal = host.terminal
+        store = host.store
+        attributes = host.attributes
+        search = host.search
+        fontSize = host.fontSize
+        remoteHostID = host.remoteHostID
+        customConfiguration = host.customConfiguration
+        daemonSession = DaemonSessionBox(id: nil, closesIfGone: false)
+    }
 
     /// What the user has set on this tab — its lock and its font offset. Observed on
     /// its own (`TabAttributes`), so the views that show or change it are
@@ -525,6 +551,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// to the foreground process's name, then the endpoint, for a session
     /// that reports nothing.
     var displayTitle: String {
+        if let tmuxWindowID { return tmuxWindowTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "@\(tmuxWindowID)" }
         if !reportedTitle.isEmpty {
             return reportedTitle
         }
@@ -630,8 +657,15 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// capture happens on the way *out* of visibility (`TabManager`
     /// hides a tab) and when the switcher opens on the visible tab.
     func capturePreview() {
-        guard terminal.isSurfaceVisible,
-              let image = terminal.attachedPlatformView?.snapshotImage()
+        var source = terminal
+        #if canImport(TmuxControl)
+            if let tmuxWindowID {
+                guard store.tmux.selectedWindowID == tmuxWindowID, let pane = store.tmux.focusedTerminal else { return }
+                source = pane
+            }
+        #endif
+        guard source.isSurfaceVisible,
+              let image = source.attachedPlatformView?.snapshotImage()
         else { return }
         previewImage = image
     }
@@ -661,7 +695,15 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// Viewport text: the page export, and the card preview of a tab that
     /// has no `previewImage` yet.
     func snapshotPreview() -> String {
-        store.session.readViewportText() ?? ""
+        #if canImport(TmuxControl)
+            if let tmuxWindowID {
+                guard store.tmux.selectedWindowID == tmuxWindowID,
+                      let id = store.tmux.selectedWindow?.panes.first(where: \.isActive)?.id
+                else { return "" }
+                return store.tmux.pane(id)?.session.readViewportText() ?? ""
+            }
+        #endif
+        return store.session.readViewportText() ?? ""
     }
 
     /// The user closed the tab: the shell dies with it.
@@ -677,6 +719,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// now — and one whose connection is gone kills over a side connection
     /// itself. The box is for a tab that never connected at all.
     func close() {
+        guard tmuxHost == nil else { return }
         let transport = store.activeTransport as? XPCDaemonTransport
         let endpoint: DaemonEndpoint = remoteHostID.map { .remote(hostID: $0) } ?? .local
         if let transport {
@@ -699,6 +742,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// for a remote tab — the user let go of it here, and the host's own
     /// window takes it back.
     func detach() {
+        guard tmuxHost == nil else { return }
         store.disconnect()
     }
 
