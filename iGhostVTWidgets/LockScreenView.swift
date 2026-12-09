@@ -137,31 +137,268 @@ private struct SessionRow: View {
     let session: TerminalSessionAttributes.Session
 
     /// The dot and its gap, so the "more" line can start where names do.
-    static let dotColumn: CGFloat = 8 + Spacing.line
+    static let dotColumn: CGFloat = SessionRowMetrics.dotWidth + SessionRowMetrics.gap
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.line) {
+        SessionRowLayout {
             Circle()
                 .fill(session.status.color)
-                .frame(width: 8, height: 8)
+                .frame(width: SessionRowMetrics.dotWidth, height: SessionRowMetrics.dotWidth)
                 .accessibilityHidden(true)
             // Every name at one weight: a bold one read as a heading, not
             // as the tab in front.
             Text(verbatim: session.name)
                 .font(.subheadline)
                 .lineLimit(1)
-                .layoutPriority(1)
-            Spacer(minLength: Spacing.line)
             if !session.directoryName.isEmpty {
-                Text(verbatim: session.directoryName)
-                    .font(.footnote.monospaced())
-                    .opacity(0.5)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                CollapsibleDirectorySlot {
+                    Text(verbatim: session.directoryName)
+                        .font(.footnote.monospaced())
+                        .opacity(0.5)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(session.isActive ? .isSelected : [])
+    }
+}
+
+/// Single-pass elastic 65% / 35% row layout backed by `SessionRowMetrics`:
+/// keeps an 8pt minimum gap between title and directory, right-aligns the
+/// directory, preserves `firstTextBaseline` alignment, and hides an
+/// overflowing directory narrower than 48pt.
+@available(iOS 16.2, *)
+private struct SessionRowLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) -> CGSize {
+        guard subviews.count >= 2 else {
+            return .zero
+        }
+        let dot = subviews[0]
+        let title = subviews[1]
+        let directory = subviews.count > 2 ? subviews[2] : nil
+
+        let titleIdeal = title.sizeThatFits(.unspecified).width
+        let directoryIdeal = directory?.sizeThatFits(.unspecified).width
+
+        guard let proposedWidth = proposal.width, proposedWidth.isFinite else {
+            let dotDims = dot.dimensions(in: .unspecified)
+            let titleDims = title.dimensions(in: .unspecified)
+            let dirDims = directory?.dimensions(in: .unspecified)
+            let idealWidth = SessionRowMetrics.dotWidth + SessionRowMetrics.gap + titleIdeal
+                + (directoryIdeal.map { SessionRowMetrics.gap + $0 } ?? 0)
+            let height = rowHeight(dot: dotDims, title: titleDims, directory: dirDims)
+            return CGSize(width: idealWidth, height: height)
+        }
+
+        let allocation = SessionRowMetrics.allocate(
+            rowWidth: proposedWidth,
+            titleIdealWidth: titleIdeal,
+            directoryIdealWidth: directoryIdeal,
+        )
+        let titleProposal = proposalForText(allocated: allocation.titleWidth, ideal: titleIdeal)
+        let dirProposal: ProposedViewSize? = if let directoryIdeal, allocation.showsDirectory {
+            proposalForText(allocated: allocation.directoryWidth, ideal: directoryIdeal)
+        } else {
+            nil
+        }
+
+        let dotDims = dot.dimensions(in: .unspecified)
+        let titleDims = title.dimensions(in: titleProposal)
+        let dirDims = dirProposal.flatMap { directory?.dimensions(in: $0) }
+        let height = rowHeight(dot: dotDims, title: titleDims, directory: dirDims)
+        return CGSize(width: proposedWidth, height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal _: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) {
+        guard subviews.count >= 2 else {
+            return
+        }
+        let dot = subviews[0]
+        let title = subviews[1]
+        let directory = subviews.count > 2 ? subviews[2] : nil
+
+        let titleIdeal = title.sizeThatFits(.unspecified).width
+        let directoryIdeal = directory?.sizeThatFits(.unspecified).width
+        let allocation = SessionRowMetrics.allocate(
+            rowWidth: bounds.width,
+            titleIdealWidth: titleIdeal,
+            directoryIdealWidth: directoryIdeal,
+        )
+
+        let titleProposal = proposalForText(allocated: allocation.titleWidth, ideal: titleIdeal)
+        let dirProposal: ProposedViewSize? = if let directoryIdeal, allocation.showsDirectory {
+            proposalForText(allocated: allocation.directoryWidth, ideal: directoryIdeal)
+        } else {
+            nil
+        }
+
+        let dotDims = dot.dimensions(in: .unspecified)
+        let titleDims = title.dimensions(in: titleProposal)
+        let dirDims = dirProposal.flatMap { directory?.dimensions(in: $0) }
+
+        let baseline = maxBaseline(dot: dotDims, title: titleDims, directory: dirDims)
+
+        dot.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + baseline - dotDims[.firstTextBaseline]),
+            anchor: .topLeading,
+            proposal: .unspecified,
+        )
+        title.place(
+            at: CGPoint(
+                x: bounds.minX + SessionRowMetrics.dotWidth + SessionRowMetrics.gap,
+                y: bounds.minY + baseline - titleDims[.firstTextBaseline],
+            ),
+            anchor: .topLeading,
+            proposal: titleProposal,
+        )
+        if let directory {
+            if let dirProposal, let dirDims {
+                directory.place(
+                    at: CGPoint(x: bounds.maxX, y: bounds.minY + baseline - dirDims[.firstTextBaseline]),
+                    anchor: .topTrailing,
+                    proposal: dirProposal,
+                )
+            } else {
+                directory.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment,
+        in bounds: CGRect,
+        proposal _: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) -> CGFloat? {
+        guard guide == .firstTextBaseline || guide == .lastTextBaseline, subviews.count >= 2 else {
+            return nil
+        }
+        let dot = subviews[0]
+        let title = subviews[1]
+        let directory = subviews.count > 2 ? subviews[2] : nil
+
+        let titleIdeal = title.sizeThatFits(.unspecified).width
+        let directoryIdeal = directory?.sizeThatFits(.unspecified).width
+        let allocation = SessionRowMetrics.allocate(
+            rowWidth: bounds.width,
+            titleIdealWidth: titleIdeal,
+            directoryIdealWidth: directoryIdeal,
+        )
+        let titleProposal = proposalForText(allocated: allocation.titleWidth, ideal: titleIdeal)
+        let dirProposal: ProposedViewSize? = if let directoryIdeal, allocation.showsDirectory {
+            proposalForText(allocated: allocation.directoryWidth, ideal: directoryIdeal)
+        } else {
+            nil
+        }
+        let dotDims = dot.dimensions(in: .unspecified)
+        let titleDims = title.dimensions(in: titleProposal)
+        let dirDims = dirProposal.flatMap { directory?.dimensions(in: $0) }
+        return bounds.minY + maxBaseline(dot: dotDims, title: titleDims, directory: dirDims)
+    }
+
+    private func proposalForText(allocated: CGFloat, ideal: CGFloat) -> ProposedViewSize {
+        if allocated >= ideal {
+            return .unspecified
+        }
+        return ProposedViewSize(width: max(0, allocated), height: nil)
+    }
+
+    private func maxBaseline(
+        dot: ViewDimensions,
+        title: ViewDimensions,
+        directory: ViewDimensions?,
+    ) -> CGFloat {
+        max(
+            dot[.firstTextBaseline],
+            max(title[.firstTextBaseline], directory?[.firstTextBaseline] ?? 0),
+        )
+    }
+
+    private func rowHeight(
+        dot: ViewDimensions,
+        title: ViewDimensions,
+        directory: ViewDimensions?,
+    ) -> CGFloat {
+        let ascent = maxBaseline(dot: dot, title: title, directory: directory)
+        let dotDescent = dot.height - dot[.firstTextBaseline]
+        let titleDescent = title.height - title[.firstTextBaseline]
+        let dirDescent = directory.map { $0.height - $0[.firstTextBaseline] } ?? 0
+        return ascent + max(dotDescent, max(titleDescent, dirDescent))
+    }
+}
+
+/// Clips a trailing directory label to zero size when `SessionRowLayout`
+/// hides it at narrow widths. A bare `Text` proposed `.zero` still draws its
+/// ellipsis outside the zero frame, so the slot collapses its layout box to
+/// `.zero` and clips to it.
+@available(iOS 16.2, *)
+private struct CollapsibleDirectorySlot<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        CollapsibleSlotLayout {
+            content
+        }
+        .clipped()
+    }
+}
+
+@available(iOS 16.2, *)
+private struct CollapsibleSlotLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) -> CGSize {
+        guard let child = subviews.first else {
+            return .zero
+        }
+        if proposal.width == 0, proposal.height == 0 {
+            return .zero
+        }
+        return child.sizeThatFits(proposal)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) {
+        guard let child = subviews.first else {
+            return
+        }
+        if bounds.width <= 0 || bounds.height <= 0 {
+            child.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            return
+        }
+        child.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment,
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) -> CGFloat? {
+        guard let child = subviews.first, bounds.width > 0, bounds.height > 0 else {
+            return nil
+        }
+        let dims = child.dimensions(in: proposal)
+        return bounds.minY + dims[guide]
     }
 }
 
