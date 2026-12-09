@@ -20,7 +20,7 @@ import SwiftUI
             VStack(alignment: .leading, spacing: DS.Padding.l) {
                 Text("MCP Server")
                     .font(DS.Font.labelEmphasis)
-                MacSettingsRow("Address", labelWidth: Self.labelWidth) {
+                MacSettingsRow("Address", labelWidth: Self.labelWidth, alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: DS.Padding.xs) {
                         ForEach(model.addresses, id: \.self) { address in
                             MCPAddressText(address: address) { model.copy(address) }

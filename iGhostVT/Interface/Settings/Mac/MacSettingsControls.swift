@@ -15,13 +15,16 @@ import SwiftUI
     // and a Menu is a bare button.
 
     /// One row of a pane: the label, trailing-aligned in a column every row
-    /// of the pane shares, centred on the row's one control beside it; the
+    /// of the pane shares, aligned with the row's control beside it; the
     /// details — notes, secondary controls — stacked under the control, in
     /// its column. Centring on the control rather than on a baseline is what
-    /// lines a label up with a stepper or a popup button, which have none.
+    /// lines a label up with a stepper or a popup button, which have none;
+    /// rows whose control stacks several lines of text pass
+    /// `.firstTextBaseline` so the label aligns with the first line.
     struct MacSettingsRow<Control: View, Details: View>: View {
         let label: LocalizedStringKey
         let labelWidth: CGFloat
+        let alignment: VerticalAlignment
         @ViewBuilder let control: () -> Control
         @ViewBuilder let details: () -> Details
 
@@ -30,11 +33,13 @@ import SwiftUI
         init(
             _ label: LocalizedStringKey,
             labelWidth: CGFloat = Self.paneLabelWidth,
+            alignment: VerticalAlignment = .center,
             @ViewBuilder control: @escaping () -> Control,
             @ViewBuilder details: @escaping () -> Details,
         ) {
             self.label = label
             self.labelWidth = labelWidth
+            self.alignment = alignment
             self.control = control
             self.details = details
         }
@@ -51,7 +56,7 @@ import SwiftUI
 
         var body: some View {
             VStack(alignment: .leading, spacing: DS.Padding.s) {
-                HStack(alignment: .center, spacing: Self.spacing) {
+                HStack(alignment: alignment, spacing: Self.spacing) {
                     Text(label)
                         .multilineTextAlignment(.trailing)
                         .frame(width: labelWidth, alignment: .trailing)
@@ -71,9 +76,10 @@ import SwiftUI
         init(
             _ label: LocalizedStringKey,
             labelWidth: CGFloat = Self.paneLabelWidth,
+            alignment: VerticalAlignment = .center,
             @ViewBuilder control: @escaping () -> Control,
         ) {
-            self.init(label, labelWidth: labelWidth, control: control, details: { EmptyView() })
+            self.init(label, labelWidth: labelWidth, alignment: alignment, control: control, details: { EmptyView() })
         }
     }
 

@@ -39,35 +39,17 @@ final class HostUpdateBatch: ObservableObject {
             default: false
             }
         }
-
-        /// How far along an install is, for the overall bar; nil for a
-        /// phase that is no install.
-        var installFraction: Double? {
-            switch self {
-            case let .downloading(_, fraction): 0.75 * min(max(fraction, 0), 1)
-            case .verifying: 0.8
-            case .installing: 0.88
-            case .restarting: 0.95
-            case .updated, .unconfirmed: 1
-            default: nil
-            }
-        }
     }
 
     @Published private(set) var phases: [String: Phase] = [:]
-    /// Each host's current run: a newer run, or Cancel, retires the one
-    /// before, whose asks then change nothing.
+    /// Each host's current run: a newer run retires the one before, whose
+    /// asks then change nothing.
     private var runs: [String: Int] = [:]
     private var nextRun = 0
-    /// The hosts that began installing since nothing was last moving: the
-    /// overall bar measures these, not what finished before, and one that
-    /// failed counts as done rather than pulling the bar back.
-    private var installs: Set<String> = []
     /// A check is running, or its confirmation is up: a second one would
     /// take that alert's place, and alerts do not stack.
     @Published private(set) var isAsking = false
-    /// Which check `isAsking` belongs to: Cancel ends it at once, and the
-    /// check's own end then leaves a newer one alone.
+    /// Which check `isAsking` belongs to.
     private var asking = 0
     /// The confirmation on its way or on screen. Held here: the presenter
     /// keeps only a weak reference while another alert is up, and an alert
@@ -89,38 +71,9 @@ final class HostUpdateBatch: ObservableObject {
                 for hostID in self.phases.keys where !paired.contains(hostID) {
                     self.runs.removeValue(forKey: hostID)
                     self.phases.removeValue(forKey: hostID)
-                    self.installs.remove(hostID)
                 }
             }
         }
-    }
-
-    /// Whether anything is still moving.
-    var isBusy: Bool {
-        phases.values.contains(where: \.isBusy)
-    }
-
-    /// Whether Cancel can stop something: a check, a download or a
-    /// signature check. Past that the host is replacing itself.
-    var isCancellable: Bool {
-        phases.values.contains(where: Self.isCancellable)
-    }
-
-    /// The overall bar: how far the installs of this batch have come, nil
-    /// while none is under way (a check alone has no measure).
-    var overallFraction: Double? {
-        guard installingCount > 0 else { return nil }
-        let fractions = installs.map { phases[$0]?.installFraction ?? 1 }
-        return fractions.reduce(0, +) / Double(fractions.count)
-    }
-
-    /// How many hosts are installing right now.
-    var installingCount: Int {
-        installs.filter { phases[$0]?.isBusy == true }.count
-    }
-
-    var isChecking: Bool {
-        phases.values.contains(.checking)
     }
 
     // MARK: - Running
@@ -131,9 +84,6 @@ final class HostUpdateBatch: ObservableObject {
     func update(_ hostIDs: [String], in window: UIWindow?) {
         let hostIDs = hostIDs.filter { phases[$0]?.isBusy != true }
         guard !hostIDs.isEmpty, !isAsking else { return }
-        if !isBusy {
-            installs.removeAll()
-        }
         asking += 1
         let ask = asking
         isAsking = true
@@ -142,8 +92,6 @@ final class HostUpdateBatch: ObservableObject {
             nextRun += 1
             runs[hostID] = nextRun
             phases[hostID] = .checking
-            // Checking again is not installing: out of the overall bar.
-            installs.remove(hostID)
             started.append((hostID, nextRun))
         }
         // Weak: a Settings window closed meanwhile must not take the alert
@@ -160,8 +108,8 @@ final class HostUpdateBatch: ObservableObject {
                     }
                 }
             }
-            // Cancel retires a run that found an update too, and a host
-            // asked again or forgotten meanwhile is no longer this one's.
+            // A host asked again or forgotten meanwhile is no longer this
+            // check's.
             found = found.filter { isCurrent($0.hostID, $0.run) && phases[$0.hostID] == .available(version: $0.version) }
             guard ask == asking else { return }
             guard !found.isEmpty else {
@@ -172,62 +120,6 @@ final class HostUpdateBatch: ObservableObject {
             let order = PairedRemoteHostStore.hosts.map(\.id)
             found.sort { (order.firstIndex(of: $0.hostID) ?? .max) < (order.firstIndex(of: $1.hostID) ?? .max) }
             confirm(found, in: window, ask: ask)
-        }
-    }
-
-    /// Stops every check and download it can, and the confirmation the
-    /// checks were heading for; a host already replacing itself carries on.
-    /// The host has the last word: one that got past the point of no return
-    /// before the cancel reached it is followed again.
-    func cancel() {
-        // The check's confirmation is off too: the buttons come back now,
-        // not once the asks still out have timed out.
-        asking += 1
-        isAsking = false
-        for (hostID, phase) in phases {
-            if case .available = phase {
-                // Found while others still checked: no alert for it now.
-                runs.removeValue(forKey: hostID)
-            }
-            guard Self.isCancellable(phase) else { continue }
-            runs.removeValue(forKey: hostID)
-            phases.removeValue(forKey: hostID)
-            installs.remove(hostID)
-            Task {
-                // The row is gone, so the cancel has to land: a link that
-                // drops it is tried again, and a host that never hears it
-                // may still be updating, which the row then says.
-                var status: HostUpdateStatus?
-                for attempt in 0 ..< 3 where status == nil {
-                    if attempt > 0 {
-                        try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    }
-                    guard runs[hostID] == nil else { return }
-                    status = await HostUpdateClient.ask(at: .remote(hostID: hostID), cancel: true)
-                }
-                guard runs[hostID] == nil else { return }
-                guard let status else {
-                    phases[hostID] = .failed(message: Self.noAnswer(hostID))
-                    return
-                }
-                switch status.state {
-                case .installing, .installed:
-                    let version = status.latestVersion ?? ""
-                    nextRun += 1
-                    let run = nextRun
-                    runs[hostID] = run
-                    installs.insert(hostID)
-                    if status.state == .installed {
-                        phases[hostID] = .restarting(version: version)
-                        await settle(hostID, run: run, version: version)
-                    } else {
-                        phases[hostID] = .installing(version: version)
-                        await finishInstall(hostID, run: run, version: version, from: status)
-                    }
-                default:
-                    break
-                }
-            }
         }
     }
 
@@ -242,13 +134,6 @@ final class HostUpdateBatch: ObservableObject {
                 return true
             }
             return entry.value.isBusy
-        }
-    }
-
-    private static func isCancellable(_ phase: Phase) -> Bool {
-        switch phase {
-        case .checking, .downloading, .verifying: true
-        default: false
         }
     }
 
@@ -277,7 +162,6 @@ final class HostUpdateBatch: ObservableObject {
             // Already installing for someone else (its own menu, another
             // device): followed on its own, so the others' confirmation
             // does not wait for its download.
-            installs.insert(hostID)
             show(status, for: hostID)
             Task { await finishInstall(hostID, run: run, version: status.latestVersion ?? "", from: status) }
             return nil
@@ -300,7 +184,6 @@ final class HostUpdateBatch: ObservableObject {
             // Someone else's install got there first: see it through, and
             // do not hold the others' confirmation for it.
             let version = status.latestVersion ?? ""
-            installs.insert(hostID)
             phases[hostID] = .restarting(version: version)
             Task { await settle(hostID, run: run, version: version) }
         default:
@@ -374,10 +257,9 @@ final class HostUpdateBatch: ObservableObject {
     private func install(_ item: Found) {
         let hostID = item.hostID
         let version = item.version
-        // Asked again, or cancelled, since the check: leave it.
+        // Asked again since the check: leave it.
         guard isCurrent(hostID, item.run), phases[hostID] == .available(version: version) else { return }
         let run = item.run
-        installs.insert(hostID)
         phases[hostID] = .downloading(version: version, fraction: 0)
         Task {
             await finishInstall(hostID, run: run, version: version, from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true))
@@ -472,13 +354,6 @@ final class HostUpdateBatch: ObservableObject {
             try? await Task.sleep(nanoseconds: pollInterval)
             guard isCurrent(hostID, run) else { break }
             status = await HostUpdateClient.ask(at: .remote(hostID: hostID))
-        }
-        // Retired by Cancel while an ask was on its way: an install the host
-        // began after the cancel reached it is stopped now, before it gets
-        // to the swap. Never for a host asked again since — that answer may
-        // be its new, confirmed install.
-        if runs[hostID] == nil, let status, status.state == .downloading || status.state == .verifying {
-            Task.detached { _ = await HostUpdateClient.ask(at: .remote(hostID: hostID), cancel: true) }
         }
         return nil
     }
