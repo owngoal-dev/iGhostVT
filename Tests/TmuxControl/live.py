@@ -59,13 +59,6 @@ def exercise(socket, wire):
         command(b"list-windows -F '#{window_id} #{window_active}'")
         assert re.search(rb"(?m)^@0 1\r?$", transcript[start:])
         assert not re.search(rb"(?m)^@1 ", transcript[start:])
-        for mode, expected in [(b"6c", rb"\\033\[A\\033\[B"), (b"68", rb"\\033OA\\033OB")]:
-            start = len(transcript)
-            command(b"send-keys -H -t %0 1b 5b 3f 31 " + mode + b" d")
-            read_until(rb"%output %0 \\033\[\?1[hl]", start)
-            start = len(transcript)
-            command(b"send-keys -t %0 Up Down Enter")
-            read_until(rb"%output %0 [^\r\n]*" + expected, start)
         start = len(transcript)
         command(b"send-keys -H -t %0 54 4d 55 58 2d 4c 49 56 45 d")
         read_until(rb"%output %0 [^\r\n]*TMUX-LIVE", start)

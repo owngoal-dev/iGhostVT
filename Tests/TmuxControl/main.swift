@@ -70,18 +70,6 @@ func fixture(_ name: String, wire: String, shell: String, events: [Observed]) {
 let dcs = "\u{1b}P1000p"
 let st = "\u{1b}\\"
 
-for (finalByte, key) in zip(["A", "B", "C", "D"], ["Up", "Down", "Right", "Left"]) {
-    for prefix in ["\u{1b}[", "\u{1b}O"] {
-        let bytes = Data((prefix + finalByte).utf8)
-        check(TmuxPaneInput.command(for: bytes, pane: 42) == "send-keys -t %42 \(key)",
-              "tmux should encode \(key) using the target pane's cursor mode")
-    }
-}
-check(TmuxPaneInput.command(for: Data([0x1b, 0x5b, 0x48]), pane: 42) == "send-keys -H -t %42 1b 5b 48",
-      "non-arrow sequences should keep their original bytes")
-check(TmuxPaneInput.command(for: Data([0x1b, 0x5b, 0x31, 0x3b, 0x32, 0x41]), pane: 42)
-    == "send-keys -H -t %42 1b 5b 31 3b 32 41", "modified arrows should keep their original bytes")
-
 fixture(
     "attach, resize, output and command failure",
     wire: "shell before" + dcs
