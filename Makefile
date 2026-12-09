@@ -393,6 +393,12 @@ harness:
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
 		-o "$$harness_dir/release-version" && \
 	"$$harness_dir/release-version" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVTWidgets/Spacing.swift" \
+		"$(ROOT_DIR)/iGhostVTWidgets/SessionRowMetrics.swift" \
+		"$(ROOT_DIR)/Tests/SessionRowLayout/main.swift" \
+		-o "$$harness_dir/session-row-layout" && \
+	"$$harness_dir/session-row-layout" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
