@@ -69,13 +69,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting session: UISceneSession,
         options: UIScene.ConnectionOptions,
     ) -> UISceneConfiguration {
-        #if canImport(TmuxControl)
-            if TmuxControlWindow.isRequested(in: options.userActivities) {
-                let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
-                configuration.delegateClass = TmuxControlSceneDelegate.self
-                return configuration
-            }
-        #endif
         #if targetEnvironment(macCatalyst)
             if SettingsWindow.isRequested(in: options.userActivities) {
                 return UISceneConfiguration(name: SettingsWindow.configurationName, sessionRole: session.role)

@@ -4,8 +4,7 @@
     import GhosttyTerminal
 
     @MainActor
-    final class TmuxWorkspace: ObservableObject, Identifiable {
-        let id = UUID()
+    final class TmuxWorkspace: ObservableObject {
         struct Grid: Equatable, CustomStringConvertible {
             let columns: Int
             let rows: Int

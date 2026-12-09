@@ -42,15 +42,8 @@ final class TabManager: ObservableObject {
     #if canImport(TmuxControl)
         private var tmuxObservations: [UUID: AnyCancellable] = [:]
         private var reconcilingTmuxTabs = false
-        @Published var tmuxControlSheet: TmuxWorkspace?
 
         var hasActiveTmux: Bool { activeTab?.store.tmux.isPresented == true }
-
-        func showTmuxControls(_ workspace: TmuxWorkspace) {
-            TmuxControlWindow.open(workspace) { [weak self] in
-                if workspace.isPresented { self?.tmuxControlSheet = workspace }
-            }
-        }
 
         @discardableResult
         func newTmuxTabIfActive() -> Bool {

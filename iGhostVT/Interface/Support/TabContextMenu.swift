@@ -42,7 +42,7 @@ struct TabContextMenu: View {
     var body: some View {
         #if canImport(TmuxControl)
             if tab.store.tmux.isPresented {
-                TmuxTabActions(tab: tab, tabManager: tabManager)
+                TmuxTabActions(tab: tab, tabManager: tabManager, window: window)
             } else {
                 terminalActions
             }

@@ -167,7 +167,6 @@ struct RootView: View {
         .clipboardConfirmation(tabManager)
         .relocationPrompt(MacLaunchAgent.shared)
         .updatePrompt(UpdateNotice.shared)
-        .tmuxControlSheet(tabManager)
     }
 
     private var terminalColumn: some View {
