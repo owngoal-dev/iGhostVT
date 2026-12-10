@@ -140,8 +140,8 @@ struct NewTabMenu<Label: View>: View {
 /// New Tab as an entry inside another SwiftUI menu — the ⋯ menu's — where
 /// a UIKit button cannot go: the same rows, from the catalog's last answer.
 ///
-/// On iOS the rows are `rows`, taken as a finger comes down on ⋯
-/// (`takesNewTabRows`) and left alone until the next touch. UIKit rebuilds
+/// On iOS the rows are `rows`, taken when ⋯ is pressed
+/// (`takesNewTabRows`) and left alone until the next press. UIKit rebuilds
 /// an open menu whenever SwiftUI hands it new content, and these rows
 /// change on their own: a paired device's terminals carry titles that
 /// change with every command (and with every frame of a spinner), and a
@@ -215,9 +215,8 @@ final class NewTabMenuRows: ObservableObject {
 }
 
 extension View {
-    /// Takes the New Tab rows as a finger comes down on this ⋯ menu, before
-    /// it opens, once per touch. A menu opened another way — the keyboard,
-    /// VoiceOver — shows the rows taken last time.
+    /// Takes the New Tab rows when a finger or pointer presses ⋯, before the
+    /// menu opens. Keyboard and VoiceOver use the most recent snapshot.
     func takesNewTabRows(_ rows: NewTabMenuRows, from tabManager: TabManager) -> some View {
         modifier(NewTabRowsTaker(rows: rows, tabManager: tabManager))
     }
@@ -226,24 +225,54 @@ extension View {
 private struct NewTabRowsTaker: ViewModifier {
     @ObservedObject var rows: NewTabMenuRows
     let tabManager: TabManager
-    @State private var isTouching = false
 
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
             content.newTabPicker(isPresented: $rows.isShowingPicker, tabManager: tabManager)
         #else
-            content.simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard !isTouching else { return }
-                        isTouching = true
-                        rows.take(from: tabManager)
-                    }
-                    .onEnded { _ in isTouching = false },
-            )
+            content.background(MenuPressReader { rows.take(from: tabManager) })
         #endif
     }
 }
+
+#if !targetEnvironment(macCatalyst)
+    private struct MenuPressReader: UIViewRepresentable {
+        let onPress: () -> Void
+
+        func makeUIView(context _: Context) -> Reader {
+            let view = Reader()
+            view.isUserInteractionEnabled = false
+            return view
+        }
+
+        func updateUIView(_ view: Reader, context _: Context) {
+            view.onPress = onPress
+        }
+
+        final class Reader: UIView, UIGestureRecognizerDelegate {
+            var onPress: (() -> Void)?
+            private lazy var observer: UITapGestureRecognizer = {
+                let gesture = UITapGestureRecognizer(target: nil, action: nil)
+                gesture.delegate = self
+                return gesture
+            }()
+
+            override func willMove(toWindow newWindow: UIWindow?) {
+                super.willMove(toWindow: newWindow)
+                window?.removeGestureRecognizer(observer)
+                newWindow?.addGestureRecognizer(observer)
+            }
+
+            func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                if bounds.contains(touch.location(in: self)) {
+                    onPress?()
+                }
+                // The native Menu must receive the press without a competing drag.
+                return false
+            }
+        }
+    }
+#endif
 
 /// The menu's rows: three inline groups, so every directory is one tap
 /// away and nothing hides behind a submenu.

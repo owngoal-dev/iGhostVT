@@ -78,13 +78,18 @@ struct TabStripBar: View {
                 Menu {
                     TabOverflowMenuContent(tabManager: tabManager, window: window, newTabRows: newTabRows)
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(DS.Font.control)
+                    Circle()
+                        .fill(.clear)
                         .frame(width: Self.controlSize, height: Self.controlSize)
-                        .contentShape(Circle())
+                        .overlay {
+                            Image(systemName: "ellipsis")
+                                .font(DS.Font.control)
+                                .allowsHitTesting(false)
+                        }
+                        .barGlass(in: Circle())
+                        .contentShape(.interaction, Circle())
                 }
-                .tabStripHover(in: Circle())
-                .barGlass(in: Circle())
+                .contentShape(.interaction, Circle())
                 .takesNewTabRows(newTabRows, from: tabManager)
                 .accessibilityLabel("Tab Menu")
             }
@@ -593,6 +598,7 @@ private struct TabChip: View {
     let onSelect: () -> Void
     let onClose: () -> Void
     @State private var titleHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The narrowest a chip gets: wide enough for a window-title's worth of
     /// text beside the close button, so a tap on the chip's leading half
@@ -601,10 +607,7 @@ private struct TabChip: View {
     static let minimumWidth: CGFloat = 200
     static let closeTargetWidth: CGFloat = 44
 
-    private var backgroundOpacity: Double {
-        let selection = isActive && showsSelection ? 0.12 : 0
-        return selection + (titleHovered && lift == nil ? 0.08 : 0)
-    }
+    private var showsHover: Bool { titleHovered && lift == nil }
 
     /// Each chip's width when `count` chips share `available` points: the
     /// chips fill the capsule whatever the count — one tab is one
@@ -661,7 +664,12 @@ private struct TabChip: View {
                 if lift != nil {
                     LiftedChipBackground()
                 }
-                Capsule().fill(Color.primary.opacity(backgroundOpacity))
+                if isActive && showsSelection {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                }
+                Capsule().fill(Color.primary)
+                    .opacity(showsHover ? 0.08 : 0)
+                    .animation(reduceMotion ? nil : DS.Motion.snappy, value: showsHover)
             }
             .padding(.vertical, DS.Padding.xs)
             .allowsHitTesting(false)
