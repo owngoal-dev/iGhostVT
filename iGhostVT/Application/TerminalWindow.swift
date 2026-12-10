@@ -206,6 +206,33 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
             super.becomeKey()
             interface.didBecomeKey.send()
         }
+    #else
+        private var lastHardwareKeyAt: TimeInterval?
+
+        override func sendEvent(_ event: UIEvent) {
+            recordPointerPressDuringTyping(event)
+            super.sendEvent(event)
+        }
+
+        /// Record only UIKit input metadata. This distinguishes an incoming
+        /// press from a keyboard-triggered action inside the terminal.
+        private func recordPointerPressDuringTyping(_ event: UIEvent) {
+            if let presses = event as? UIPressesEvent,
+               presses.allPresses.contains(where: { $0.phase == .began && Self.isTypingPress($0) })
+            {
+                lastHardwareKeyAt = event.timestamp
+                return
+            }
+            guard event.type == .touches, let lastHardwareKeyAt,
+                  (0..<0.35).contains(event.timestamp - lastHardwareKeyAt),
+                  let touch = event.allTouches?.first(where: {
+                      $0.phase == .began && ($0.type == .indirectPointer || $0.type == .direct)
+                  })
+            else { return }
+            let elapsed = Int((event.timestamp - lastHardwareKeyAt) * 1_000)
+            let input = touch.type == .indirectPointer ? "pointer" : "touch"
+            AppLog.info(.keyboard, "UIKit \(input) press \(elapsed) ms after hardware key, buttons=\(event.buttonMask.rawValue)")
+        }
     #endif
 
     /// Opens a new window scene (its own `TabManager`) on devices that
