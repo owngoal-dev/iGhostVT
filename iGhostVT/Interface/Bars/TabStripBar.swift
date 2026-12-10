@@ -22,6 +22,7 @@ struct TabStripBar: View {
     @State private var window: UIWindow?
     @StateObject private var newTabRows = NewTabMenuRows()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
+    @Environment(\.layoutDirection) private var layoutDirection
     /// The chip strip's width, for `reveal` to tell whether it scrolls.
     @State private var stripWidth: CGFloat = 0
     /// The chip lifted by a long press, if any.
@@ -41,6 +42,7 @@ struct TabStripBar: View {
                 // top strip, beside the separator (`SidebarView`).
                 if !showsSidebar {
                     SidebarToggleButton(showsSidebar: $showsSidebar)
+                        .tabStripHover(in: Circle())
                         .barGlass(in: Circle())
                     // The sidebar took its New Tab row with it, and a new
                     // tab is a choice of where — the Mac's popover, the
@@ -55,6 +57,7 @@ struct TabStripBar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .tabStripHover(in: Circle())
                     .barGlass(in: Circle())
                 }
 
@@ -80,6 +83,7 @@ struct TabStripBar: View {
                         .frame(width: Self.controlSize, height: Self.controlSize)
                         .contentShape(Circle())
                 }
+                .tabStripHover(in: Circle())
                 .barGlass(in: Circle())
                 .takesNewTabRows(newTabRows, from: tabManager)
                 .accessibilityLabel("Tab Menu")
@@ -208,18 +212,25 @@ struct TabStripBar: View {
                             .id(tab.id)
                         }
                     }
-                    .padding(DS.Padding.xs)
+                    .padding(.horizontal, DS.Padding.xs)
                     // The gaps between chips are bare chrome too.
                     .background(WindowDragRegion())
                     #if !targetEnvironment(macCatalyst)
                         .background(
                             ChipPressRecognizer(
-                                onLift: { x in
-                                    let index = Int((x - DS.Padding.xs) / (width + DS.Padding.xs))
-                                    guard tabManager.tabs.indices.contains(index) else { return false }
-                                    lift(tabManager.tabs[index])
-                                    return true
+                                layoutDirection: layoutDirection,
+                                tabAt: { x in
+                                    let pitch = width + DS.Padding.xs
+                                    let offset = x - DS.Padding.xs
+                                    guard offset >= 0 else { return nil }
+                                    let index = Int(offset / pitch)
+                                    let xInChip = offset - CGFloat(index) * pitch
+                                    guard tabManager.tabs.indices.contains(index),
+                                          xInChip < width - TabChip.closeTargetWidth
+                                    else { return nil }
+                                    return tabManager.tabs[index]
                                 },
+                                onLift: lift,
                                 onMove: { translation in
                                     guard let tab = liftedTab else { return }
                                     moveLiftedChip(tab, by: translation, pitch: width + DS.Padding.xs, scroller: scroller)
@@ -503,6 +514,18 @@ struct TabStripBar: View {
     private static let tabTransitionSettle: TimeInterval = 0.6
 }
 
+private extension View {
+    @ViewBuilder
+    func tabStripHover(in shape: some Shape) -> some View {
+        #if targetEnvironment(macCatalyst)
+            self
+        #else
+            contentShape(.hoverEffect, shape)
+                .hoverEffect(.highlight)
+        #endif
+    }
+}
+
 /// A chip lifted by a long press: which tab, the slot it was lifted
 /// from, how far the pointer has travelled along the strip since, and
 /// whether it has been pulled out of the bar.
@@ -575,6 +598,7 @@ private struct TabChip: View {
     /// selects rather than closes. Below it the strip scrolls; above it the
     /// chips split the capsule.
     static let minimumWidth: CGFloat = 200
+    static let closeTargetWidth: CGFloat = 44
 
     /// Each chip's width when `count` chips share `available` points: the
     /// chips fill the capsule whatever the count — one tab is one
@@ -595,37 +619,43 @@ private struct TabChip: View {
         #if DEBUG
             let _ = BodyTrace.note("TabChip")
         #endif
-        Button(action: onSelect) {
-            HStack(spacing: DS.Padding.xs) {
-                ObservedTabTitle(tab: tab, font: .label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ObservedTabLockBadge(attributes: tab.lockAttributes)
-                Button(action: onClose) {
-                    ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
-                        .font(DS.Font.captionEmphasis)
-                        .foregroundColor(.secondary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Circle())
+        HStack(spacing: 0) {
+            Button(action: onSelect) {
+                HStack(spacing: DS.Padding.xs) {
+                    ObservedTabTitle(tab: tab, font: .label)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ObservedTabLockBadge(attributes: tab.lockAttributes)
                 }
-                .accessibilityLabel("Close Tab")
+                .padding(.leading, DS.Padding.m)
+                .padding(.trailing, DS.Padding.xs)
+                .frame(height: TabStripBar.controlSize)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, DS.Padding.m)
-            .frame(height: 32)
-            .background(
-                Capsule().fill(
-                    isActive && showsSelection ? Color.primary.opacity(0.12) : Color.clear,
-                ),
-            )
-            .background {
+            .accessibilityAddTraits(isActive ? [.isSelected] : [])
+            .tabStripHover(in: Capsule())
+
+            Button(action: onClose) {
+                ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
+                    .font(DS.Font.captionEmphasis)
+                    .foregroundColor(.secondary)
+                    .frame(width: Self.closeTargetWidth, height: TabStripBar.controlSize)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close Tab")
+            .tabStripHover(in: Circle())
+        }
+        .background {
+            ZStack {
                 if lift != nil {
                     LiftedChipBackground()
                 }
+                if isActive && showsSelection {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                }
             }
-            .contentShape(Capsule())
+            .padding(.vertical, DS.Padding.xs)
+            .allowsHitTesting(false)
         }
-        // Without it a chip gives VoiceOver no way to tell which tab the
-        // strip is on. The close button inside stays its own element.
-        .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 }
 
@@ -688,23 +718,21 @@ private struct ChipScroller<Content: View>: View {
             // A strip that fits holds still under a swipe, as the Mac's
             // does, instead of rubber-banding a row that has nowhere to go.
             if #available(iOS 16.4, *) {
-                ScrollView(.horizontal, showsIndicators: false, content: content)
+                ScrollView(.horizontal, showsIndicators: false, content: wheelScrolledContent)
                     .scrollDisabled(isScrollDisabled)
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             } else if #available(iOS 16.0, *) {
-                ScrollView(.horizontal, showsIndicators: false, content: content)
+                ScrollView(.horizontal, showsIndicators: false, content: wheelScrolledContent)
                     .scrollDisabled(isScrollDisabled)
             } else {
-                ScrollView(.horizontal, showsIndicators: false, content: content)
+                ScrollView(.horizontal, showsIndicators: false, content: wheelScrolledContent)
             }
         #endif
     }
 
-    #if targetEnvironment(macCatalyst)
-        private func wheelScrolledContent() -> some View {
-            content().background(WheelScrollsHorizontally())
-        }
-    #endif
+    private func wheelScrolledContent() -> some View {
+        content().background(WheelScrollsHorizontally(isEnabled: !isScrollDisabled))
+    }
 }
 
 #if !targetEnvironment(macCatalyst)
@@ -723,13 +751,13 @@ private struct ChipScroller<Content: View>: View {
     /// A chip has no context menu here (the ⋯ button has it): one that
     /// opened when the finger held still took the chip from under a
     /// reorder. Everything else on the strip — the scroll view's pan, the
-    /// button — waits for this one to fail, so neither starts on a touch
-    /// that turns out to be a carry. It cancels no touches, so the ones it
-    /// lets go reach them as they were.
+    /// button — waits for this one to fail when the touch starts on a
+    /// tab title. Close buttons, gaps and pointer input bypass the press.
     private struct ChipPressRecognizer: UIViewRepresentable {
-        /// The chip under this point of the strip's content lifts; answers
-        /// whether there was a chip there.
-        let onLift: (CGFloat) -> Bool
+        let layoutDirection: LayoutDirection
+        /// The chip whose title occupies this point of the strip's content.
+        let tabAt: (CGFloat) -> TerminalTab?
+        let onLift: (TerminalTab) -> Void
         /// The finger's travel since the press began.
         let onMove: (CGSize) -> Void
         /// The press is over: let go after a carry (`true`), or anything
@@ -769,6 +797,15 @@ private struct ChipScroller<Content: View>: View {
                 }
             }
 
+            func gestureRecognizer(_ press: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                guard let scrollView = press.view as? UIScrollView else { return false }
+                return tab(at: touch.location(in: scrollView).x, in: scrollView) != nil
+            }
+
+            func tab(at x: CGFloat, in scrollView: UIScrollView) -> TerminalTab? {
+                parent.tabAt(parent.layoutDirection == .rightToLeft ? scrollView.contentSize.width - x : x)
+            }
+
             /// Asked only of recognizers that share this touch: the strip's
             /// pan and the chip's button. Both wait until the press lets
             /// the touch go — a move before it lifts, or the finger up.
@@ -786,8 +823,17 @@ private struct ChipScroller<Content: View>: View {
             private lazy var press: ChipPress = {
                 let press = ChipPress(target: coordinator, action: #selector(Coordinator.pressed(_:)))
                 press.cancelsTouchesInView = false
+                // The touch-and-hold is for direct contact. Pointer clicks and
+                // wheel input should go straight to the controls or scroller.
+                press.allowedTouchTypes = [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
                 press.delegate = coordinator
-                press.onLift = { [weak coordinator] x in coordinator?.parent.onLift(x) ?? false }
+                press.onLift = { [weak self, weak coordinator] x in
+                    guard let coordinator, let scrollView = self?.scrollView,
+                          let tab = coordinator.tab(at: x, in: scrollView)
+                    else { return false }
+                    coordinator.parent.onLift(tab)
+                    return true
+                }
                 press.onSettle = { [weak coordinator] in coordinator?.parent.onEnd(false) }
                 return press
             }()
@@ -905,61 +951,75 @@ private struct ChipScroller<Content: View>: View {
     }
 #endif
 
-#if targetEnvironment(macCatalyst)
-    /// A mouse wheel only scrolls vertically, and a horizontal scroll view
-    /// ignores it — with a plain mouse the strip's hidden chips were out of
-    /// reach. Placed inside the scroller's content, this finds the
-    /// `UIScrollView` SwiftUI built around it and turns a wheel's vertical
-    /// steps into horizontal travel, as an AppKit tab bar does. Trackpads
-    /// scroll continuously, in both axes, and are left to the scroll view.
-    private struct WheelScrollsHorizontally: UIViewRepresentable {
-        func makeUIView(context _: Context) -> WheelView {
-            WheelView()
+/// A mouse wheel only scrolls vertically, and a horizontal scroll view
+/// ignores it — with a plain mouse the strip's hidden chips were out of
+/// reach. Placed inside the scroller's content, this finds the
+/// `UIScrollView` SwiftUI built around it and turns a wheel's vertical
+/// steps into horizontal travel, as an AppKit tab bar does. Trackpads
+/// scroll continuously, in both axes, and are left to the scroll view.
+private struct WheelScrollsHorizontally: UIViewRepresentable {
+    let isEnabled: Bool
+
+    func makeUIView(context _: Context) -> WheelView {
+        let view = WheelView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: WheelView, context _: Context) {
+        view.setWheelEnabled(isEnabled)
+    }
+
+    final class WheelView: UIView, UIGestureRecognizerDelegate {
+        private weak var scrollView: UIScrollView?
+        private lazy var wheel: UIPanGestureRecognizer = {
+            let wheel = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
+            wheel.allowedScrollTypesMask = .discrete
+            // Scroll events only: a press-and-drag stays the chips'.
+            wheel.allowedTouchTypes = []
+            wheel.delegate = self
+            return wheel
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            scrollView?.removeGestureRecognizer(wheel)
+            scrollView = nil
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor, !(view is UIScrollView) {
+                ancestor = view.superview
+            }
+            scrollView = ancestor as? UIScrollView
+            scrollView?.addGestureRecognizer(wheel)
         }
 
-        func updateUIView(_: WheelView, context _: Context) {}
+        func setWheelEnabled(_ isEnabled: Bool) {
+            wheel.isEnabled = isEnabled
+        }
 
-        final class WheelView: UIView, UIGestureRecognizerDelegate {
-            private weak var scrollView: UIScrollView?
-            private lazy var wheel: UIPanGestureRecognizer = {
-                let wheel = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
-                wheel.allowedScrollTypesMask = .discrete
-                // Scroll events only: a press-and-drag stays the chips'.
-                wheel.allowedTouchTypes = []
-                wheel.delegate = self
-                return wheel
-            }()
-
-            override func didMoveToWindow() {
-                super.didMoveToWindow()
-                scrollView?.removeGestureRecognizer(wheel)
-                scrollView = nil
-                guard window != nil else { return }
-                var ancestor = superview
-                while let view = ancestor, !(view is UIScrollView) {
-                    ancestor = view.superview
-                }
-                scrollView = ancestor as? UIScrollView
-                scrollView?.addGestureRecognizer(wheel)
-            }
-
-            @objc private func scrolled(_ wheel: UIPanGestureRecognizer) {
-                guard let scrollView else { return }
-                let step = wheel.translation(in: scrollView)
-                wheel.setTranslation(.zero, in: scrollView)
-                // A wheel turned down reads as travel towards the end.
+        @objc private func scrolled(_ wheel: UIPanGestureRecognizer) {
+            guard let scrollView else { return }
+            let step = wheel.translation(in: scrollView)
+            wheel.setTranslation(.zero, in: scrollView)
+            // A wheel turned down reads as travel towards the end.
+            #if targetEnvironment(macCatalyst)
                 let travel = abs(step.y) > abs(step.x) ? -step.y : -step.x
-                let limit = max(0, scrollView.contentSize.width - scrollView.bounds.width)
-                let x = min(limit, max(0, scrollView.contentOffset.x + travel))
-                scrollView.setContentOffset(CGPoint(x: x, y: scrollView.contentOffset.y), animated: false)
-            }
+            #else
+                // Native horizontal wheel events are already handled by UIKit.
+                guard abs(step.y) > abs(step.x) else { return }
+                let travel = -step.y
+            #endif
+            let limit = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+            let x = min(limit, max(0, scrollView.contentOffset.x + travel))
+            scrollView.setContentOffset(CGPoint(x: x, y: scrollView.contentOffset.y), animated: false)
+        }
 
-            func gestureRecognizer(
-                _: UIGestureRecognizer,
-                shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer,
-            ) -> Bool {
-                true
-            }
+        func gestureRecognizer(
+            _: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer,
+        ) -> Bool {
+            true
         }
     }
-#endif
+}
