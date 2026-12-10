@@ -632,17 +632,18 @@ private struct TabChip: View {
                 .contentShape(Rectangle())
             }
             .accessibilityAddTraits(isActive ? [.isSelected] : [])
-            .tabStripHover(in: Capsule())
 
             Button(action: onClose) {
                 ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
                     .font(DS.Font.captionEmphasis)
                     .foregroundColor(.secondary)
+                    // Size the pointer effect around the glyph, inside the larger button.
+                    .frame(width: 20, height: 20)
+                    .tabStripHover(in: RoundedRectangle(cornerRadius: 4))
                     .frame(width: Self.closeTargetWidth, height: TabStripBar.controlSize)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Close Tab")
-            .tabStripHover(in: Circle())
         }
         .background {
             ZStack {
