@@ -4,9 +4,6 @@
 //
 
 import SwiftUI
-#if !targetEnvironment(macCatalyst)
-    import UIKit.UIGestureRecognizerSubclass
-#endif
 
 /// Safari-for-iPad-style top bar for regular width. With the sidebar closed
 /// it shows scrollable tab chips; with the sidebar open the tabs live there
@@ -816,9 +813,9 @@ private struct ChipScroller<Content: View>: View {
     ///
     /// A chip has no context menu here (the ⋯ button has it): one that
     /// opened when the finger held still took the chip from under a
-    /// reorder. Everything else on the strip — the scroll view's pan, the
-    /// button — waits for this one to fail when the touch starts on a
-    /// tab title. Close buttons, gaps and pointer input bypass the press.
+    /// reorder. The long press competes normally with the scroll view and
+    /// button. It only cancels a button touch after it recognizes a hold.
+    /// Close buttons, gaps and pointer input bypass the press.
     private struct ChipPressRecognizer: UIViewRepresentable {
         let layoutDirection: LayoutDirection
         /// The chip whose title occupies this point of the strip's content.
@@ -845,22 +842,42 @@ private struct ChipScroller<Content: View>: View {
         @MainActor
         final class Coordinator: NSObject, UIGestureRecognizerDelegate {
             var parent: ChipPressRecognizer
+            private var start: CGPoint?
+            private var isCarried = false
 
             init(parent: ChipPressRecognizer) {
                 self.parent = parent
             }
 
-            @objc func pressed(_ press: ChipPress) {
+            @objc func pressed(_ press: UILongPressGestureRecognizer) {
+                guard let scrollView = press.view as? UIScrollView else { return }
+                let location = press.location(in: scrollView.superview)
                 switch press.state {
-                case .began, .changed:
-                    parent.onMove(press.translation)
+                case .began:
+                    guard let tab = tab(at: press.location(in: scrollView).x, in: scrollView) else { return }
+                    start = location
+                    isCarried = false
+                    parent.onLift(tab)
+                case .changed:
+                    guard let start else { return }
+                    let translation = CGSize(width: location.x - start.x, height: location.y - start.y)
+                    guard isCarried || hypot(translation.width, translation.height) > 6 else { return }
+                    isCarried = true
+                    parent.onMove(translation)
                 case .ended:
-                    parent.onEnd(true)
+                    finish(dropped: isCarried)
                 case .cancelled:
-                    parent.onEnd(false)
+                    finish(dropped: false)
                 default:
                     break
                 }
+            }
+
+            private func finish(dropped: Bool) {
+                guard start != nil else { return }
+                start = nil
+                isCarried = false
+                parent.onEnd(dropped)
             }
 
             func gestureRecognizer(_ press: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -871,36 +888,20 @@ private struct ChipScroller<Content: View>: View {
             func tab(at x: CGFloat, in scrollView: UIScrollView) -> TerminalTab? {
                 parent.tabAt(parent.layoutDirection == .rightToLeft ? scrollView.contentSize.width - x : x)
             }
-
-            /// Asked only of recognizers that share this touch: the strip's
-            /// pan and the chip's button. Both wait until the press lets
-            /// the touch go — a move before it lifts, or the finger up.
-            func gestureRecognizer(
-                _ gestureRecognizer: UIGestureRecognizer,
-                shouldBeRequiredToFailBy other: UIGestureRecognizer,
-            ) -> Bool {
-                other !== gestureRecognizer
-            }
         }
 
         final class PressView: UIView {
             private let coordinator: Coordinator
             private weak var scrollView: UIScrollView?
-            private lazy var press: ChipPress = {
-                let press = ChipPress(target: coordinator, action: #selector(Coordinator.pressed(_:)))
-                press.cancelsTouchesInView = false
+            private lazy var press: UILongPressGestureRecognizer = {
+                let press = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.pressed(_:)))
+                press.minimumPressDuration = TabStripBar.reorderPressDuration
+                press.allowableMovement = 10
+                press.delaysTouchesBegan = false
                 // The touch-and-hold is for direct contact. Pointer clicks and
                 // wheel input should go straight to the controls or scroller.
                 press.allowedTouchTypes = [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
                 press.delegate = coordinator
-                press.onLift = { [weak self, weak coordinator] x in
-                    guard let coordinator, let scrollView = self?.scrollView,
-                          let tab = coordinator.tab(at: x, in: scrollView)
-                    else { return false }
-                    coordinator.parent.onLift(tab)
-                    return true
-                }
-                press.onSettle = { [weak coordinator] in coordinator?.parent.onEnd(false) }
                 return press
             }()
 
@@ -926,92 +927,6 @@ private struct ChipScroller<Content: View>: View {
                 }
                 scrollView = ancestor as? UIScrollView
                 scrollView?.addGestureRecognizer(press)
-            }
-        }
-
-        /// The press itself. It stays `.possible` while the chip is merely
-        /// lifted — so the touches it may yet give up still wait on it —
-        /// and begins only once a lifted chip moves.
-        final class ChipPress: UIGestureRecognizer {
-            var onLift: ((CGFloat) -> Bool)?
-            /// A lifted chip that was not carried goes back.
-            var onSettle: (() -> Void)?
-            private(set) var translation: CGSize = .zero
-            private var start: CGPoint = .zero
-            private var isLifted = false
-            private var isCarried = false
-            /// Where in the strip's content the press began.
-            private var pressX: CGFloat = 0
-            private var timers: [Timer] = []
-
-            /// A finger is never quite still: how far it may wander and
-            /// still be holding, and how far a lifted chip moves before it
-            /// counts as carried.
-            private static let holdSlop: CGFloat = 10
-            private static let carryDistance: CGFloat = 6
-
-            override func touchesBegan(_ touches: Set<UITouch>, with _: UIEvent) {
-                guard touches.count == 1, numberOfTouches == 1, let touch = touches.first, let view else {
-                    state = .failed
-                    return
-                }
-                start = touch.location(in: view.superview)
-                pressX = touch.location(in: view).x
-                schedule(after: TabStripBar.reorderPressDuration, #selector(liftTimerFired))
-            }
-
-            @objc private func liftTimerFired() {
-                guard state == .possible else { return }
-                isLifted = onLift?(pressX) ?? false
-                if !isLifted {
-                    state = .failed
-                }
-            }
-
-            override func touchesMoved(_ touches: Set<UITouch>, with _: UIEvent) {
-                guard let touch = touches.first, let view else { return }
-                let location = touch.location(in: view.superview)
-                translation = CGSize(width: location.x - start.x, height: location.y - start.y)
-                let distance = hypot(translation.width, translation.height)
-                switch state {
-                case .possible where !isLifted:
-                    if distance > Self.holdSlop {
-                        state = .failed
-                    }
-                case .possible:
-                    if distance > Self.carryDistance {
-                        isCarried = true
-                        state = .began
-                    }
-                case .began, .changed:
-                    state = .changed
-                default:
-                    break
-                }
-            }
-
-            override func touchesEnded(_: Set<UITouch>, with _: UIEvent) {
-                state = state == .began || state == .changed ? .ended : .failed
-            }
-
-            override func touchesCancelled(_: Set<UITouch>, with _: UIEvent) {
-                state = state == .began || state == .changed ? .cancelled : .failed
-            }
-
-            override func reset() {
-                super.reset()
-                timers.forEach { $0.invalidate() }
-                timers = []
-                if isLifted, !isCarried {
-                    onSettle?()
-                }
-                isLifted = false
-                isCarried = false
-                translation = .zero
-            }
-
-            private func schedule(after delay: TimeInterval, _ selector: Selector) {
-                timers.append(Timer.scheduledTimer(timeInterval: delay, target: self, selector: selector, userInfo: nil, repeats: false))
             }
         }
     }
