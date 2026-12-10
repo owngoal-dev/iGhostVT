@@ -248,12 +248,9 @@ private struct TabCard: View {
     }
 }
 
-/// The card's picture. The picture is a still: what the surface showed
-/// when this tab was last on screen (or as the switcher opened, for the
-/// active one). It is not retaken on redraws behind the cover — toggling
-/// the appearance from the switcher's settings recolours the card, not the
-/// picture. Its own view because `previewImage` is published by the tab,
-/// which the card must not observe.
+/// The active card uses the frame captured as the overview opened. Other
+/// cards use viewport text, including the retained text for a tmux pane
+/// whose surface has gone. Only the preview observes changes on the tab.
 private struct TabCardPreview: View {
     @ObservedObject var tab: TerminalTab
     let textPreview: String
@@ -276,7 +273,8 @@ private struct TabCardPreview: View {
                 .clipped()
                 .accessibilityHidden(true)
         } else {
-            Text(textPreview.isEmpty ? " " : textPreview)
+            let text = tab.tmuxWindowID == nil || tab.tmuxPreviewText.isEmpty ? textPreview : tab.tmuxPreviewText
+            Text(text.isEmpty ? " " : text)
                 .font(.system(size: 7, design: .monospaced))
                 .lineSpacing(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -55,6 +55,7 @@
         @Published private(set) var errorText: String?
         @Published private(set) var failureNotice: String?
         @Published private(set) var commandResult: String?
+        @Published private(set) var presentedPanes: Set<UInt64> = []
         @Published var logsProtocol = false
         var forceExit: (() -> Void)?
 
@@ -120,6 +121,7 @@
             windowLocks.removeAll()
             mounts.removeAll()
             livePanes.removeAll()
+            presentedPanes.removeAll()
             captureWait.removeAll()
             loggedEarlyOutput.removeAll()
             loggedLiveOutput.removeAll()
@@ -361,6 +363,7 @@
             resignPaneFocus()
             mounts.removeAll()
             livePanes.removeAll()
+            presentedPanes.removeAll()
             focusedPane = nil
             pause?.reset()
             selectedWindowID = id
@@ -385,6 +388,7 @@
                 }
                 mounts.removeValue(forKey: id)
                 livePanes.remove(id)
+                presentedPanes.remove(id)
             }
             for geometry in visible where paneSessions[geometry.id] == nil {
                 let id = geometry.id
@@ -539,7 +543,7 @@
                 }
                 guard !failed, let snapshot else {
                     diagnose("pane %\(id) capture unavailable; enabling live output", warning: true)
-                    livePanes.insert(id)
+                    finishPaneCapture(id)
                     return
                 }
                 let snapshotGrid = Grid(columns: snapshot.columns, rows: snapshot.rows)
@@ -552,7 +556,7 @@
                 let screen = snapshot.render(output)
                 pane.session.receiveReplay(screen)
                 diagnose("pane %\(id) queued capture for Ghostty at \(snapshotGrid), alternate=\(snapshot.isAlternateScreen) (\(screen.count) bytes)")
-                livePanes.insert(id)
+                finishPaneCapture(id)
             case .input where failed:
                 diagnose("tmux send-keys failed", warning: true)
                 errorText = String(localized: "tmux refused input for this pane.")
@@ -576,6 +580,11 @@
             }
         }
 
+        private func finishPaneCapture(_ id: UInt64) {
+            livePanes.insert(id)
+            if !presentedPanes.contains(id) { presentedPanes.insert(id) }
+        }
+
         private func pump() {
             guard attached, !closing, inFlight == nil, let grid, let send else { return }
             let request: Request
@@ -586,6 +595,11 @@
                 request = .resize(grid)
                 diagnose("sending resize \(grid)")
                 command = "refresh-client -C \(grid.columns)x\(grid.rows)"
+            } else if case let .select(id)? = pending.first {
+                // A tap should start the selection before secondary layout
+                // or screenshot work, once earlier user commands are sent.
+                request = pending.removeFirst()
+                command = "select-window -t @\(id)"
             } else if needsLayout {
                 needsLayout = false
                 request = .layout
@@ -599,8 +613,6 @@
                 guard !pending.isEmpty else { return }
                 request = pending.removeFirst()
                 switch request {
-                case let .select(id):
-                    command = "select-window -t @\(id)"
                 case let .focus(id):
                     command = "select-pane -t %\(id)"
                 case let .input(id, bytes):
@@ -611,7 +623,7 @@
                     command = "refresh-client -A '%\(id):continue'"
                 case let .command(line, _):
                     command = line
-                case .layout, .resize, .capturePosition, .captureScreen:
+                case .layout, .resize, .capturePosition, .captureScreen, .select:
                     return
                 }
             }

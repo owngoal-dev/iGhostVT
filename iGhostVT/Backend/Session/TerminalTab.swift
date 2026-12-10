@@ -676,29 +676,41 @@ final class TerminalTab: ObservableObject, Identifiable {
         return store.isHeldElsewhere
     }
 
-    /// The surface as last seen — the tab-switcher card's picture. Taken
-    /// from the real pixels (`snapshotImage()`), so it is what the user
-    /// saw, not a re-typeset: a redraw that happens after the capture (an
-    /// appearance toggle over the switcher, output into a hidden tab) is
-    /// not in it until the next capture. `nil` for a tab that has never
-    /// drawn (a reattached session not yet selected); the card falls back
-    /// to `snapshotPreview()` then.
+    /// The visible surface's image when the overview opened. Other cards
+    /// use viewport text so switching tabs needs no UIKit snapshot.
     @Published private(set) var previewImage: UIImage?
-    private var tmuxPreviewText = ""
+    @Published private(set) var tmuxPreviewText = ""
+    private var previewRead: Task<Void, Never>?
+
+    func leavePreview() {
+        if previewImage != nil { previewImage = nil }
+        #if canImport(TmuxControl)
+            guard let tmuxWindowID, store.tmux.selectedWindowID == tmuxWindowID,
+                  let pane = store.tmux.focusedSession, let view = pane.terminal.attachedPlatformView
+            else { return }
+            let session = pane.session
+            previewRead?.cancel()
+            previewRead = Task { [weak self] in
+                // Keep the outgoing pane's surface alive through the read.
+                defer { withExtendedLifetime(view) {} }
+                let text = await Task.detached(priority: .utility) { session.readViewportText() }.value
+                guard !Task.isCancelled, let self, let text else { return }
+                tmuxPreviewText = text
+            }
+        #endif
+    }
 
     /// Records the surface's current frame as the preview. Only a
     /// rendering surface has one to give: a paused one
     /// (`isSurfaceVisible == false`) may never have presented a frame, and
     /// `snapshotImage()` of that is an empty image, not `nil` — so the
-    /// capture happens on the way *out* of visibility (`TabManager`
-    /// hides a tab) and when the switcher opens on the visible tab.
+    /// capture happens when the switcher opens on the visible tab.
     func capturePreview() {
         var source = terminal
         #if canImport(TmuxControl)
             if tmuxWindowID != nil {
                 guard let pane = actionTerminal else { return }
                 source = pane
-                tmuxPreviewText = store.tmux.focusedSession?.session.readViewportText() ?? tmuxPreviewText
             }
         #endif
         guard source.isSurfaceVisible,

@@ -90,6 +90,7 @@
                             session: session,
                             workspace: workspace,
                             isActive: isActive,
+                            hasScreen: workspace.presentedPanes.contains(pane.id),
                         )
                         .id(ObjectIdentifier(session))
                         .frame(width: width + allowance, height: height + allowance)
@@ -110,21 +111,25 @@
         @ObservedObject var terminal: TerminalViewState
         let workspace: TmuxWorkspace
         let isActive: Bool
+        let hasScreen: Bool
         @State private var mount = UUID()
-        @State private var showsSizeWait = false
+        @State private var showsWait = false
 
-        init(pane: TmuxWorkspace.PaneGeometry, session: TmuxPaneSession, workspace: TmuxWorkspace, isActive: Bool) {
+        init(pane: TmuxWorkspace.PaneGeometry, session: TmuxPaneSession, workspace: TmuxWorkspace, isActive: Bool, hasScreen: Bool) {
             self.pane = pane
             self.session = session
             terminal = session.terminal
             self.workspace = workspace
             self.isActive = isActive
+            self.hasScreen = hasScreen
         }
 
         private var hasExpectedSize: Bool {
             guard let metrics = terminal.surfaceSize else { return false }
             return Int(metrics.columns) == pane.columns && Int(metrics.rows) == pane.rows
         }
+
+        private var isWaiting: Bool { !hasExpectedSize || !hasScreen }
 
         var body: some View {
             TerminalSurfaceView(context: terminal)
@@ -138,17 +143,22 @@
                     if focused { workspace.focusPane(pane.id) }
                 }
                 .overlay {
-                    if isActive, showsSizeWait, !hasExpectedSize {
-                        ProgressView("Waiting for tmux pane size…")
-                            .allowsHitTesting(false)
+                    if isActive, showsWait, isWaiting {
+                        if hasExpectedSize {
+                            ProgressView("Opening tmux windows…")
+                                .allowsHitTesting(false)
+                        } else {
+                            ProgressView("Waiting for tmux pane size…")
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
-                .task(id: hasExpectedSize) {
-                    showsSizeWait = false
-                    guard !hasExpectedSize else { return }
+                .task(id: isWaiting) {
+                    showsWait = false
+                    guard isWaiting else { return }
                     // Avoid flashing a status during a normal resize.
                     try? await Task.sleep(nanoseconds: 500_000_000)
-                    if !Task.isCancelled { showsSizeWait = true }
+                    if !Task.isCancelled { showsWait = true }
                 }
                 .onAppear { session.setVisibility(isActive) }
                 .onChange(of: isActive) { session.setVisibility($0) }

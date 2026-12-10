@@ -23,13 +23,14 @@ final class TabManager: ObservableObject {
     @Published private(set) var tabs: [TerminalTab] = []
     @Published var activeTabID: UUID? {
         didSet {
+            guard activeTabID != oldValue else {
+                syncSurfaceVisibility()
+                return
+            }
+            let previous = tabs.first { $0.id == oldValue }
+            previous?.leavePreview()
             #if canImport(TmuxControl)
-                if !reconcilingTmuxTabs, activeTabID != oldValue,
-                   let oldTab = tabs.first(where: { $0.id == oldValue }), oldTab.tmuxWindowID != nil
-                {
-                    oldTab.capturePreview()
-                }
-                if !reconcilingTmuxTabs, activeTabID != oldValue, let tab = activeTab, let id = tab.tmuxWindowID,
+                if !reconcilingTmuxTabs, let tab = activeTab, let id = tab.tmuxWindowID,
                    tab.store.tmux.selectedWindowID != id
                 {
                     tab.store.tmux.selectWindow(id)
@@ -369,9 +370,6 @@ final class TabManager: ObservableObject {
     /// keeps grid, scrollback, and session while rendering stops
     /// (`TerminalViewState.isSurfaceVisible`).
     ///
-    /// A tab on its way out of view has its preview taken first: once its
-    /// surface is paused there is no frame to capture, and the switcher's
-    /// card would show nothing.
     private func syncSurfaceVisibility() {
         let active = activeTab?.backingTab
         for tab in backingTabs {
@@ -379,7 +377,6 @@ final class TabManager: ObservableObject {
             tab.store.isFrontTab = visible
             if tab.terminal.isSurfaceVisible != visible {
                 if !visible {
-                    tab.capturePreview()
                     if let view = tab.terminal.attachedPlatformView, view.isFirstResponder {
                         view.resignFirstResponder()
                     }
@@ -395,12 +392,9 @@ final class TabManager: ObservableObject {
 
     /// Brings the visible tab's preview up to date — the switcher calls it
     /// as it opens, while the panes are still in the window (a full-screen
-    /// cover takes them out once its transition completes). The hidden
-    /// tabs already hold the frame from when they were last seen.
+    /// cover takes them out once its transition completes).
     func capturePreviews() {
-        for tab in tabs {
-            tab.capturePreview()
-        }
+        activeTab?.capturePreview()
     }
 
     /// Whether the owning scene has reached foreground-active. Sessions
