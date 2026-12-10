@@ -592,6 +592,7 @@ private struct TabChip: View {
     let lift: ChipLift?
     let onSelect: () -> Void
     let onClose: () -> Void
+    @State private var titleHovered = false
 
     /// The narrowest a chip gets: wide enough for a window-title's worth of
     /// text beside the close button, so a tap on the chip's leading half
@@ -599,6 +600,11 @@ private struct TabChip: View {
     /// chips split the capsule.
     static let minimumWidth: CGFloat = 200
     static let closeTargetWidth: CGFloat = 44
+
+    private var backgroundOpacity: Double {
+        let selection = isActive && showsSelection ? 0.12 : 0
+        return selection + (titleHovered && lift == nil ? 0.08 : 0)
+    }
 
     /// Each chip's width when `count` chips share `available` points: the
     /// chips fill the capsule whatever the count — one tab is one
@@ -632,33 +638,84 @@ private struct TabChip: View {
                 .contentShape(Rectangle())
             }
             .accessibilityAddTraits(isActive ? [.isSelected] : [])
+            #if !targetEnvironment(macCatalyst)
+                .onHover { titleHovered = $0 }
+            #endif
 
-            Button(action: onClose) {
-                ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
-                    .font(DS.Font.captionEmphasis)
-                    .foregroundColor(.secondary)
-                    // Size the pointer effect around the glyph, inside the larger button.
-                    .frame(width: 20, height: 20)
-                    .tabStripHover(in: RoundedRectangle(cornerRadius: 4))
+            #if targetEnvironment(macCatalyst)
+                Button(action: onClose) {
+                    ChipTrailingSymbol(name: lift?.trailingSymbol ?? "xmark")
+                        .font(DS.Font.captionEmphasis)
+                        .foregroundColor(.secondary)
+                        .frame(width: Self.closeTargetWidth, height: TabStripBar.controlSize)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close Tab")
+            #else
+                TabCloseButton(symbol: lift?.trailingSymbol ?? "xmark", onClose: onClose)
                     .frame(width: Self.closeTargetWidth, height: TabStripBar.controlSize)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close Tab")
+            #endif
         }
         .background {
             ZStack {
                 if lift != nil {
                     LiftedChipBackground()
                 }
-                if isActive && showsSelection {
-                    Capsule().fill(Color.primary.opacity(0.12))
-                }
+                Capsule().fill(Color.primary.opacity(backgroundOpacity))
             }
             .padding(.vertical, DS.Padding.xs)
             .allowsHitTesting(false)
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst)
+    private struct TabCloseButton: UIViewRepresentable {
+        let symbol: String
+        let onClose: () -> Void
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+
+        func makeUIView(context: Context) -> UIButton {
+            let button = UIButton(type: .system)
+            button.tintColor = .secondaryLabel
+            button.accessibilityLabel = String(localized: "Close Tab")
+            button.addAction(UIAction { [weak coordinator = context.coordinator] _ in
+                coordinator?.onClose?()
+            }, for: .primaryActionTriggered)
+            button.isPointerInteractionEnabled = true
+            button.pointerStyleProvider = { button, _, _ in
+                let center = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
+                let minimumRect = CGRect(x: center.x - 10, y: center.y - 10, width: 20, height: 20)
+                let rect = button.imageView.map {
+                    minimumRect.union($0.frame.insetBy(dx: -3, dy: -3)).intersection(button.bounds)
+                } ?? minimumRect
+                let parameters = UIPreviewParameters()
+                parameters.backgroundColor = .clear
+                parameters.visiblePath = UIBezierPath(roundedRect: rect, cornerRadius: 4)
+                // Preview the button with its symbol, so the system keeps the × above the platter.
+                let preview = UITargetedPreview(view: button, parameters: parameters)
+                return UIPointerStyle(effect: .highlight(preview), shape: .roundedRect(rect, radius: 4))
+            }
+            return button
+        }
+
+        func updateUIView(_ button: UIButton, context: Context) {
+            context.coordinator.onClose = onClose
+            if context.coordinator.symbol != symbol {
+                context.coordinator.symbol = symbol
+                let configuration = UIImage.SymbolConfiguration(textStyle: .caption1, scale: .medium)
+                    .applying(UIImage.SymbolConfiguration(weight: .semibold))
+                button.setImage(UIImage(systemName: symbol, withConfiguration: configuration), for: .normal)
+            }
+        }
+
+        final class Coordinator {
+            var onClose: (() -> Void)?
+            var symbol: String?
+        }
+    }
+#endif
 
 /// The chip's trailing glyph: the close button's ×, or while the chip is
 /// carried out of its window, the arrow saying where it is going. The
