@@ -17559,6 +17559,22 @@
         }
       }
     },
+    "Ignore Pointer While Typing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打字时忽略指针输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打字時忽略指標輸入"
+          }
+        }
+      }
+    },
     "In Use in Another Window" : {
       "extractionState" : "manual",
       "localizations" : {

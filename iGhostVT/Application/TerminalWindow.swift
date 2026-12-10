@@ -208,21 +208,75 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         }
     #else
         private var lastHardwareKeyAt: TimeInterval?
+        private var lastTypingActivityAt: TimeInterval?
+        private var typingPresses: Set<ObjectIdentifier> = []
+        private var suppressedPointerTouches: Set<ObjectIdentifier> = []
+
+        override func resignKey() {
+            typingPresses.removeAll()
+            suppressedPointerTouches.removeAll()
+            lastHardwareKeyAt = nil
+            lastTypingActivityAt = nil
+            super.resignKey()
+        }
 
         override func sendEvent(_ event: UIEvent) {
-            recordPointerPressDuringTyping(event)
-            super.sendEvent(event)
+            if let presses = event as? UIPressesEvent {
+                trackTyping(presses)
+            } else {
+                recordPointerPressDuringTyping(event)
+            }
+            if !shouldSuppressPointer(event) { super.sendEvent(event) }
+        }
+
+        private func trackTyping(_ event: UIPressesEvent) {
+            for press in event.allPresses {
+                let id = ObjectIdentifier(press)
+                switch press.phase {
+                case .began where Self.isTypingPress(press):
+                    typingPresses.insert(id)
+                    lastHardwareKeyAt = event.timestamp
+                    lastTypingActivityAt = event.timestamp
+                case .ended, .cancelled:
+                    if typingPresses.remove(id) != nil { lastTypingActivityAt = event.timestamp }
+                default:
+                    break
+                }
+            }
+        }
+
+        private func shouldSuppressPointer(_ event: UIEvent) -> Bool {
+            guard event.type == .scroll || event.type == .touches else { return false }
+            let isTyping = !typingPresses.isEmpty || lastTypingActivityAt.map {
+                (0..<TypingPointerSuppression.gracePeriod).contains(event.timestamp - $0)
+            } == true
+            let shouldBlock = isTyping && TypingPointerSuppression.isEnabled
+            if event.type == .scroll { return shouldBlock }
+            guard let touches = event.allTouches, !touches.isEmpty else { return false }
+            defer {
+                for touch in touches where touch.phase == .ended || touch.phase == .cancelled {
+                    suppressedPointerTouches.remove(ObjectIdentifier(touch))
+                }
+            }
+            guard touches.allSatisfy({ $0.type == .indirectPointer }) else { return false }
+
+            // Drop whole suppressed sequences, even if the timer expires
+            // before release. Let pointer interactions already in flight finish.
+            let suppress = touches.allSatisfy { touch in
+                suppressedPointerTouches.contains(ObjectIdentifier(touch))
+                    || (shouldBlock && touch.phase == .began)
+            }
+            if suppress {
+                for touch in touches where touch.phase == .began {
+                    suppressedPointerTouches.insert(ObjectIdentifier(touch))
+                }
+            }
+            return suppress
         }
 
         /// Record only UIKit input metadata. This distinguishes an incoming
         /// press from a keyboard-triggered action inside the terminal.
         private func recordPointerPressDuringTyping(_ event: UIEvent) {
-            if let presses = event as? UIPressesEvent,
-               presses.allPresses.contains(where: { $0.phase == .began && Self.isTypingPress($0) })
-            {
-                lastHardwareKeyAt = event.timestamp
-                return
-            }
             guard event.type == .touches, let lastHardwareKeyAt,
                   (0..<0.35).contains(event.timestamp - lastHardwareKeyAt),
                   let touch = event.allTouches?.first(where: {
