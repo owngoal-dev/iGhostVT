@@ -316,6 +316,13 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
             return !isShowingModal
         case #selector(splitTmuxPaneSideBySide(_:)), #selector(splitTmuxPaneTopAndBottom(_:)), #selector(closeTmuxPane(_:)):
             return hasActiveTab && activeTab?.tmuxWindowID != nil
+        case #selector(selectPreviousTmuxPane(_:)), #selector(selectNextTmuxPane(_:)):
+            #if canImport(TmuxControl) && !targetEnvironment(macCatalyst)
+                guard let tab = paneNavigationTab else { return false }
+                return tab.store.tmux.canCyclePanes
+            #else
+                return false
+            #endif
         case #selector(toggleTabSwitcher(_:)):
             return !isShowingModal || interface.showsSwitcher
         case #selector(newWindow(_:)), #selector(closeWindow(_:)):
@@ -541,6 +548,29 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     func showPreviousTab(_: Any?) {
         tabManager.activateAdjacentTab(offset: -1)
+    }
+
+    func selectPreviousTmuxPane(_: Any?) { cycleTmuxPane(offset: -1) }
+
+    func selectNextTmuxPane(_: Any?) { cycleTmuxPane(offset: 1) }
+
+    #if canImport(TmuxControl) && !targetEnvironment(macCatalyst)
+        private var paneNavigationTab: TerminalTab? {
+            guard hasActiveTab, let tab = activeTab, let id = tab.tmuxWindowID,
+                  id == tab.store.tmux.selectedWindowID, !tab.isLocked,
+                  !tab.search.isEditing, !tab.isCoveredByStatusAlert
+            else { return nil }
+            return tab
+        }
+    #endif
+
+    private func cycleTmuxPane(offset: Int) {
+        #if canImport(TmuxControl) && !targetEnvironment(macCatalyst)
+            guard let tab = paneNavigationTab,
+                  let terminal = tab.store.tmux.cyclePane(offset: offset)
+            else { return }
+            tab.search.dismissIfTargetChanged(to: terminal)
+        #endif
     }
 
     func selectTab(_ sender: Any?) {

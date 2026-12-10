@@ -56,7 +56,14 @@ struct KeyShortcut {
         UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
     }
 
+    /// Outside a split tmux window, bracket shortcuts belong to the terminal.
+    var requiresAvailableAction: Bool {
+        action == #selector(AppCommandResponder.selectPreviousTmuxPane(_:))
+            || action == #selector(AppCommandResponder.selectNextTmuxPane(_:))
+    }
+
     /// The chord the way a menu prints it: ⌃⌥⇧⌘ then the key.
+    @MainActor
     var display: String {
         var text = ""
         if modifiers.contains(.control) {
@@ -73,6 +80,8 @@ struct KeyShortcut {
         }
         switch input {
         case "\t": text += "⇥"
+        case UIKeyCommand.inputLeftArrow: text += "←"
+        case UIKeyCommand.inputRightArrow: text += "→"
         default: text += input.uppercased()
         }
         return text
@@ -142,6 +151,13 @@ enum KeyShortcuts {
     }
 
     static let all: [KeyShortcut] = {
+        #if targetEnvironment(macCatalyst)
+            let tabInputs = (previous: "\t", next: "\t")
+            let tabModifiers: (previous: UIKeyModifierFlags, next: UIKeyModifierFlags) = ([.control, .shift], .control)
+        #else
+            let tabInputs = (previous: UIKeyCommand.inputLeftArrow, next: UIKeyCommand.inputRightArrow)
+            let tabModifiers: (previous: UIKeyModifierFlags, next: UIKeyModifierFlags) = (.command, .command)
+        #endif
         var list: [KeyShortcut] = [
             // Tabs and windows.
             listed(
@@ -187,8 +203,8 @@ enum KeyShortcuts {
                 "previousTab",
                 L("Show Previous Tab", "Menu item: activates the tab before the current one"),
                 #selector(R.showPreviousTab(_:)),
-                "\t",
-                [.control, .shift],
+                tabInputs.previous,
+                tabModifiers.previous,
                 .tabs,
             ),
             alias(of: "previousTab", #selector(R.showPreviousTab(_:)), "[", [.command, .shift], .tabs),
@@ -196,12 +212,22 @@ enum KeyShortcuts {
                 "nextTab",
                 L("Show Next Tab", "Menu item: activates the tab after the current one"),
                 #selector(R.showNextTab(_:)),
-                "\t",
-                .control,
+                tabInputs.next,
+                tabModifiers.next,
                 .tabs,
             ),
             alias(of: "nextTab", #selector(R.showNextTab(_:)), "]", [.command, .shift], .tabs),
         ]
+        #if !targetEnvironment(macCatalyst)
+            list += [
+                alias(of: "previousTab", #selector(R.showPreviousTab(_:)), "\t", [.control, .shift], .tabs),
+                alias(of: "nextTab", #selector(R.showNextTab(_:)), "\t", .control, .tabs),
+                listed("previousTmuxPane", L("Select Previous Pane", "Menu item: focuses the previous tmux pane"),
+                       #selector(R.selectPreviousTmuxPane(_:)), "[", .command, .tabs),
+                listed("nextTmuxPane", L("Select Next Pane", "Menu item: focuses the next tmux pane"),
+                       #selector(R.selectNextTmuxPane(_:)), "]", .command, .tabs),
+            ]
+        #endif
         for number in 1 ... numberedTabCount {
             list.append(listed(
                 "selectTab.\(number)",
@@ -358,8 +384,8 @@ enum KeyShortcuts {
         }!
     }
 
-    static func alias(_ action: Selector) -> KeyShortcut {
-        all.first { $0.action == action && $0.isHidden }!
+    static func aliases(for action: Selector) -> [KeyShortcut] {
+        all.filter { $0.action == action && $0.isHidden }
     }
 
     /// What Settings lists under a section: the listed shortcuts, in
@@ -393,6 +419,7 @@ enum KeyShortcuts {
     ]
 
     private static let hidNames: [UIKeyboardHIDUsage: String] = [
+        .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow,
         .keyboardTab: "\t", .keyboardBackslash: "\\", .keyboardOpenBracket: "[", .keyboardCloseBracket: "]",
         .keyboardEqualSign: "=", .keyboardHyphen: "-", .keyboardComma: ",", .keyboardPeriod: ".",
         .keyboardSemicolon: ";", .keyboardQuote: "'", .keyboardSlash: "/", .keyboardGraveAccentAndTilde: "`",

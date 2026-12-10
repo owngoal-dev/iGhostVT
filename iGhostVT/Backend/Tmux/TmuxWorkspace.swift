@@ -264,10 +264,31 @@
 
         var focusedTerminal: TerminalViewState? { focusedSession?.terminal }
 
+        var canCyclePanes: Bool {
+            !closing && (selectedWindow?.panes.count ?? 0) > 1
+        }
+
+        func cyclePane(offset: Int) -> TerminalViewState? {
+            guard canCyclePanes, let window = selectedWindow,
+                  let current = window.panes.firstIndex(where: { $0.id == activePane(in: window.id) })
+            else { return nil }
+            let next = (current + offset + window.panes.count) % window.panes.count
+            let id = window.panes[next].id
+            guard let terminal = paneSessions[id]?.terminal else { return nil }
+            focusPane(id)
+            if terminal.attachedPlatformView?.acquireProgrammaticFocus() != true {
+                terminal.requestFocus()
+            }
+            return terminal
+        }
+
         func focusPane(_ pane: UInt64) {
             guard !closing, paneSessions[pane] != nil, pane != focusedPane else { return }
+            let previous = focusedPane ?? selectedWindow?.panes.first(where: \.isActive)?.id
             focusedPane = pane
-            if selectedWindow?.panes.first(where: { $0.isActive })?.id != pane {
+            // A second shortcut can arrive before tmux acknowledges the first.
+            // Compare with local focus so a quick round trip still selects the last pane.
+            if previous != pane {
                 pending.append(.focus(pane))
                 pump()
             }

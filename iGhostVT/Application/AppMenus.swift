@@ -18,6 +18,8 @@ import UIKit
     func splitTmuxPaneSideBySide(_ sender: Any?)
     func splitTmuxPaneTopAndBottom(_ sender: Any?)
     func closeTmuxPane(_ sender: Any?)
+    func selectPreviousTmuxPane(_ sender: Any?)
+    func selectNextTmuxPane(_ sender: Any?)
     func exportTabText(_ sender: Any?)
     func showSettings(_ sender: Any?)
     func toggleTabSidebar(_ sender: Any?)
@@ -44,7 +46,7 @@ import UIKit
 ///
 /// Where two conventions coexist, both keys work and the menu shows the one
 /// Apple's apps print — ⌘T for New Tab with ⌘N as a hidden alias, ⌃Tab for
-/// Next Tab with ⇧⌘] hidden, ⌃⌘S (the AppKit standard) for the sidebar with
+/// Next Tab on Mac and ⌘→ on iPad, ⌃⌘S (the AppKit standard) for the sidebar with
 /// Safari's ⇧⌘L hidden. A hidden command still fires; it is only kept out of
 /// the menu and the overlay so each action reads with a single key. Close
 /// Tab has no ⌘⌫ alias: in a terminal that key deletes to the line start.
@@ -318,21 +320,22 @@ enum AppMenus {
             command(#selector(AppCommandResponder.selectTab(_:)), propertyList: number - 1)
         }
         gotoChildren.append(command(#selector(AppCommandResponder.selectTab(_:)), propertyList: lastTabIndex))
+        let tabActions = [
+            #selector(AppCommandResponder.showPreviousTab(_:)),
+            #selector(AppCommandResponder.showNextTab(_:)),
+        ]
+        var navigationChildren: [UIMenuElement] = tabActions.map { command($0) }
+        navigationChildren += tabActions.flatMap { hiddenCommands($0) }
+        navigationChildren.append(UIMenu(
+            title: NSLocalizedString("Go to Tab", comment: "Menu: submenu listing tab positions"),
+            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.goto"),
+            children: gotoChildren,
+        ))
         let navigation = UIMenu(
             title: "",
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.tabs"),
             options: .displayInline,
-            children: [
-                command(#selector(AppCommandResponder.showPreviousTab(_:))),
-                hidden(#selector(AppCommandResponder.showPreviousTab(_:))),
-                command(#selector(AppCommandResponder.showNextTab(_:))),
-                hidden(#selector(AppCommandResponder.showNextTab(_:))),
-                UIMenu(
-                    title: NSLocalizedString("Go to Tab", comment: "Menu: submenu listing tab positions"),
-                    identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.goto"),
-                    children: gotoChildren,
-                ),
-            ].compactMap(\.self),
+            children: navigationChildren,
         )
         var lockChildren: [UIMenuElement] = [
             command(#selector(AppCommandResponder.toggleTabLock(_:))),
@@ -350,6 +353,18 @@ enum AppMenus {
         )
         builder.insertChild(navigation, atStartOfMenu: .window)
         builder.insertSibling(locks, afterMenu: navigation.identifier)
+        #if !targetEnvironment(macCatalyst)
+            let panes = UIMenu(
+                title: "",
+                identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.panes"),
+                options: .displayInline,
+                children: [
+                    command(#selector(AppCommandResponder.selectPreviousTmuxPane(_:))),
+                    command(#selector(AppCommandResponder.selectNextTmuxPane(_:))),
+                ],
+            )
+            builder.insertSibling(panes, afterMenu: navigation.identifier)
+        #endif
     }
 
     // MARK: - Helpers
@@ -361,13 +376,19 @@ enum AppMenus {
         guard shortcut.isEnabled else {
             return UICommand(title: shortcut.title, action: action, propertyList: propertyList)
         }
-        return UIKeyCommand(
+        let keyCommand = UIKeyCommand(
             title: shortcut.title,
             action: action,
             input: shortcut.input,
             modifierFlags: shortcut.modifiers,
             propertyList: propertyList,
         )
+        #if !targetEnvironment(macCatalyst)
+            if shortcut.input == UIKeyCommand.inputLeftArrow || shortcut.input == UIKeyCommand.inputRightArrow {
+                keyCommand.wantsPriorityOverSystemBehavior = true
+            }
+        #endif
+        return keyCommand
     }
 
     /// An alias key: fires the same action, never listed — and nothing at
@@ -384,15 +405,20 @@ enum AppMenus {
     static let aliasPropertyList = "alias"
 
     private static func hidden(_ action: Selector) -> UIKeyCommand? {
-        let shortcut = KeyShortcuts.alias(action)
-        guard shortcut.isEnabled else { return nil }
-        return UIKeyCommand(
-            title: "",
-            action: action,
-            input: shortcut.input,
-            modifierFlags: shortcut.modifiers,
-            propertyList: aliasPropertyList,
-            attributes: .hidden,
-        )
+        hiddenCommands(action).first
+    }
+
+    private static func hiddenCommands(_ action: Selector) -> [UIKeyCommand] {
+        KeyShortcuts.aliases(for: action).enumerated().compactMap { index, shortcut in
+            guard shortcut.isEnabled else { return nil }
+            return UIKeyCommand(
+                title: "",
+                action: action,
+                input: shortcut.input,
+                modifierFlags: shortcut.modifiers,
+                propertyList: index == 0 ? aliasPropertyList : "\(aliasPropertyList).\(index)",
+                attributes: .hidden,
+            )
+        }
     }
 }

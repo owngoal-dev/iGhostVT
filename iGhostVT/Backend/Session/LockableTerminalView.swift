@@ -388,9 +388,12 @@ final class LockableTerminalView: TerminalView {
                 continue
             }
             guard let key = press.key, let shortcut = KeyShortcuts.shortcut(for: key) else { continue }
+            let sender = UICommand(title: "", action: shortcut.action, propertyList: shortcut.propertyList)
+            if shortcut.requiresAvailableAction, window?.canPerformAction(shortcut.action, withSender: sender) != true {
+                continue
+            }
             remaining.remove(press)
             interceptedPresses.insert(press)
-            let sender = UICommand(title: "", action: shortcut.action, propertyList: shortcut.propertyList)
             UIApplication.shared.sendAction(shortcut.action, to: nil, from: sender, for: nil)
         }
         if !remaining.isEmpty {

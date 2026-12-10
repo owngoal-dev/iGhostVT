@@ -48,6 +48,11 @@ def exercise(socket, wire):
         start = len(transcript)
         command(b"list-panes -t @1 -F '#{pane_id}'")
         assert re.search(rb"(?m)^%1\r?\n%2\r?$", transcript[start:])
+        # Both pane switches may be queued before the first is acknowledged.
+        start = len(transcript)
+        os.write(master, b"select-pane -t %1\nselect-pane -t %2\n"
+                 b"list-panes -t @1 -F '#{pane_id} #{pane_active}'\n")
+        read_until(rb"(?m)^%1 0\r?\n%2 1\r?\n%end \d+ \d+ 1\r?$", start)
         command(b"kill-pane -t %2")
         start = len(transcript)
         command(b"list-panes -t @1 -F '#{pane_id}'")

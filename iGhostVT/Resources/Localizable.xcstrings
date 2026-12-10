@@ -31235,6 +31235,42 @@
         }
       }
     },
+    "Select Next Pane" : {
+      "comment" : "Menu item: focuses the next tmux pane",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到下一个窗格"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到下一個窗格"
+          }
+        }
+      }
+    },
+    "Select Previous Pane" : {
+      "comment" : "Menu item: focuses the previous tmux pane",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到上一个窗格"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到上一個窗格"
+          }
+        }
+      }
+    },
     "Send ${text} to ${session}" : {
       "extractionState" : "manual",
       "localizations" : {
