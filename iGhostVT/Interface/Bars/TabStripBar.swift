@@ -232,6 +232,7 @@ struct TabStripBar: View {
                                     else { return nil }
                                     return tabManager.tabs[index]
                                 },
+                                onTap: { tabManager.activate($0) },
                                 onLift: lift,
                                 onMove: { translation in
                                     guard let tab = liftedTab else { return }
@@ -806,20 +807,21 @@ private struct ChipScroller<Content: View>: View {
     /// the way the Home Screen does for an icon:
     ///
     /// - moved before the press lifts: a swipe, and the strip scrolls;
-    /// - let go before then: a tap, and the chip's button selects it;
+    /// - let go before then: a native tap selects it;
     /// - held for ``TabStripBar/reorderPressDuration``: the chip lifts, and
     ///   moved from there it is carried (reorder, or out of the window);
     ///   let go without moving, it settles back.
     ///
     /// A chip has no context menu here (the ⋯ button has it): one that
     /// opened when the finger held still took the chip from under a
-    /// reorder. The long press competes normally with the scroll view and
-    /// button. It only cancels a button touch after it recognizes a hold.
-    /// Close buttons, gaps and pointer input bypass the press.
+    /// reorder. The finger tap and long press share the same title hit
+    /// region. The SwiftUI button still handles Pencil, pointer and
+    /// accessibility activation. Close buttons and gaps bypass both.
     private struct ChipPressRecognizer: UIViewRepresentable {
         let layoutDirection: LayoutDirection
         /// The chip whose title occupies this point of the strip's content.
         let tabAt: (CGFloat) -> TerminalTab?
+        let onTap: (TerminalTab) -> Void
         let onLift: (TerminalTab) -> Void
         /// The finger's travel since the press began.
         let onMove: (CGSize) -> Void
@@ -844,9 +846,19 @@ private struct ChipScroller<Content: View>: View {
             var parent: ChipPressRecognizer
             private var start: CGPoint?
             private var isCarried = false
+            private var fingerTapTabID: UUID?
 
             init(parent: ChipPressRecognizer) {
                 self.parent = parent
+            }
+
+            @objc func tapped(_ tap: UITapGestureRecognizer) {
+                guard let scrollView = tap.view as? UIScrollView,
+                      let tab = tab(at: tap.location(in: scrollView).x, in: scrollView),
+                      fingerTapTabID == tab.id
+                else { return }
+                AppLog.verbose(.tabs, "finger tap selected tab \(tab.id)")
+                parent.onTap(tab)
             }
 
             @objc func pressed(_ press: UILongPressGestureRecognizer) {
@@ -881,8 +893,15 @@ private struct ChipScroller<Content: View>: View {
             }
 
             func gestureRecognizer(_ press: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-                guard let scrollView = press.view as? UIScrollView else { return false }
-                return tab(at: touch.location(in: scrollView).x, in: scrollView) != nil
+                guard let scrollView = press.view as? UIScrollView,
+                      let tab = tab(at: touch.location(in: scrollView).x, in: scrollView)
+                else { return false }
+                if press is UITapGestureRecognizer {
+                    guard !scrollView.isDragging, !scrollView.isDecelerating else { return false }
+                    fingerTapTabID = tab.id
+                    AppLog.verbose(.tabs, "finger touch began on tab \(tab.id)")
+                }
+                return true
             }
 
             func tab(at x: CGFloat, in scrollView: UIScrollView) -> TerminalTab? {
@@ -904,6 +923,13 @@ private struct ChipScroller<Content: View>: View {
                 press.delegate = coordinator
                 return press
             }()
+            private lazy var tap: UITapGestureRecognizer = {
+                let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped(_:)))
+                tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+                tap.delegate = coordinator
+                tap.require(toFail: press)
+                return tap
+            }()
 
             init(coordinator: Coordinator) {
                 self.coordinator = coordinator
@@ -919,6 +945,7 @@ private struct ChipScroller<Content: View>: View {
             override func didMoveToWindow() {
                 super.didMoveToWindow()
                 scrollView?.removeGestureRecognizer(press)
+                scrollView?.removeGestureRecognizer(tap)
                 scrollView = nil
                 guard window != nil else { return }
                 var ancestor = superview
@@ -927,6 +954,7 @@ private struct ChipScroller<Content: View>: View {
                 }
                 scrollView = ancestor as? UIScrollView
                 scrollView?.addGestureRecognizer(press)
+                scrollView?.addGestureRecognizer(tap)
             }
         }
     }
@@ -1002,5 +1030,11 @@ private struct WheelScrollsHorizontally: UIViewRepresentable {
         ) -> Bool {
             true
         }
+
+        #if !targetEnvironment(macCatalyst)
+            func gestureRecognizer(_: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
+                event.type == .scroll
+            }
+        #endif
     }
 }

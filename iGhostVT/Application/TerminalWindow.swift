@@ -225,8 +225,22 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
                 trackTyping(presses)
             } else {
                 recordPointerPressDuringTyping(event)
+                recordTabBarTouches(event)
             }
             if !shouldSuppressPointer(event) { super.sendEvent(event) }
+        }
+
+        private func recordTabBarTouches(_ event: UIEvent) {
+            guard AppLog.writesVerbose, event.type == .touches, let touches = event.allTouches else { return }
+            let top = max(safeAreaInsets.top, rootViewController?.viewIfLoaded?.safeAreaInsets.top ?? 0)
+            for touch in touches where touch.type == .direct {
+                let phase = touch.phase
+                guard phase == .began || phase == .ended || phase == .cancelled,
+                      touch.location(in: self).y <= top + TabStripBar.height
+                else { continue }
+                let target = touch.view.map { String(describing: type(of: $0)) } ?? "none"
+                AppLog.verbose(.tabs, "finger phase=\(phase.rawValue) at top bar, target=\(target)")
+            }
         }
 
         private func trackTyping(_ event: UIPressesEvent) {
