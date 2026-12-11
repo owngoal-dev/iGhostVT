@@ -1,26 +1,7 @@
-/// What a terminal is left holding by a session's output — the part of it a
-/// replay cannot rebuild by itself. `TerminalStreamTracker` keeps it current
-/// as output goes by; `preamble()` writes it back as sequences, so a
-/// terminal that is about to read a replay starting mid-session is first put
-/// in the state the session's earlier output left it in.
-///
-/// Everything here mirrors what Ghostty does with the same sequence
-/// (`Terminal.zig`, `termio/stream_handler.zig`) at the commit libghostty-spm
-/// pins, and only what Ghostty implements is kept: a mode Ghostty ignores is
-/// ignored here too.
-///
-/// A setting is kept once it was ever touched, at its current value — the
-/// default included. The preamble may be read by a terminal that has already
-/// shown this session further along (a link that came back after the bytes
-/// it missed were trimmed), and that terminal has to be put back exactly;
-/// a setting the session never touched is the terminal's default on both.
+/// Terminal state tracked across trimmed output (`Terminal.zig` / `stream_handler.zig` parity)
+/// and serialized by `preamble()` so mid-session replays restore exact modes on fresh or reused surfaces.
 struct TerminalReplayState {
-    /// The DEC private modes kept, and their defaults. The alternate-screen
-    /// modes (47, 1047, 1049) and the cursor save (1048) are screen
-    /// switches and cursor saves, not settings; 2026 is a frame in flight
-    /// that a replay must never leave open, and 3 resizes the grid. The
-    /// mouse modes are kept as the one event mode and the one format
-    /// Ghostty derives from them (`mouseEvent`, `mouseFormat`).
+    // Excludes screen switches (47, 1047, 1049), cursor save (1048), sync frame (2026), and DECCOLM (3).
     static let trackedDECModes: Set<UInt16> = [
         1, 4, 5, 6, 7, 8, 12, 25, 40, 45, 66, 67, 69, 1004, 1007, 1035, 1036, 1039,
         1045, 2004, 2027, 2031, 2033, 2048, 5522,
@@ -41,18 +22,13 @@ struct TerminalReplayState {
         mode == 12
     }
 
-    /// G0–G3 and which of them GL and GR invoke. A slot holds 0 for
-    /// Ghostty's initial UTF-8 set, or the final byte that designated it
-    /// (`B` ASCII, `A` British, `0` DEC special graphics).
+    /// G0–G3 slots (0 = Ghostty initial UTF-8, or final byte `B`/`A`/`0`) and active GL/GR indices.
     struct Charsets: Equatable {
         var slots: [UInt8] = [0, 0, 0, 0]
         var gl: UInt8 = 0
         var gr: UInt8 = 2
     }
 
-    /// The SGR sequences since the pen was last reset, each as its
-    /// parameter bytes. A reset empties it; past `maximumPenSequences` the
-    /// oldest go, which can only lose an attribute a later one did not set.
     typealias Pen = [[UInt8]]
     static let maximumPenSequences = 16
 
@@ -62,8 +38,7 @@ struct TerminalReplayState {
         var origin = false
     }
 
-    /// Ghostty's kitty keyboard flag stack (`kitty/key.zig`): eight
-    /// entries, the index wrapping both ways.
+    /// Ghostty's 8-slot wrapping kitty keyboard flag stack (`kitty/key.zig`).
     struct KittyFlags: Equatable {
         var flags: [UInt8] = Array(repeating: 0, count: 8)
         var index = 0
@@ -95,25 +70,21 @@ struct TerminalReplayState {
     }
 
     var decModes: [UInt16: Bool] = [:]
-    /// XTSAVE's record (`CSI ? Pm s`), for a later XTRESTORE.
     var savedDECModes: [UInt16: Bool] = [:]
     var alternateModeBits: [UInt16: Bool] = [:]
     var ansiModes: [UInt16: Bool] = [:]
-    /// The mode number that set the mouse event or format last, 0 for
-    /// none; nil while never touched.
     var mouseEvent: UInt16?
     var mouseFormat: UInt16?
-    /// The last `CSI > … m` or `CSI > … n`, everything after the `[`.
+    /// Last `CSI > … m` or `CSI > … n` bytes after `[`.
     var modifyKeyFormat: [UInt8]?
     var cursorStyle: UInt16?
     var palette: [UInt16: [UInt8]] = [:]
-    /// OSC 10–19 by index from 0; an empty value is a reset (OSC 110–119).
+    /// OSC 10–19 by index from 0; empty value represents a reset (OSC 110–119).
     var dynamicColors: [UInt16: [UInt8]] = [:]
     var title: [UInt8]?
     var workingDirectory: [UInt8]?
     var cursor = Cursor()
     var charsetsTouched = false
-    /// The open OSC 8 link, as its `params;uri`.
     var hyperlink: [UInt8]?
     var hyperlinkTouched = false
     var scrollRegion: (top: UInt16, bottom: UInt16)?
@@ -121,7 +92,7 @@ struct TerminalReplayState {
     var isAlternateActive = false
     var alternateEntryMode: UInt16 = 1049
     var alternateEverUsed = false
-    /// Per screen, primary first.
+    /// Per screen, primary (0) then alternate (1).
     var kitty = [KittyFlags(), KittyFlags()]
     var kittyTouched = [false, false]
     var savedCursor: [Cursor?] = [nil, nil]
@@ -180,9 +151,6 @@ struct TerminalReplayState {
         ansiModes[mode] = enabled
     }
 
-    /// `Terminal.switchScreenMode`: 1049 saves the cursor on the way in and
-    /// restores it on the way out; every switch carries the charsets, copies
-    /// the cursor's style across, and ends the hyperlink.
     private mutating func switchScreen(mode: UInt16, enabled: Bool) {
         if mode == 1049, enabled {
             saveCursor()
@@ -257,9 +225,6 @@ struct TerminalReplayState {
 
     mutating func setScrollRegion(top: UInt16, bottom: UInt16) {
         scrollRegionTouched = true
-        // Ghostty applies 0 and 1 for the top, and 0 for the bottom, as
-        // the screen's edges; with the rows unknown here, a region that
-        // starts at the top and names no bottom is the whole screen.
         if top <= 1, bottom == 0 {
             scrollRegion = nil
         } else {
@@ -272,7 +237,6 @@ struct TerminalReplayState {
         hyperlinkTouched = true
     }
 
-    /// DECSTR, as `Terminal.softReset` does it.
     mutating func softReset() {
         for mode: UInt16 in [25, 6, 7, 45, 1045, 1, 66, 69] where decModes[mode] != nil {
             decModes[mode] = Self.defaultDECMode(mode)
@@ -296,8 +260,6 @@ struct TerminalReplayState {
         palette = [:]
     }
 
-    /// RIS, as `Terminal.fullReset` does it: everything back to its
-    /// default, every touched setting still written out.
     mutating func fullReset() {
         for mode in decModes.keys {
             decModes[mode] = Self.defaultDECMode(mode)
@@ -336,10 +298,7 @@ struct TerminalReplayState {
 
     // MARK: - Writing it back
 
-    /// This state, with every setting `later` touched that this one never
-    /// did written out at its default. A replay is read by terminals that
-    /// may have shown the session up to any point before its end, so its
-    /// preamble has to put back everything the rest of it can find set.
+    /// Ensures any setting touched later in the stream is explicitly reset to its default in the preamble.
     func includingSettings(touchedBy later: TerminalReplayState) -> TerminalReplayState {
         var state = self
         for mode in later.decModes.keys where state.decModes[mode] == nil {
@@ -376,18 +335,31 @@ struct TerminalReplayState {
         return state
     }
 
-    /// The sequences that put a terminal into this state, from wherever it
-    /// stands: a fresh one, or one that already showed this session further
-    /// along. Never anything a terminal answers.
+    /// Emits query-free sequences restoring this state on either a fresh or reused terminal.
     func preamble() -> [UInt8] {
         var out: [UInt8] = []
         out.reserveCapacity(512)
         var writer = PreambleWriter()
 
-        // Back to the primary screen of a terminal that is on the other,
-        // then DECSTR for a baseline: it drops the pen, the charsets, the
-        // saved cursor, the scroll region, the palette and the cursor style
-        // a reused terminal may still hold, without clearing a thing.
+        func appendSavedCursor(for screen: Int) {
+            if let saved = savedCursor[screen] {
+                out += writer.cursorState(saved)
+                out += [0x1B, 0x37]
+            }
+        }
+        func appendScreenState(for screen: Int) {
+            if kittyTouched[screen] {
+                out += kittyRebuild(kitty[screen])
+            }
+            appendSavedCursor(for: screen)
+        }
+        func appendAlternateScreenState() {
+            out += csi("!p")
+            writer.charsetsReset()
+            appendScreenState(for: 1)
+        }
+
+        // Return to primary and DECSTR for a clean baseline on reused surfaces.
         if alternateEverUsed {
             out += csi("?1049l")
         }
@@ -395,57 +367,31 @@ struct TerminalReplayState {
         out += csi("H")
         out += csi("2J")
 
-        // The alternate screen keeps its own kitty flags and saved cursor
-        // while it is not shown, and a program that enters it later finds
-        // them there: visited to set them, DECSTR clearing what a reused
-        // terminal left on it.
         if alternateEverUsed, !isAlternateActive {
             out += csi("?1047h")
-            out += csi("!p")
-            writer.charsetsReset()
-            if kittyTouched[1] {
-                out += kittyRebuild(kitty[1])
-            }
-            if let saved = savedCursor[1] {
-                out += writer.cursorState(saved)
-                out += [0x1B, 0x37]
-            }
+            appendAlternateScreenState()
             out += csi("?1047l")
         }
-        if kittyTouched[0] {
-            out += kittyRebuild(kitty[0])
-        }
         if isAlternateActive {
+            if kittyTouched[0] {
+                out += kittyRebuild(kitty[0])
+            }
             if alternateEntryMode == 1049 {
-                // 1049 saves the primary cursor as it switches: the cursor
-                // it saved then is the primary's saved cursor now.
+                // 1049 saves the primary cursor on entry.
                 out += writer.cursorState(savedCursor[0] ?? Cursor())
                 out += csi("?1049h")
             } else {
-                if let saved = savedCursor[0] {
-                    out += writer.cursorState(saved)
-                    out += [0x1B, 0x37]
-                }
+                appendSavedCursor(for: 0)
                 out += csi("?\(alternateEntryMode)h")
                 out += csi("H")
                 out += csi("2J")
             }
-            out += csi("!p")
-            writer.charsetsReset()
-            if kittyTouched[1] {
-                out += kittyRebuild(kitty[1])
-            }
-            if let saved = savedCursor[1] {
-                out += writer.cursorState(saved)
-                out += [0x1B, 0x37]
-            }
-        } else if let saved = savedCursor[0] {
-            out += writer.cursorState(saved)
-            out += [0x1B, 0x37]
+            appendAlternateScreenState()
+        } else {
+            appendScreenState(for: 0)
         }
 
-        // XTSAVE's record first, each mode set to what was saved and saved
-        // again; every mode's own value follows.
+        // Restore XTSAVE slots first, then current mode values.
         for mode in savedDECModes.keys.sorted() where !Self.alternateScreenModes.contains(mode) && mode != 1048 {
             out += csi("?\(mode)\(savedDECModes[mode] == true ? "h" : "l")")
             out += csi("?\(mode)s")
@@ -499,10 +445,7 @@ struct TerminalReplayState {
         return out
     }
 
-    /// Writes cursor states one after another, remembering which charset
-    /// slots it left designated: Ghostty's initial UTF-8 set has no
-    /// designation of its own, so a slot an earlier state changed is put
-    /// back as ASCII, which prints the same.
+    /// Tracks designated charset slots so previously modified slots reset cleanly to ASCII (`0x42`).
     private struct PreambleWriter {
         private var designated: [Bool] = [false, false, false, false]
 
@@ -541,9 +484,6 @@ struct TerminalReplayState {
         }
     }
 
-    /// Rebuilds a kitty flag stack exactly: emptied, then the index walked
-    /// to its place and every entry written. When nothing above the index
-    /// is set (the usual stack), the base is set and the rest pushed.
     private func kittyRebuild(_ stack: KittyFlags) -> [UInt8] {
         var out = csi("<8u")
         let index = stack.index

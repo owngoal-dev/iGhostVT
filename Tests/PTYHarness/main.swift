@@ -1176,6 +1176,56 @@ do {
     check(fourth.take() > beyond + SessionIDReservation.blockSize, "the stored end only ever grows")
 }
 
+print("file upload offset bounds")
+do {
+    let uploads = FileUploadStore(queue: harnessQueue)
+    let begunResult = harnessQueue.sync { uploads.begin(name: "bounds.bin", size: 16, requestedID: nil) }
+    switch begunResult {
+    case let .success(begun):
+        let uploadDir = (begun.path as NSString).deletingLastPathComponent
+        defer {
+            harnessQueue.sync { uploads.cancel(begun.id) }
+            try? FileManager.default.removeItem(atPath: uploadDir)
+        }
+        check(
+            harnessQueue.sync { uploads.write(begun.id, offset: 0, data: Data("hello".utf8)) } == .success(5),
+            "an in-range upload chunk writes cleanly",
+        )
+        for (label, offset, data) in [
+            ("UInt64.max with empty payload", UInt64.max, Data()),
+            ("UInt64.max with non-empty payload", UInt64.max, Data([1])),
+            ("wrapping offset + count == 0", UInt64.max - 3, Data([1, 2, 3, 4])),
+            ("wrapping offset + count past zero", UInt64.max - 2, Data([1, 2, 3, 4])),
+        ] {
+            let result = harnessQueue.sync { uploads.write(begun.id, offset: offset, data: data) }
+            check(
+                result == .failure(.invalidRequest),
+                "upload write rejects \(label) with .invalidRequest without trapping (got \(result))",
+            )
+        }
+        check(
+            harnessQueue.sync { uploads.received(begun.id) } == 5,
+            "rejected wrapping offsets leave received byte count intact",
+        )
+        check(
+            harnessQueue.sync { uploads.write(begun.id, offset: 5, data: Data(repeating: 0x41, count: 11)) } == .success(16),
+            "the upload still finishes cleanly after rejected offsets",
+        )
+        for (label, offset, data) in [
+            ("UInt64.max on finished upload", UInt64.max, Data([1])),
+            ("wrapping offset + count on finished upload", UInt64.max - 2, Data([1, 2, 3, 4])),
+        ] {
+            let result = harnessQueue.sync { uploads.write(begun.id, offset: offset, data: data) }
+            check(
+                result == .failure(.unknownSession),
+                "\(label) returns .unknownSession without trapping (got \(result))",
+            )
+        }
+    case let .failure(error):
+        check(false, "begin upload for offset bounds test succeeded (\(error.message))")
+    }
+}
+
 runProxyLinkTests()
 
 if failures.isEmpty {

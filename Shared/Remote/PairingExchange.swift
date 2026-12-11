@@ -2,24 +2,8 @@ import CiGhostVTCoreCrypto
 import CryptoKit
 import Foundation
 
-/// One side of a pairing: SPAKE2+ on P-256 from the system's corecrypto
-/// (`CiGhostVTCoreCrypto`), the pre-RFC 9383 variant iOS 15 already has.
-///
-/// The client that typed the code is the prover, the host that showed it
-/// the verifier. Each guess costs the guesser a round with the host: a
-/// share commits to one code, and neither the shares nor the confirmations
-/// let anyone test a second code offline. The exchange, in the order
-/// corecrypto requires it:
-///
-///     client → host   share X            (pairStart)
-///     host → client   share Y, confirm V
-///     client          verifies V, gets the session key
-///     client → host   confirm P          (pairFinish)
-///     host            verifies P, gets the same session key
-///
-/// Both ends then derive the device key from the session key
-/// (`deviceKey(sessionKey:hostID:deviceID:)`), which is all that outlives
-/// the exchange.
+/// SPAKE2+ over P-256 via system corecrypto (`CiGhostVTCoreCrypto`, pre-RFC 9383 for iOS 15 support).
+/// Client = prover (`pairStart` → `pairFinish`); host = verifier. Both derive the device key via HKDF.
 final class PairingExchange {
     enum Role {
         case prover
@@ -148,11 +132,8 @@ final class PairingExchange {
 
     // MARK: - Scalars
 
-    /// w0 and w1 from the code. corecrypto reads a `wordByteCount` (40)
-    /// byte big-endian w and uses (w mod (n − 1)) + 1, so a scalar t that
-    /// CryptoKit accepts (1 ≤ t < n) is handed over as t − 1, zero-padded,
-    /// and the verifier's L is t₁·G computed by CryptoKit — which is
-    /// exactly the point corecrypto derives from the same w1.
+    /// Derives corecrypto w0/w1: corecrypto computes `(w mod (n - 1)) + 1`, so pass zero-padded `t - 1`
+    /// and let CryptoKit compute `L = t1 * G` to match corecrypto's point derivation.
     private static func scalars(
         code: String,
         wordByteCount: Int,

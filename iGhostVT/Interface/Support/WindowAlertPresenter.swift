@@ -7,17 +7,8 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// Presents a request the model raises as one `AlertViewController`.
-///
-/// Attached once, at the window root: the alert lands on the window's
-/// front-most presentation context, so a request raised under the tab
-/// switcher's full-screen cover presents above the switcher, and no second
-/// copy is needed the way a covered `.alert` used to demand.
-///
-/// `requests` publishes the model's pending request, `nil` once answered.
-/// Every action of the alert `makeAlert` builds must call `finish`, which
-/// clears the presentation and then `onFinish`, where the model clears (or
-/// advances) its request.
+/// Presents model-driven requests as one `AlertViewController` on the window's front-most context.
+/// Every alert action must invoke `finish` to clear the presentation slot and trigger `onFinish`.
 @MainActor
 struct WindowAlertPresenter<Request, Requests: Publisher>: ViewModifier
     where Requests.Output == Request?, Requests.Failure == Never
@@ -37,7 +28,7 @@ struct WindowAlertPresenter<Request, Requests: Publisher>: ViewModifier
                 pending = request
                 present()
             }
-            // A request raised before the window was read waits for it.
+            // Retry once the window arrives if a request fired before WindowReader attached.
             .onChange(of: window == nil) { _ in present() }
     }
 
@@ -50,5 +41,19 @@ struct WindowAlertPresenter<Request, Requests: Publisher>: ViewModifier
         }
         presented = alert
         alert.present(in: window)
+    }
+}
+
+extension WindowAlertPresenter where Request == Void {
+    init<Triggers: Publisher>(
+        when triggers: Triggers,
+        onFinish: @escaping @MainActor () -> Void = {},
+        makeAlert: @escaping @MainActor (_ finish: @escaping () -> Void) -> AlertViewController,
+    ) where Requests == Publishers.Map<Triggers, Void?>, Triggers.Output == Bool, Triggers.Failure == Never {
+        self.init(
+            requests: triggers.map { $0 ? () : nil },
+            onFinish: onFinish,
+            makeAlert: { _, finish in makeAlert(finish) },
+        )
     }
 }

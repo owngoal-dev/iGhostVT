@@ -7,11 +7,6 @@ import UIKit
 
 enum WindowTranslucency {
     static let opacityKey = "Window.backgroundOpacity"
-    static let blurRadiusKey = "Window.blurRadius"
-
-    private static let opacityRange: ClosedRange<Double> = 0.1 ... 1
-    private static let blurRadiusRange: ClosedRange<Int> = 0 ... 64
-    private static let defaultBlurRadius = 20
 
     static let opacity: Double = {
         #if targetEnvironment(macCatalyst)
@@ -22,16 +17,22 @@ enum WindowTranslucency {
         #endif
     }()
 
-    static let blurRadius: Int = {
-        let stored = UserDefaults.standard.object(forKey: blurRadiusKey) as? Int ?? defaultBlurRadius
-        return min(max(stored, blurRadiusRange.lowerBound), blurRadiusRange.upperBound)
-    }()
-
     static var isEnabled: Bool {
         opacity < 1
     }
 
     #if targetEnvironment(macCatalyst)
+        static let blurRadiusKey = "Window.blurRadius"
+
+        private static let opacityRange: ClosedRange<Double> = 0.1 ... 1
+        private static let blurRadiusRange: ClosedRange<Int> = 0 ... 64
+        private static let defaultBlurRadius = 20
+
+        static let blurRadius: Int = {
+            let stored = UserDefaults.standard.object(forKey: blurRadiusKey) as? Int ?? defaultBlurRadius
+            return min(max(stored, blurRadiusRange.lowerBound), blurRadiusRange.upperBound)
+        }()
+
         @MainActor
         static func prepare(_ window: UIWindow) {
             guard isEnabled else { return }

@@ -7,23 +7,9 @@ import GhosttyTheme
 import SwiftUI
 import UIKit
 
-/// The accent the interface is tinted with — selections, switches, links,
-/// filled buttons, and on the Mac what AppKit draws in the accent itself.
-/// It is the terminal theme's, never a setting of its own: the light and
-/// dark themes already say how the app looks, and a fixed accent beside
-/// them was one more choice that rarely matched either.
-///
-/// Each theme gives its blue — the bright one (palette 12) on a dark
-/// background, the normal one (4) on a light one, the other as fallback —
-/// the slot a theme keeps its own idea of blue in (Dracula's is a violet).
-/// The user's Ghostty lines are read on top, exactly as the terminal reads
-/// them, so `palette = 12=#…` there is how someone picks an accent.
-/// The colour is darkened, hue kept, until white reads on it (a filled
-/// button puts white text there) and it reads on a light background; one
-/// that then sinks into a dark background, or a theme with neither slot,
-/// gives the asset catalog's accent.
+/// Derives the UI accent color from the active terminal theme's blue slot (12 dark / 4 light, darkened for contrast).
 enum InterfaceAccent {
-    /// An sRGB colour, plain values so AppKit's drawing threads can read it.
+    /// Plain sRGB values readable from AppKit drawing threads.
     struct RGB: Equatable {
         var red: Double
         var green: Double
@@ -37,16 +23,20 @@ enum InterfaceAccent {
             self.blue = blue
         }
 
-        /// `#rrggbb` or `rrggbb`, as ghostty writes them; anything else is nil.
-        init?(hex: String) {
-            var hex = hex.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
-            if hex.hasPrefix("#") { hex.removeFirst() }
-            guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        init(hexValue value: UInt32) {
             self.init(
                 red: Double((value >> 16) & 0xFF) / 255,
                 green: Double((value >> 8) & 0xFF) / 255,
                 blue: Double(value & 0xFF) / 255,
             )
+        }
+
+        /// Parses `#rrggbb` or `rrggbb`; returns nil for anything else.
+        init?(hex: String) {
+            var hex = hex.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+            if hex.hasPrefix("#") { hex.removeFirst() }
+            guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+            self.init(hexValue: value)
         }
 
         init(_ color: UIColor) {
@@ -151,13 +141,7 @@ enum InterfaceAccent {
     @MainActor
     private static var cached: (selection: AppTheme.Selection, custom: String, pair: Pair)?
 
-    /// The colour, following light and dark as a system colour does.
-    ///
-    /// The provider is `@Sendable` so it is nonisolated: written inside
-    /// this `@MainActor` getter it inherited the main actor, and Swift 6
-    /// checks that on entry — but SwiftUI resolves colours on its async
-    /// renderer thread (iOS 27), and the check trapped there
-    /// (`_dispatch_assert_queue_fail`, GhostRemote 1.6.4).
+    /// Provider must be `@Sendable` (nonisolated): SwiftUI resolves dynamic colors on its off-main renderer thread and traps under Swift 6 isolation checks otherwise.
     @MainActor
     static var uiColor: UIColor {
         let light = current.light.uiColor
@@ -167,21 +151,14 @@ enum InterfaceAccent {
         }
     }
 
-    /// UIKit's half: every window's `tintColor`, which every UIKit control
-    /// and the text system inherit. Windows made later pick it up from the
-    /// root modifier's first appearance. On the Mac, AppKit's own accent
-    /// follows too (`CatalystAccentColor`).
     @MainActor
     static func applyToWindows() {
         #if targetEnvironment(macCatalyst)
             CatalystAccentColor.update(current)
         #endif
         let tint = uiColor
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
-                window.tintColor = tint
-            }
+        for window in UIApplication.shared.connectedWindows {
+            window.tintColor = tint
         }
     }
 }

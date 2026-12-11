@@ -31,11 +31,7 @@ struct RemoteStore {
     /// the app sent it (`setRelayConfiguration`). Holds the relay's private
     /// key — a secret like a device key.
     private(set) var relay: Data?
-    /// This host's own P-256 key at its relay (`Relay/PROTOCOL.md`): the
-    /// relay binds the host id to it on first sight, so only this host can
-    /// register under the id or take a connection for it. Made on first
-    /// use; a copied state file copies it too, which the relay answers
-    /// with `superseded` rather than letting two machines trade places.
+    /// Per-host P-256 signing key generated lazily and pinned by the relay to this `hostID`.
     private(set) var relayHostKey: Data?
 
     private static var directory: String {

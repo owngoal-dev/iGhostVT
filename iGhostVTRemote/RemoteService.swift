@@ -38,12 +38,7 @@ final class RemoteService: RelayLinkHost {
     private var listenerGeneration = 0
     /// The registration with a relay, when one is configured.
     private var relay: RelayLink?
-    /// What relayed connections arrive on: a TLS listener of its own on
-    /// the loopback address, with the same keys. Everything it accepts came
-    /// through the relay — `RelayLink` splices each call back into it — so
-    /// it is counted apart from the local network's listener: a stranger
-    /// who knows the host id can fill the relay's slots, never the local
-    /// ones, and pairing through it is refused unless the window allows it.
+    /// Loopback TLS listener fed by `RelayLink` splices so relayed connections get separate handshake/pairing quotas.
     private var relayListener: NWListener?
     private var relayListenerGeneration = 0
     private(set) var relayListenerPort: UInt16?
@@ -485,8 +480,8 @@ final class RemoteService: RelayLinkHost {
             let exchange = try PairingExchange(role: .verifier, code: window.code)
             try exchange.receiveShare(share)
             let reply = xpc_dictionary_create(nil, nil, 0)
-            try Self.setData(exchange.makeShare(), for: iGhostVTWireKey.share, in: reply)
-            try Self.setData(exchange.makeConfirmation(), for: iGhostVTWireKey.confirmation, in: reply)
+            try RemoteXPC.setData(exchange.makeShare(), for: iGhostVTWireKey.share, in: reply)
+            try RemoteXPC.setData(exchange.makeConfirmation(), for: iGhostVTWireKey.confirmation, in: reply)
             xpc_dictionary_set_string(reply, iGhostVTWireKey.hostID, store.hostID)
             xpc_dictionary_set_string(reply, iGhostVTWireKey.hostName, hostName)
             RemoteLog.log("pairing attempt \(window.attemptsUsed) from \(client.address)")
@@ -563,40 +558,44 @@ final class RemoteService: RelayLinkHost {
         if isDormant {
             extendDormancy()
         }
-        let code = isDormant ? handleDormant(operation, message) : handle(operation, message)
+        let code = handle(operation, message)
         guard header.tag != 0 else { return }
         let reply = statusReply()
         xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
         _ = management.send(.reply, peer: header.peer, tag: header.tag, object: reply)
     }
 
-    /// While the switch is off the devices can be seen, renamed for, and
-    /// removed — nothing that opens anything to the network.
-    private func handleDormant(_ operation: iGhostVTOperation?, _ message: xpc_object_t) -> iGhostVTReplyCode {
+    /// Dormant mode serves read and store mutations only; network/listener operations require an active service.
+    private func handle(_ operation: iGhostVTOperation?, _ message: xpc_object_t) -> iGhostVTReplyCode {
         switch operation {
         case .remoteStatus:
             return .success
         case .revokeRemoteDevice:
-            let deviceID = xpc_dictionary_get_string(message, iGhostVTWireKey.deviceID).map { String(cString: $0) }
-            guard let deviceID, store.remove(deviceID: deviceID) else { return .invalidRequest }
+            guard let deviceID = RemoteXPC.string(iGhostVTWireKey.deviceID, in: message),
+                  store.remove(deviceID: deviceID)
+            else { return .invalidRequest }
             RemoteLog.log("revoked device \(deviceID)")
+            if !isDormant {
+                for client in clients.values where client.deviceID == deviceID {
+                    client.close(reason: "device revoked")
+                }
+                for client in lingering.values where client.deviceID == deviceID {
+                    client.endLinger()
+                }
+                restartListener()
+            }
             return .success
         case .setHostName:
-            let requested = xpc_dictionary_get_string(message, iGhostVTWireKey.hostName)
-                .map { String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+            let requested = (RemoteXPC.string(iGhostVTWireKey.hostName, in: message) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             store.setHostName(requested.isEmpty ? nil : RemoteAccess.sanitizedName(requested))
+            if !isDormant {
+                RemoteLog.log("host name is now \(hostName)")
+                restartListener()
+                relay?.register()
+            }
             return .success
-        default:
-            return .invalidRequest
-        }
-    }
-
-    private func handle(_ operation: iGhostVTOperation?, _ message: xpc_object_t) -> iGhostVTReplyCode {
-        var code = iGhostVTReplyCode.success
-        switch operation {
-        case .remoteStatus:
-            break
-        case .beginPairing:
+        case .beginPairing where !isDormant:
             pairing = PairingWindow(
                 code: RemoteAccess.makePairingCode(),
                 expiresAt: Date().addingTimeInterval(RemoteAccess.pairingWindowSeconds),
@@ -606,52 +605,30 @@ final class RemoteService: RelayLinkHost {
                 client.close(reason: "a new pairing window opened")
             }
             RemoteLog.log("pairing window opened")
-        case .endPairing:
+            return .success
+        case .endPairing where !isDormant:
             pairing = nil
             for client in clients.values where client.isPairing {
                 client.close(reason: "pairing closed")
             }
-        case .revokeRemoteDevice:
-            let deviceID = xpc_dictionary_get_string(message, iGhostVTWireKey.deviceID).map { String(cString: $0) }
-            if let deviceID, store.remove(deviceID: deviceID) {
-                RemoteLog.log("revoked device \(deviceID)")
-                for client in clients.values where client.deviceID == deviceID {
-                    client.close(reason: "device revoked")
-                }
-                for client in lingering.values where client.deviceID == deviceID {
-                    client.endLinger()
-                }
-                restartListener()
-            } else {
-                code = .invalidRequest
-            }
-        case .setHostName:
-            let requested = xpc_dictionary_get_string(message, iGhostVTWireKey.hostName)
-                .map { String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-            store.setHostName(requested.isEmpty ? nil : RemoteAccess.sanitizedName(requested))
-            RemoteLog.log("host name is now \(hostName)")
-            // The advertisement carries the name, and so does the relay's
-            // list.
-            restartListener()
-            relay?.register()
-        case .setRelayConfiguration:
+            return .success
+        case .setRelayConfiguration where !isDormant:
             // Never logged: the payload holds the relay's private key.
-            let data = Self.data(iGhostVTWireKey.relay, in: message) ?? Data()
+            let data = RemoteXPC.data(iGhostVTWireKey.relay, in: message) ?? Data()
             if data.isEmpty {
                 store.setRelay(nil)
                 RemoteLog.log("relay removed")
                 startRelay()
-            } else if let configuration = try? RelayConfiguration(data: data) {
-                store.setRelay(configuration.encoded())
-                RemoteLog.log("relay is now \(configuration.name) at \(configuration.endpointDescription)")
-                startRelay()
-            } else {
-                code = .invalidRequest
+                return .success
             }
+            guard let configuration = try? RelayConfiguration(data: data) else { return .invalidRequest }
+            store.setRelay(configuration.encoded())
+            RemoteLog.log("relay is now \(configuration.name) at \(configuration.endpointDescription)")
+            startRelay()
+            return .success
         default:
-            code = .invalidRequest
+            return .invalidRequest
         }
-        return code
     }
 
     private func statusReply() -> xpc_object_t {
@@ -739,18 +716,6 @@ final class RemoteService: RelayLinkHost {
             data.append(contentsOf: entry)
         }
         return data
-    }
-
-    static func setData(_ data: Data, for key: String, in dictionary: xpc_object_t) {
-        data.withUnsafeBytes { buffer in
-            xpc_dictionary_set_data(dictionary, key, buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, buffer.count)
-        }
-    }
-
-    static func data(_ key: String, in dictionary: xpc_object_t) -> Data? {
-        var count = 0
-        guard let bytes = xpc_dictionary_get_data(dictionary, key, &count) else { return nil }
-        return Data(bytes: bytes, count: count)
     }
 }
 

@@ -5,33 +5,17 @@
 
 import SwiftUI
 
-/// Which devices a new-tab control offers: all of them, or one — a device
-/// group's `+` in the Mac's sidebar, whose popover opens on that device.
+/// Which devices a new-tab control offers: all, or one device for a sidebar group's `+`.
 enum NewTabMenuScope: Equatable {
     case allDevices
-    /// This device (nil) or a paired one.
     case device(hostID: String?)
 }
 
-/// The new-tab control, wherever one appears — the sidebar's row, the
-/// compact bar's `+`, the switcher's dashed card, and the ⋯ menu's own
-/// entry. It opens a menu of directories to start the shell in rather than
-/// opening a tab outright, because "where" is the only decision a new
-/// terminal has.
-///
-/// With nothing to choose between — a first launch, a window whose tabs have
-/// not reported a directory yet — it is the plain button it replaced: a menu
-/// of one row would be a tap spent on nothing.
+/// Opens a directory/device menu for a new tab, or acts as a plain button when there is nothing to choose between.
 struct NewTabMenu<Label: View>: View {
     @ObservedObject var tabManager: TabManager
-    /// Every device's rows, or one device's for a device group's `+`.
     var scope: NewTabMenuScope = .allDevices
-    /// Called after a tab is opened, for a presentation that then has to
-    /// get out of the way — the tab switcher's full-screen cover.
     var onOpen: () -> Void = {}
-    /// The side of the Mac's popover its arrow is on: `.top` hangs it
-    /// under the control, `.leading` stands it beside one at the window's
-    /// leading edge, where under would run it off the window.
     var popoverArrowEdge: Edge = .top
     @ViewBuilder var label: () -> Label
 
@@ -43,14 +27,7 @@ struct NewTabMenu<Label: View>: View {
     #endif
 
     var body: some View {
-        // Read once: the same answer decides the shape of this control and
-        // fills the menu, and the two must not disagree.
-        let choices = NewTabDirectoryChoices(
-            tabManager: tabManager,
-            recents: recents,
-            remoteHosts: remoteHosts,
-            remoteSessions: remoteSessions,
-        )
+        let choices = NewTabDirectoryChoices(tabManager: tabManager)
         if let origin = plainOrigin(choices) {
             Button {
                 tabManager.newTab(origin)
@@ -61,8 +38,6 @@ struct NewTabMenu<Label: View>: View {
             .accessibilityLabel(controlLabel)
         } else {
             #if targetEnvironment(macCatalyst)
-                // The Mac's is a popover (`NewTabPicker`): a dozen paired
-                // devices made the menu taller than the window.
                 Button {
                     isShowingPicker = true
                 } label: {
@@ -77,9 +52,7 @@ struct NewTabMenu<Label: View>: View {
                     onOpen: onOpen,
                 )
             #else
-                // UIKit's menu, built as it opens (`NewTabMenuElements`),
-                // over the label; a SwiftUI menu would list what it knew at
-                // its last render.
+                // UIKit menu built on open so remote sessions are fresh instead of last-render state.
                 label()
                     .accessibilityHidden(true)
                     .overlay(NewTabMenuAnchor(tabManager: tabManager, onOpen: onOpen))
@@ -87,8 +60,6 @@ struct NewTabMenu<Label: View>: View {
         }
     }
 
-    /// Where a tap opens when there is nothing to choose between; nil
-    /// makes the control a menu.
     private func plainOrigin(_ choices: NewTabDirectoryChoices) -> TabManager.Origin? {
         switch scope {
         case .allDevices:
@@ -96,8 +67,6 @@ struct NewTabMenu<Label: View>: View {
         case .device(hostID: nil):
             return choices.openTabs.isEmpty && choices.recents.isEmpty ? .home : nil
         case let .device(hostID?):
-            // A forgotten device has no rows; its tab says it is no longer
-            // paired. One that has not listed its terminals yet may have some.
             guard choices.remoteHosts.contains(where: { $0.id == hostID }) else {
                 return .remote(hostID: hostID)
             }
@@ -110,7 +79,6 @@ struct NewTabMenu<Label: View>: View {
     }
 
     #if targetEnvironment(macCatalyst)
-        /// The popover opens on the device a group's `+` belongs to.
         private var pickerScope: NewTabPickerContent.Scope {
             switch scope {
             case .allDevices: .all
@@ -129,21 +97,8 @@ struct NewTabMenu<Label: View>: View {
     }
 }
 
-/// New Tab as an entry inside another SwiftUI menu — the ⋯ menu's — where
-/// a UIKit button cannot go: the same rows, from the catalog's last answer.
-///
-/// On iOS the rows are `rows`, taken as a finger comes down on ⋯
-/// (`takesNewTabRows`) and left alone until the next touch. UIKit rebuilds
-/// an open menu whenever SwiftUI hands it new content, and these rows
-/// change on their own: a paired device's terminals carry titles that
-/// change with every command (and with every frame of a spinner), and a
-/// device on a weak network drops off the relay's list and comes back.
-/// Each rebuild closed the New Tab submenu as it opened, so on a phone
-/// whose remote tab was busy the submenu would not stay open at all.
-///
-/// On the Mac the entry is a plain item that opens the popover
-/// (`NewTabPicker`) from the menu's own button, which `takesNewTabRows`
-/// hangs it on.
+/// New Tab inside the ⋯ SwiftUI menu.
+/// On iOS uses snapshotted `rows` (live updates rebuild and close an open UIKit submenu); on Mac opens `NewTabPicker`.
 struct NewTabSubmenu<Label: View>: View {
     @ObservedObject var tabManager: TabManager
     @ObservedObject var rows: NewTabMenuRows
@@ -157,12 +112,7 @@ struct NewTabSubmenu<Label: View>: View {
 
     var body: some View {
         #if targetEnvironment(macCatalyst)
-            let choices = NewTabDirectoryChoices(
-                tabManager: tabManager,
-                recents: recents,
-                remoteHosts: remoteHosts,
-                remoteSessions: remoteSessions,
-            )
+            let choices = NewTabDirectoryChoices(tabManager: tabManager)
         #else
             let choices = rows.choices ?? NewTabDirectoryChoices(tabManager: tabManager)
         #endif
@@ -171,8 +121,7 @@ struct NewTabSubmenu<Label: View>: View {
         } else {
             #if targetEnvironment(macCatalyst)
                 Button {
-                    // Once the menu has gone: a popover asked for while it
-                    // is still closing is dropped.
+                    // Wait for the menu to dismiss; presenting a popover mid-dismissal is dropped.
                     DispatchQueue.main.async { rows.isShowingPicker = true }
                 } label: {
                     label()
@@ -188,28 +137,22 @@ struct NewTabSubmenu<Label: View>: View {
     }
 }
 
-/// The ⋯ menu's New Tab rows as they were when ⋯ was last touched
-/// (`NewTabSubmenu` says why they are not live). One per menu host.
 @MainActor
 final class NewTabMenuRows: ObservableObject {
-    @Published private(set) var choices: NewTabDirectoryChoices?
     #if targetEnvironment(macCatalyst)
-        /// The Mac's popover, which the menu's New Tab item opens.
         @Published var isShowingPicker = false
-    #endif
+    #else
+        @Published private(set) var choices: NewTabDirectoryChoices?
 
-    /// Also asks the devices, as the UIKit menu does as it opens: the rows
-    /// taken now are what is known, and the answer is in the next touch's.
-    func take(from tabManager: TabManager) {
-        NewTabMenuElements.askRemoteDevices()
-        choices = NewTabDirectoryChoices(tabManager: tabManager)
-    }
+        func take(from tabManager: TabManager) {
+            NewTabMenuElements.askRemoteDevices()
+            choices = NewTabDirectoryChoices(tabManager: tabManager)
+        }
+    #endif
 }
 
 extension View {
-    /// Takes the New Tab rows as a finger comes down on this ⋯ menu, before
-    /// it opens, once per touch. A menu opened another way — the keyboard,
-    /// VoiceOver — shows the rows taken last time.
+    /// Captures New Tab rows on press-down before the ⋯ menu opens (iOS) or hosts the Mac popover.
     func takesNewTabRows(_ rows: NewTabMenuRows, from tabManager: TabManager) -> some View {
         modifier(NewTabRowsTaker(rows: rows, tabManager: tabManager))
     }
@@ -218,7 +161,9 @@ extension View {
 private struct NewTabRowsTaker: ViewModifier {
     @ObservedObject var rows: NewTabMenuRows
     let tabManager: TabManager
-    @State private var isTouching = false
+    #if !targetEnvironment(macCatalyst)
+        @State private var isTouching = false
+    #endif
 
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
@@ -237,203 +182,164 @@ private struct NewTabRowsTaker: ViewModifier {
     }
 }
 
-/// The menu's rows: three inline groups, so every directory is one tap
-/// away and nothing hides behind a submenu.
-///
-/// Home, then where this window's own tabs are, then where sessions have
-/// been before. Each group is sorted — the open tabs by path, the recent
-/// ones by the order chosen in Settings — so a row keeps its
-/// place between two openings of the same menu.
-struct NewTabMenuContent: View {
-    let tabManager: TabManager
-    let choices: NewTabDirectoryChoices
-    var onOpen: () -> Void = {}
+#if !targetEnvironment(macCatalyst)
+    struct NewTabMenuContent: View {
+        let tabManager: TabManager
+        let choices: NewTabDirectoryChoices
+        var onOpen: () -> Void = {}
 
-    var body: some View {
-        // Ghost Remote has no home of its own to open in.
-        if !AppEdition.isRemoteOnly {
-            Section {
-                // Keyed apart from the keyboard's Home key, which is a
-                // different word in half the languages ("Pos1", "Début").
+        var body: some View {
+            if !AppEdition.isRemoteOnly {
+                Section {
+                    // Keyed apart from the keyboard Home key ("Pos1", "Début" in other languages).
+                    row(
+                        String(
+                            localized: "Home (directory)",
+                            comment: "Menu item: opens a terminal in the home directory; the English text is “Home”",
+                        ),
+                        systemImage: "house",
+                        origin: .home,
+                    )
+                }
+            }
+            if !choices.openTabs.isEmpty {
+                Section {
+                    ForEach(choices.openTabs) { tab in
+                        // By session ID so the daemon reads the live directory on open.
+                        row(tab.directory.label, systemImage: "macwindow", origin: .session(tab.sessionID))
+                    }
+                } header: {
+                    Text("Open Tabs")
+                }
+            }
+            if !choices.recents.isEmpty {
+                Section {
+                    ForEach(choices.recents, id: \.path) { directory in
+                        row(directory.name, systemImage: "clock", origin: .directory(directory))
+                    }
+                } header: {
+                    Text("Recent")
+                }
+            }
+            if !choices.remoteHosts.isEmpty {
+                Section {
+                    ForEach(choices.remoteHosts) { host in
+                        if let unavailable = choices.unavailableText(for: host) {
+                            let title = "\(host.displayName) — \(unavailable)"
+                            Button {} label: {
+                                SwiftUI.Label(title, systemImage: "network")
+                            }
+                            .disabled(true)
+                        } else {
+                            Menu {
+                                remoteHostRows(host)
+                            } label: {
+                                SwiftUI.Label(host.displayName, systemImage: "network")
+                            }
+                        }
+                    }
+                } header: {
+                    if !AppEdition.isRemoteOnly {
+                        Text("Other Devices")
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func remoteHostRows(_ host: PairedRemoteHost) -> some View {
+            row(
+                String(localized: "New Terminal", comment: "Menu item: a fresh shell on another device"),
+                systemImage: "plus",
+                origin: .remote(hostID: host.id),
+            )
+            let recents = choices.remoteRecents[host.id] ?? []
+            let listing = choices.listing(of: host)
+            let sessions = choices.sessions(on: host)
+            if !sessions.isEmpty {
+                let closed = sessions.filter { !tabManager.hasOpenRemoteSession($0, on: host) }
+                Button {
+                    for session in closed {
+                        tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
+                    }
+                    onOpen()
+                } label: {
+                    SwiftUI.Label("Open All", systemImage: "square.stack")
+                }
+                .disabled(closed.isEmpty)
+            }
+            if let status = RemoteSessionCatalog.statusText(listing) {
+                Section {
+                    Button {} label: {
+                        Text(verbatim: status)
+                    }
+                    .disabled(true)
+                }
+            } else if !sessions.isEmpty {
+                Section {
+                    remoteSessionRows(sessions, on: host)
+                } header: {
+                    Text("Open Terminals")
+                }
+            }
+            if !recents.isEmpty {
+                Section {
+                    remoteRecentRows(recents, on: host)
+                } header: {
+                    Text("Recent")
+                }
+            }
+        }
+
+        private func remoteRecentRows(_ recents: [TerminalDirectory], on host: PairedRemoteHost) -> some View {
+            ForEach(recents, id: \.path) { directory in
                 row(
-                    String(
-                        localized: "Home (directory)",
-                        comment: "Menu item: opens a terminal in the home directory; the English text is “Home”",
-                    ),
-                    systemImage: "house",
-                    origin: .home,
+                    directory.name,
+                    systemImage: "clock",
+                    origin: .remote(hostID: host.id, directory: directory),
                 )
             }
         }
-        if !choices.openTabs.isEmpty {
-            Section {
-                ForEach(choices.openTabs) { tab in
-                    // Named by its session, not its path: the daemon
-                    // re-reads the directory as the tab opens, so a shell
-                    // that moved in the meantime still opens where it is.
-                    row(tab.directory.label, systemImage: "macwindow", origin: .session(tab.sessionID))
-                }
-            } header: {
-                Text("Open Tabs")
-            }
-        }
-        if !choices.recents.isEmpty {
-            Section {
-                ForEach(choices.recents, id: \.path) { directory in
-                    row(directory.name, systemImage: "clock", origin: .directory(directory))
-                }
-            } header: {
-                Text("Recent")
-            }
-        }
-        if !choices.remoteHosts.isEmpty {
-            // A submenu each: a device's rows inline made the menu as long
-            // as its terminals were many, and read as this device's own.
-            Section {
-                ForEach(choices.remoteHosts) { host in
-                    if let unavailable = unavailableText(host) {
-                        // Another iGhostVT there, or out of reach:
-                        // listed, greyed, with why.
-                        let title = "\(host.displayName) — \(unavailable)"
-                        Button {} label: {
-                            SwiftUI.Label(title, systemImage: "network")
-                        }
-                        .disabled(true)
-                    } else {
-                        Menu {
-                            remoteHostRows(host)
-                        } label: {
-                            SwiftUI.Label(host.displayName, systemImage: "network")
-                        }
+
+        private func remoteSessionRows(
+            _ sessions: [XPCDaemonTransport.SessionSummary],
+            on host: PairedRemoteHost,
+        ) -> some View {
+            ForEach(sessions) { session in
+                Button {
+                    tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
+                    onOpen()
+                } label: {
+                    SwiftUI.Label {
+                        Text(verbatim: session.menuTitle)
+                    } icon: {
+                        Image(systemName: tabManager.hasOpenRemoteSession(session, on: host) ? "checkmark" : "terminal")
                     }
                 }
-            } header: {
-                if !AppEdition.isRemoteOnly {
-                    Text("Other Devices")
-                }
             }
         }
-    }
 
-    private func unavailableText(_ host: PairedRemoteHost) -> String? {
-        if let theirs = RemoteHostDirectory.mismatchedVersion(ofHostID: host.id) {
-            return RemoteVersionText.needsUpdate(theirs: theirs)
-        }
-        if choices.remoteListings[host.id] == .unreachable {
-            return RemoteSessionCatalog.statusText(.unreachable)
-        }
-        return nil
-    }
-
-    /// A paired device: a fresh shell there, one of the terminals it has
-    /// open — which then opens here and is taken from where it was — or a
-    /// fresh shell in a directory a tab here was in on it.
-    @ViewBuilder
-    private func remoteHostRows(_ host: PairedRemoteHost) -> some View {
-        row(
-            String(localized: "New Terminal", comment: "Menu item: a fresh shell on another device"),
-            systemImage: "plus",
-            origin: .remote(hostID: host.id),
-        )
-        let recents = choices.remoteRecents[host.id] ?? []
-        let listing = choices.remoteListings[host.id] ?? .loading
-        let sessions = if case let .listed(rows) = listing { rows } else { [XPCDaemonTransport.SessionSummary]() }
-        // Right under New Terminal whenever the device holds a terminal,
-        // greyed once every one is open here.
-        if !sessions.isEmpty {
-            let closed = sessions.filter { !isOpenHere($0, on: host) }
+        private func row(
+            _ title: String,
+            systemImage: String,
+            origin: TabManager.Origin,
+        ) -> some View {
             Button {
-                for session in closed {
-                    tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
-                }
-                onOpen()
-            } label: {
-                SwiftUI.Label("Open All", systemImage: "square.stack")
-            }
-            .disabled(closed.isEmpty)
-        }
-        if let status = RemoteSessionCatalog.statusText(listing) {
-            Section {
-                Button {} label: {
-                    Text(verbatim: status)
-                }
-                .disabled(true)
-            }
-        } else if !sessions.isEmpty {
-            Section {
-                remoteSessionRows(sessions, on: host)
-            } header: {
-                Text("Open Terminals")
-            }
-        }
-        if !recents.isEmpty {
-            Section {
-                remoteRecentRows(recents, on: host)
-            } header: {
-                Text("Recent")
-            }
-        }
-    }
-
-    private func remoteRecentRows(_ recents: [TerminalDirectory], on host: PairedRemoteHost) -> some View {
-        ForEach(recents, id: \.path) { directory in
-            row(
-                directory.name,
-                systemImage: "clock",
-                origin: .remote(hostID: host.id, directory: directory),
-            )
-        }
-    }
-
-    private func remoteSessionRows(
-        _ sessions: [XPCDaemonTransport.SessionSummary],
-        on host: PairedRemoteHost,
-    ) -> some View {
-        ForEach(sessions) { session in
-            Button {
-                tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
+                tabManager.newTab(origin)
                 onOpen()
             } label: {
                 SwiftUI.Label {
-                    Text(verbatim: session.menuTitle)
+                    Text(verbatim: title)
                 } icon: {
-                    Image(systemName: isOpenHere(session, on: host) ? "checkmark" : "terminal")
+                    Image(systemName: systemImage)
                 }
             }
         }
     }
+#endif
 
-    private func isOpenHere(_ session: XPCDaemonTransport.SessionSummary, on host: PairedRemoteHost) -> Bool {
-        tabManager.tabs.contains { $0.remoteHostID == host.id && $0.remoteSessionID == session.id }
-    }
-
-    /// A path is not copy: `title` is a string the daemon reported, so it
-    /// takes the plain-string label rather than a localizable key.
-    private func row(
-        _ title: String,
-        systemImage: String,
-        origin: TabManager.Origin,
-    ) -> some View {
-        Button {
-            tabManager.newTab(origin)
-            onOpen()
-        } label: {
-            SwiftUI.Label {
-                Text(verbatim: title)
-            } icon: {
-                Image(systemName: systemImage)
-            }
-        }
-    }
-}
-
-/// The directories a new tab could start in, worked out in one place: the
-/// control asks whether there are any before deciding to be a menu at all,
-/// and the menu then lists exactly these.
+/// Snapshot of directories, paired hosts, and remote sessions available for a new tab.
 struct NewTabDirectoryChoices {
-    /// One row per directory the window's tabs are in, deduplicated. Each
-    /// carries the session that is there, since a live session knows its
-    /// directory better than the app's last report of it.
     struct OpenTab: Identifiable {
         var directory: TerminalDirectory
         var sessionID: UInt64
@@ -445,63 +351,35 @@ struct NewTabDirectoryChoices {
 
     var openTabs: [OpenTab]
     var recents: [TerminalDirectory]
-    /// Every paired device (remote access): a fresh shell there, in its
-    /// user's home, or a terminal it has open. One not found yet is listed
-    /// as connecting, and one nothing can reach greyed — leaving them out
-    /// made the menu forget a device for the seconds after launch before
-    /// the relay or Bonjour had answered.
     var remoteHosts: [PairedRemoteHost]
-    /// What each of those has said about its terminals, as last asked.
     var remoteListings: [String: RemoteSessionCatalog.Listing]
-    /// Where tabs here have been on each of those, by host id.
     var remoteRecents: [String: [TerminalDirectory]]
 
-    /// Home is not counted: it is always offered, and a menu that holds
-    /// nothing else is not worth opening.
+    /// Home is always offered and not counted; a menu with nothing else stays a plain button.
     var isEmpty: Bool {
         openTabs.isEmpty && recents.isEmpty && remoteHosts.isEmpty
     }
 
-    /// From the shared stores, as they are now.
     @MainActor
     init(tabManager: TabManager) {
-        self.init(
-            tabManager: tabManager,
-            recents: .shared,
-            remoteHosts: .shared,
-            remoteSessions: .shared,
-        )
-    }
-
-    @MainActor
-    init(
-        tabManager: TabManager,
-        recents store: RecentDirectoryStore,
-        remoteHosts: RemoteHostDirectory,
-        remoteSessions: RemoteSessionCatalog,
-    ) {
-        self.remoteHosts = remoteHosts.paired
-        remoteListings = Dictionary(uniqueKeysWithValues: self.remoteHosts.map { host in
+        let store = RecentDirectoryStore.shared
+        let remoteSessions = RemoteSessionCatalog.shared
+        remoteHosts = RemoteHostDirectory.shared.paired
+        remoteListings = Dictionary(uniqueKeysWithValues: remoteHosts.map { host in
             (host.id, remoteSessions.listing(of: host.id))
         })
-        remoteRecents = Dictionary(uniqueKeysWithValues: self.remoteHosts.map { host in
+        remoteRecents = Dictionary(uniqueKeysWithValues: remoteHosts.map { host in
             (host.id, store.menuDirectories(onHost: host.id))
         })
         var rows: [OpenTab] = []
         var listed: Set<String> = []
-        // The active tab first: when two tabs share a directory, the row
-        // should name the session the user is actually looking at.
+        // Prefer the active tab's session when multiple tabs share a directory.
         let active = tabManager.activeTab
         let ordered = [active].compactMap(\.self) + tabManager.tabs.filter { $0.id != active?.id }
         for tab in ordered {
             guard let directory = tab.currentDirectory,
                   let sessionID = tab.daemonSessionID,
-                  // Marked as listed either way: a tab sitting in a
-                  // directory is reason enough for the recent list not to
-                  // offer it as well.
                   listed.insert(directory.path).inserted,
-                  // A tab at the home is the row above. Two rows that open
-                  // the same shell in the same place is one row too many.
                   !directory.isHome
             else { continue }
             rows.append(OpenTab(directory: directory, sessionID: sessionID))
@@ -509,7 +387,36 @@ struct NewTabDirectoryChoices {
         openTabs = rows.sorted {
             $0.directory.label.localizedStandardCompare($1.directory.label) == .orderedAscending
         }
-        // A directory a tab is already offering is not also a memory of it.
         recents = store.menuDirectories(excluding: listed)
+    }
+
+    func listing(of host: PairedRemoteHost) -> RemoteSessionCatalog.Listing {
+        remoteListings[host.id] ?? .loading
+    }
+
+    func sessions(on host: PairedRemoteHost) -> [XPCDaemonTransport.SessionSummary] {
+        if case let .listed(rows) = listing(of: host) { rows } else { [] }
+    }
+
+    @MainActor
+    func unavailableText(for host: PairedRemoteHost) -> String? {
+        Self.unavailableText(for: host, listing: remoteListings[host.id])
+    }
+
+    @MainActor
+    static func unavailableText(for host: PairedRemoteHost, listing: RemoteSessionCatalog.Listing?) -> String? {
+        if let theirs = RemoteHostDirectory.mismatchedVersion(ofHostID: host.id) {
+            return RemoteVersionText.needsUpdate(theirs: theirs)
+        }
+        if listing == .unreachable {
+            return RemoteSessionCatalog.statusText(.unreachable)
+        }
+        return nil
+    }
+}
+
+extension TabManager {
+    func hasOpenRemoteSession(_ session: XPCDaemonTransport.SessionSummary, on host: PairedRemoteHost) -> Bool {
+        tabs.contains { $0.remoteHostID == host.id && $0.remoteSessionID == session.id }
     }
 }

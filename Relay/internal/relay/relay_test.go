@@ -806,6 +806,78 @@ func TestRotateDropsHosts(t *testing.T) {
 	}
 }
 
+func TestPrivateKeyNeverLoggedAcrossNewAndRotate(t *testing.T) {
+	dir := store.Dir(t.TempDir())
+	logs := &syncBuffer{}
+	logger := log.New(logs, "", 0)
+
+	s, err := New(Options{
+		Dir:      dir,
+		Name:     "test relay",
+		Version:  "test",
+		Endpoint: func() (string, string, error) { return testEndpoint, "test", nil },
+		Limits:   fastLimits(),
+		Logger:   logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	initial, err := dir.LoadConfig()
+	if err != nil || initial == nil || initial.Key == "" {
+		s.Close()
+		t.Fatalf("initial configuration missing key: %+v %v", initial, err)
+	}
+
+	rotateMsg, err := s.Rotate()
+	if err != nil {
+		s.Close()
+		t.Fatal(err)
+	}
+	s.Close()
+
+	rotated, err := dir.LoadConfig()
+	if err != nil || rotated == nil || rotated.Key == "" {
+		t.Fatalf("rotated configuration missing key: %+v %v", rotated, err)
+	}
+	if rotated.Key == initial.Key {
+		t.Fatal("Rotate kept the initial private key")
+	}
+
+	// Also exercise New's recovery and endpoint-change log paths against the rotated key.
+	if err := os.Remove(filepath.Join(string(dir), "relay.json")); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := New(Options{
+		Dir:      dir,
+		Name:     "test relay",
+		Version:  "test",
+		Endpoint: func() (string, string, error) { return "[2001:db8::9]:46405", "test", nil },
+		Limits:   fastLimits(),
+		Logger:   logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2.Close()
+
+	logged := logs.String()
+	if logged == "" {
+		t.Fatal("expected non-empty log output across New and Rotate")
+	}
+	for label, key := range map[string]string{
+		"initial": initial.Key,
+		"rotated": rotated.Key,
+	} {
+		if strings.Contains(logged, key) {
+			t.Errorf("log output leaked %s private key", label)
+		}
+		if strings.Contains(rotateMsg, key) {
+			t.Errorf("Rotate response leaked %s private key", label)
+		}
+	}
+}
+
 func TestAdminSocket(t *testing.T) {
 	h := start(t, fastLimits())
 	path := filepath.Join(t.TempDir(), "admin.sock")

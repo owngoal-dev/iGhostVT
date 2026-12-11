@@ -1,29 +1,9 @@
 import Darwin
 
-/// Hands out session ids that no earlier `ighostvtd-io` has used.
-///
-/// A client keeps the id it was given across a link drop and attaches to it
-/// again — the app's tabs do after every reconnect, and its ledger does after
-/// a cold launch. When io itself died, that id names nothing any more, and
-/// the attach must fail so the tab opens a fresh shell. A counter that began
-/// at 1 in every io made the old id name *someone else's* session instead: a
-/// tab reconnecting after an io crash attached to whatever the replacement
-/// had opened under that number first, a CLI `new` included. So the counter
-/// outlives the process: ids are reserved in blocks, and the end of the last
-/// block reserved is kept on disk beside the daemon's log, where a
-/// replacement io starts.
-///
-/// The file only ever grows. A reservation takes an exclusive lock, reads
-/// what is there, and writes back the larger of that and its own end, so two
-/// io processes sharing it (a dying one and its replacement) cannot
-/// pull it below an id either has handed out. A file that cannot be read or
-/// written costs only that guarantee: ids still never repeat within one io.
+/// Monotonically reserves session-id blocks on disk under `flock` so restarted `ighostvtd-io` processes
+/// never reuse an id a reconnecting client might still hold.
 struct SessionIDReservation {
     static let blockSize: UInt64 = 64
-
-    /// Names another file in place of the one beside the daemon log. Only
-    /// `make harness` sets it, so the io processes it spawns on the host never
-    /// share a counter with the user's own running daemon.
     static let pathOverrideVariable = "IGHOSTVT_SESSION_ID_STORE"
 
     static var defaultPath: String {
@@ -46,7 +26,6 @@ struct SessionIDReservation {
         reservedEnd = start
     }
 
-    /// The next id, reserving another block first when this one is spent.
     mutating func take() -> UInt64 {
         if next >= reservedEnd {
             let wanted = next &+ Self.blockSize
@@ -57,10 +36,7 @@ struct SessionIDReservation {
         return id
     }
 
-    /// Raises the stored value to at least `value` and returns what is stored
-    /// afterwards; nil when the file is out of reach.
     private static func update(path: String, atLeast value: UInt64) -> UInt64? {
-        // mobile's Logs: mobile's to change, and this is root writing in it.
         let descriptor = ConfinedFile.open(path, flags: O_RDWR | O_CREAT)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }

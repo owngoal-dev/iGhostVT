@@ -2,36 +2,9 @@ import Darwin
 import Dispatch
 import XPC
 
-/// Owns `ighostvt-mcp`, the MCP server, while its switch is on, and decides
-/// which client it may let in.
-///
-/// The switch is a file (`flagPath`), as remote access's is: present means
-/// on, read at launch and written by `setMCPServer`. The server is spawned
-/// beside this executable, drops to the session user, serves this device
-/// and the local network (`MCPConsent.port`), and connects back over XPC
-/// for everything it does — admitted for being this child, never by its
-/// path, so a copy run by hand reaches nothing. It holds one connection for
-/// as long as it runs, which keeps the daemon resident, and exits when that
-/// connection goes.
-///
-/// **Consent is the app's, in Settings.** The server's OAuth consent page is
-/// served on the same port anything on the device or the local network can
-/// reach, so a form there proves nothing: anything could fetch the page and
-/// post its own approval. Instead the server asks here (`beginMCPConsent`)
-/// and waits for the answer (`mcpConsentState`), and only the app may
-/// answer (`answerMCPConsent`) — and only while its settings page is up
-/// (`setMCPConsentWindow`). With no window open a request is refused before
-/// anyone is asked, so nothing running in the background can raise one.
-/// Each request carries a code the consent page shows too, so the person can
-/// tell their client's request from one raised beside it. The server also
-/// says how many clients hold a token (`reportMCPClients`), which the
-/// status carries so Settings can say how many there are.
-///
-/// Nothing here reads more of a message than its operation and the fields
-/// named above; the state is a handful of small entries.
+/// Supervises `ighostvt-mcp` while enabled and mediates OAuth client consent (app-only while Settings is open).
 final class MCPSupervisor {
     static let executableName = "ighostvt-mcp"
-    private static let closeOnExecByDefault: Int16 = 0x4000
 
     enum Sender {
         case app
@@ -45,8 +18,6 @@ final class MCPSupervisor {
         var code: String
         var expiresAt: Double
         var state: MCPConsentState
-        /// When it stopped waiting; kept a little longer so the server's
-        /// next question still finds the answer.
         var settledAt: Double = 0
     }
 
@@ -58,11 +29,7 @@ final class MCPSupervisor {
     private var lastSpawn: Double = 0
     private var quickExits = 0
     private var respawnScheduled = false
-    /// The next start wipes the clients and tokens the server kept.
     private var forgetOnNextStart = false
-
-    /// What the server last reported (`reportMCPClients`); zero once
-    /// Forget is asked, before the restarted server says so itself.
     private var authorizedClients: UInt64 = 0
 
     private var windowOpenUntil: Double = 0
@@ -76,40 +43,20 @@ final class MCPSupervisor {
 
     // MARK: - The switch
 
-    /// Beside remote access's switch, and for the same reason: on the device
-    /// a directory only root can write, since its mere presence opens a
-    /// listener.
-    static let flagPath: String = {
-        #if os(macOS)
-            let log = iGhostVTProtocol.daemonLogPath
-            return String(log[..<(log.lastIndex(of: "/") ?? log.startIndex)]) + "/ighostvtd.mcp-server"
-        #else
-            return RuntimeEnvironment.resolve(RuntimeEnvironment.bootstrapPath("/var/lib/ighostvt/mcp-server"))
-        #endif
-    }()
+    private static let flag = FlagFile(
+        macName: "ighostvtd.mcp-server",
+        devicePath: "/var/lib/ighostvt/mcp-server",
+        logPrefix: "mcp",
+    )
 
-    private static let flagName = ConfinedFile.split(flagPath)?.name ?? ""
+    static var flagPath: String {
+        flag.path
+    }
 
     var isEnabled: Bool {
-        guard let directory = Self.openFlagDirectory() else { return false }
-        defer { close(directory) }
-        var info = stat()
-        return fstatat(directory, Self.flagName, &info, AT_SYMLINK_NOFOLLOW) == 0
+        Self.flag.isEnabled
     }
 
-    private static func openFlagDirectory() -> Int32? {
-        guard let (path, _) = ConfinedFile.split(flagPath) else { return nil }
-        let directory = ConfinedFile.openDirectory(path)
-        guard directory >= 0 else { return nil }
-        guard ConfinedFile.isPrivate(directory) else {
-            close(directory)
-            DaemonFileLog.log("mcp: \(path) is writable by others, so the switch reads off")
-            return nil
-        }
-        return directory
-    }
-
-    /// The server's pid until it is reaped, 0 otherwise.
     var serverProcessID: pid_t {
         childPID
     }
@@ -122,14 +69,12 @@ final class MCPSupervisor {
 
     // MARK: - Requests
 
-    /// One MCP operation from a peer, answered here.
     func handle(_ message: xpc_object_t, from sender: Sender) -> xpc_object_t {
-        let reply = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
         let operation = iGhostVTOperation(rawValue: xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation))
         guard let operation, Self.may(sender, send: operation) else {
-            return Self.refuse(reply, .invalidRequest, "Not allowed from this client.")
+            return XPCMessage.reply(.invalidRequest, message: "Not allowed from this client.")
         }
+        let reply = xpc_dictionary_create(nil, nil, 0)
         let now = Self.now()
         prune(now: now)
         switch operation {
@@ -143,8 +88,6 @@ final class MCPSupervisor {
                 windowOpenUntil = now + MCPConsent.windowSeconds
             } else {
                 windowOpenUntil = 0
-                // Closed by the person leaving the page: nothing waiting
-                // was allowed, so it is refused.
                 settleWaiting(as: .denied, now: now)
             }
         case .mcpConsentRequests:
@@ -152,7 +95,7 @@ final class MCPSupervisor {
         case .answerMCPConsent:
             let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.requestID)
             guard now < windowOpenUntil, var request = requests[id], request.state == .pending else {
-                return Self.refuse(reply, .invalidRequest, "That request is no longer waiting.")
+                return XPCMessage.reply(.invalidRequest, message: "That request is no longer waiting.")
             }
             request.state = xpc_dictionary_get_bool(message, iGhostVTWireKey.allow) ? .allowed : .denied
             request.settledAt = now
@@ -160,10 +103,10 @@ final class MCPSupervisor {
             DaemonFileLog.log("mcp: consent \(id) for \(request.clientName) \(request.state.rawValue)")
         case .beginMCPConsent:
             guard now < windowOpenUntil else {
-                return Self.refuse(reply, .operationFailed, "Open iGhostVT Settings to approve a new client.")
+                return XPCMessage.reply(.operationFailed, message: "Open iGhostVT Settings to approve a new client.")
             }
             guard requests.values.filter({ $0.state == .pending }).count < MCPConsent.maximumPendingRequests else {
-                return Self.refuse(reply, .operationFailed, "Too many requests are waiting.")
+                return XPCMessage.reply(.operationFailed, message: "Too many requests are waiting.")
             }
             let id = nextRequestID
             nextRequestID &+= 1
@@ -188,10 +131,9 @@ final class MCPSupervisor {
         case .reportMCPClients:
             authorizedClients = xpc_dictionary_get_uint64(message, iGhostVTWireKey.mcpClients)
         default:
-            return Self.refuse(reply, .invalidRequest, "Not an MCP operation.")
+            return XPCMessage.reply(.invalidRequest, message: "Not an MCP operation.")
         }
-        xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
-        return reply
+        return XPCMessage.stampReply(reply, code: .success)
     }
 
     static func isMCPOperation(_ code: UInt64) -> Bool {
@@ -235,9 +177,6 @@ final class MCPSupervisor {
         xpc_dictionary_set_value(reply, iGhostVTWireKey.requests, list)
     }
 
-    /// Unanswered requests run out; answered ones are dropped a minute
-    /// after, once the server has surely asked; a lapsed window lets the
-    /// waiting ones run out with it.
     private func prune(now: Double) {
         if windowOpenUntil > 0, now >= windowOpenUntil {
             windowOpenUntil = 0
@@ -272,20 +211,12 @@ final class MCPSupervisor {
         return cut
     }
 
-    /// Six digits, zero-padded: read off the consent page and the alert
-    /// side by side, never typed.
     private static func consentCode() -> String {
         var digits = String(arc4random_uniform(1_000_000))
         while digits.utf8.count < 6 {
             digits = "0" + digits
         }
         return digits
-    }
-
-    private static func refuse(_ reply: xpc_object_t, _ code: iGhostVTReplyCode, _ message: String) -> xpc_object_t {
-        xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
-        xpc_dictionary_set_string(reply, iGhostVTWireKey.errorMessage, message)
-        return reply
     }
 
     private static func now() -> Double {
@@ -295,24 +226,14 @@ final class MCPSupervisor {
     // MARK: - The child
 
     private func setEnabled(_ enabled: Bool) {
-        let directory = Self.openFlagDirectory()
-        defer { directory.map { _ = close($0) } }
+        Self.flag.setEnabled(enabled)
         if enabled {
-            if let directory {
-                let descriptor = ConfinedFile.open(Self.flagName, in: directory, flags: O_WRONLY | O_CREAT)
-                if descriptor >= 0 {
-                    close(descriptor)
-                }
-            }
             DaemonFileLog.log("mcp server turned on")
             quickExits = 0
             if childPID == 0 {
                 spawnOrRetry()
             }
         } else {
-            if let directory {
-                unlinkat(directory, Self.flagName, 0)
-            }
             DaemonFileLog.log("mcp server turned off")
             windowOpenUntil = 0
             settleWaiting(as: .denied, now: Self.now())
@@ -320,8 +241,6 @@ final class MCPSupervisor {
         }
     }
 
-    /// The next server wipes what it kept; with the switch off a one-off
-    /// run does it now.
     private func forgetClients() {
         DaemonFileLog.log("mcp: forgetting every authorized client")
         if childPID > 0 {
@@ -362,34 +281,15 @@ final class MCPSupervisor {
         DaemonFileLog.log("mcp server spawned as pid \(pid)")
     }
 
-    /// Spawned with the standard descriptors and nothing else.
     private func launch(_ arguments: [String]) -> pid_t? {
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        for descriptor: Int32 in 0 ... 2 where fcntl(descriptor, F_GETFD) >= 0 {
-            posix_spawn_file_actions_addinherit_np(&actions, descriptor)
-        }
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Self.closeOnExecByDefault)
-
-        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
-        argv.append(nil)
-        defer { argv.forEach { free($0) } }
-        var pid: pid_t = 0
-        let status = posix_spawn(&pid, executablePath, &actions, &attributes, argv, environ)
-        guard status == 0 else {
-            DaemonFileLog.log("mcp spawn of \(executablePath) failed: \(String(cString: strerror(status)))")
+        guard let pid = ChildLauncher.spawn(executablePath: executablePath, arguments: arguments, logPrefix: "mcp") else {
             return nil
         }
         if arguments.count > 1, arguments[1] != "serve" {
-            // A one-off: reaped when it is done, never respawned.
             let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
             source.setEventHandler { [source] in
                 var status: Int32 = 0
-                waitpid(pid, &status, WNOHANG)
+                _ = waitNoHang(pid, status: &status)
                 source.cancel()
             }
             source.activate()
@@ -397,15 +297,11 @@ final class MCPSupervisor {
         return pid
     }
 
-    /// Polled: XNU posts the exit before the child is waitable.
+    /// Polled: XNU posts `NOTE_EXIT` before the child is waitable.
     private func reap(attempt: Int = 0) {
         guard childPID > 0 else { return }
         var status: Int32 = 0
-        var result: pid_t
-        repeat {
-            result = waitpid(childPID, &status, WNOHANG)
-        } while result < 0 && errno == EINTR
-        if result == 0 {
+        if waitNoHang(childPID, status: &status) == 0 {
             let delay: DispatchTimeInterval = attempt < 100 ? .milliseconds(20) : .seconds(1)
             queue.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.reap(attempt: attempt + 1)
@@ -422,8 +318,7 @@ final class MCPSupervisor {
         }
     }
 
-    /// Two seconds, doubling while the server keeps exiting soon after it
-    /// starts (its port taken, say), up to a minute.
+    /// Exponential backoff (2s up to 60s) on quick exits.
     private func scheduleRespawn() {
         guard !respawnScheduled else { return }
         respawnScheduled = true

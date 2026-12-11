@@ -3,13 +3,10 @@
 //  iGhostVT
 //
 
-import Foundation
 import GhosttyTerminal
 import UIKit
 
-/// How a custom key is drawn on the bar, apart from what it sends: a label of
-/// its own, an SF Symbol, or a picture filling the button (a file in
-/// `KeyboardBarPictures`).
+/// Visual appearance of a custom accessory key.
 enum KeyboardBarKeyLook: Hashable {
     case label(String)
     case systemImage(String)
@@ -125,9 +122,7 @@ enum KeyboardBarKey: Hashable {
         }
     }
 
-    // The accessory bar itself is a software-keyboard fixture, and the
-    // library only defines it off Catalyst; the arrangement store above
-    // still compiles everywhere so settings stay portable.
+    // Persisted store stays cross-platform; `TerminalInputAccessoryItem` only exists off Catalyst.
     #if !targetEnvironment(macCatalyst)
         @MainActor
         var accessoryItem: TerminalInputAccessoryItem {
@@ -204,10 +199,7 @@ enum KeyboardBarKey: Hashable {
 final class KeyboardBarStore: ObservableObject {
     static let shared = KeyboardBarStore()
 
-    /// Settings ▸ Accessory Keys ▸ Hide with Hardware Keyboard: the bar
-    /// stays down while a hardware keyboard is connected and the onscreen
-    /// keys are not up (`LockableTerminalView.inputAccessoryView`) — a
-    /// folio folded back is connected, and its owner types on the screen.
+    /// Hides the accessory bar only when a hardware keyboard is active without the onscreen keyboard (e.g. not a folded folio).
     static let hidesWithHardwareKeyboardKey = "KeyboardBar.hidesWithHardwareKeyboard"
 
     static var hidesWithHardwareKeyboard: Bool {
@@ -248,14 +240,14 @@ final class KeyboardBarStore: ObservableObject {
     ].map(KeyboardBarKey.symbol)
 
     private init() {
-        let codes = UserDefaults.standard.stringArray(forKey: Self.defaultsKey)
-            ?? Self.defaultCodes
-        entries = codes.compactMap(KeyboardBarKey.init(code:)).map(Entry.init(key:))
+        let codes = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? Self.defaultCodes
+        entries = Self.entries(for: codes)
     }
 
-    /// Puts the arrangement on a terminal, if it changed. The bar is a
-    /// software-keyboard fixture: a Mac has nothing to hang it on, and the
-    /// library defines none there, so this is the one place that knows.
+    private static func entries(for codes: [String]) -> [Entry] {
+        codes.compactMap(KeyboardBarKey.init(code:)).map(Entry.init(key:))
+    }
+
     func apply(to terminal: TerminalViewState) {
         #if !targetEnvironment(macCatalyst)
             let items = entries.map(\.key.accessoryItem)
@@ -302,9 +294,7 @@ final class KeyboardBarStore: ObservableObject {
     }
 
     func reset() {
-        entries = Self.defaultCodes
-            .compactMap(KeyboardBarKey.init(code:))
-            .map(Entry.init(key:))
+        entries = Self.entries(for: Self.defaultCodes)
         persist()
     }
 

@@ -5,14 +5,8 @@
 
 import UIKit
 
-/// The page — what the terminal is showing right now, trailing padding
-/// stripped — as text, and the share sheet that exports it. Reached from
-/// the tab's context menu and from File ▸ Export Text…, so it lives apart
-/// from either.
 @MainActor
 enum TabPageExport {
-    /// The viewport's rows, each stripped of the trailing padding a grid
-    /// carries, without the blank region under the last printed row.
     static func pageText(of tab: TerminalTab) -> String {
         var rows = tab.snapshotPreview()
             .split(separator: "\n", omittingEmptySubsequences: false)
@@ -23,8 +17,7 @@ enum TabPageExport {
                 }
                 return String(row)
             }
-        // Only the rows under the last printed one go: trimming the joined
-        // page would take the first row's indentation with it.
+        // Drop only trailing blank rows so the first row's leading indentation stays intact.
         while rows.last?.isEmpty == true {
             rows.removeLast()
         }

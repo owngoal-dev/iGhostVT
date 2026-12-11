@@ -5,15 +5,9 @@
 
 import UIKit
 
-/// The sections Settings ▸ Keyboard ▸ Shortcuts lists the keys under.
-/// Grouping only: every shortcut has its own switch.
 enum ShortcutGroup: CaseIterable {
-    /// Opening, closing, and switching tabs and windows.
     case tabs
-    /// Settings, the sidebar, the switcher, export, the locks.
     case interface
-    /// Font size, clear screen and find — ghostty's own actions, which the
-    /// app fronts so the size preference follows and the find bar opens.
     case terminal
 
     var title: String {
@@ -25,27 +19,13 @@ enum ShortcutGroup: CaseIterable {
     }
 }
 
-/// One key the app claims: what it does, which chord, and where Settings
-/// lists it. `KeyShortcuts.all` is the list; `AppMenus` turns each into
-/// its menu element, and `LockableTerminalView` intercepts the chord before
-/// the terminal can eat it — the library's `pressesBegan` swallows every
-/// hardware key without calling `super`, so with a terminal focused UIKit
-/// never reaches the menu's key commands on its own.
-///
-/// A shortcut the user switched off hands its key to the terminal like any
-/// other key and loses the key beside its menu item. On the Mac a person
-/// may give a listed shortcut another key (`KeyShortcuts.setChord`).
-/// A hidden alias (⌘N for New Tab) follows the switch of its listed twin
-/// and keeps its key while no listed shortcut has it.
+/// One app shortcut shared by `AppMenus`, `LockableTerminalView` interception, and Settings.
 struct KeyShortcut {
-    /// The switch's name in UserDefaults; an alias carries its twin's.
     let id: String
-    /// The menu item's title, localized. Aliases are never listed.
     let title: String
     let action: Selector
     let defaultChord: KeyChord
     let group: ShortcutGroup
-    /// The tab index Go to Tab carries; `nil` for every other shortcut.
     let propertyList: Int?
     let isHidden: Bool
 
@@ -61,14 +41,11 @@ struct KeyShortcut {
         UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
     }
 
-    /// The key it answers to now: none while it is off, or while another
-    /// shortcut has the key.
     @MainActor
     var chord: KeyChord? {
         KeyShortcuts.chord(for: self)
     }
 
-    /// The key Settings shows beside it, on or off.
     @MainActor
     var assignedChord: KeyChord {
         KeyShortcuts.customChord(for: id) ?? defaultChord
@@ -117,8 +94,6 @@ extension KeyChord {
 
     private static let namesOfKeyCommandInputs = Dictionary(uniqueKeysWithValues: keyCommandInputs.map { ($1, $0) })
 
-    /// From a `UIKeyCommand`'s input, which spells an arrow or a function
-    /// key in UIKit's own strings.
     init(keyCommandInput: String, _ modifiers: Modifiers) {
         self.init(Self.namesOfKeyCommandInputs[keyCommandInput] ?? keyCommandInput, modifiers)
     }
@@ -130,8 +105,6 @@ extension KeyChord {
 
 @MainActor
 enum KeyShortcuts {
-    /// How many tabs Go to Tab names by position (⌘1–⌘8); the ninth key is
-    /// Last Tab. `AppMenus` builds its submenu from the same count.
     static let numberedTabCount = 8
 
     private typealias R = AppCommandResponder
@@ -300,8 +273,6 @@ enum KeyShortcuts {
                 .interface,
             ),
         ]
-        // The keyboard lock is not offered on the Mac (`TabContextMenu`
-        // has the reasoning); neither is its key.
         #if !targetEnvironment(macCatalyst)
             list.append(listed(
                 "lockKeyboard",
@@ -393,9 +364,6 @@ enum KeyShortcuts {
         all.first { $0.action == action && $0.isHidden }!
     }
 
-    /// What Settings lists under a section: the listed shortcuts, in
-    /// menu order. A phone runs one scene, so the window commands — always
-    /// disabled there — are not offered as switches either.
     static func listed(in group: ShortcutGroup) -> [KeyShortcut] {
         let windowActions = [#selector(R.newWindow(_:)), #selector(R.closeWindow(_:))]
         let hasWindows = UIApplication.shared.supportsMultipleScenes
@@ -406,8 +374,6 @@ enum KeyShortcuts {
         }
     }
 
-    /// Flips one switch and rebuilds the menu, so the menu bar and the
-    /// hold-⌘ overlay stop (or resume) claiming the key at once.
     static func setEnabled(_ enabled: Bool, for shortcut: KeyShortcut) {
         UserDefaults.standard.set(enabled, forKey: shortcut.defaultsKey)
         keysDidChange()
@@ -415,18 +381,7 @@ enum KeyShortcuts {
 
     // MARK: - Keys
 
-    /// A person assigns keys on the Mac alone: an iPhone or iPad reads the
-    /// defaults, whatever is stored.
-    static var canRebind: Bool {
-        #if targetEnvironment(macCatalyst)
-            return true
-        #else
-            return false
-        #endif
-    }
-
-    /// The keys the system's own menu items hold, each with its item's
-    /// title. `AppMenus` fills it whenever the menu is built.
+    /// Populated by `AppMenus` whenever the menu bar rebuilds.
     static var systemChords: [KeyChord: String] = [:] {
         didSet { resolved = nil }
     }
@@ -490,13 +445,16 @@ enum KeyShortcuts {
     }
 
     static func customChord(for id: String) -> KeyChord? {
-        guard canRebind,
-              let stored = UserDefaults.standard.string(forKey: "Shortcut.\(id).key"),
-              let chord = KeyChord(stored: stored),
-              chord.rejection == nil,
-              systemChords[chord.normalized] == nil
-        else { return nil }
-        return chord
+        #if targetEnvironment(macCatalyst)
+            guard let stored = UserDefaults.standard.string(forKey: "Shortcut.\(id).key"),
+                  let chord = KeyChord(stored: stored),
+                  chord.rejection == nil,
+                  systemChords[chord.normalized] == nil
+            else { return nil }
+            return chord
+        #else
+            return nil
+        #endif
     }
 
     static func chord(for shortcut: KeyShortcut) -> KeyChord? {
@@ -508,8 +466,6 @@ enum KeyShortcuts {
         return bindings[index]
     }
 
-    /// Why `shortcut` may not have `chord`: not a key a person may assign,
-    /// or one a menu item of the system's or another shortcut answers to.
     static func problem(with chord: KeyChord, for shortcut: KeyShortcut) -> ChordProblem? {
         if let rejection = chord.rejection {
             return .rejected(rejection)
@@ -523,7 +479,6 @@ enum KeyShortcuts {
         return nil
     }
 
-    /// `nil` puts the default back. The caller has asked `problem` first.
     static func setChord(_ chord: KeyChord?, for shortcut: KeyShortcut) {
         if let chord = chord?.normalized, chord != shortcut.defaultChord.normalized {
             UserDefaults.standard.set(chord.stored, forKey: shortcut.chordDefaultsKey)
@@ -533,7 +488,6 @@ enum KeyShortcuts {
         keysDidChange()
     }
 
-    /// Every shortcut on, with the key it shipped with.
     static func restoreDefaults() {
         for shortcut in all where !shortcut.isHidden {
             UserDefaults.standard.removeObject(forKey: shortcut.chordDefaultsKey)
@@ -544,8 +498,6 @@ enum KeyShortcuts {
 
     // MARK: - Matching a press
 
-    // A press also offers the key's HID name, which is what a non-US
-    // layout falls back on.
     private static let hidNames: [UIKeyboardHIDUsage: String] = [
         .keyboardBackslash: "\\", .keyboardOpenBracket: "[", .keyboardCloseBracket: "]",
         .keyboardEqualSign: "=", .keyboardHyphen: "-", .keyboardComma: ",", .keyboardPeriod: ".",
@@ -559,11 +511,7 @@ enum KeyShortcuts {
         .keyboardF9: "f9", .keyboardF10: "f10", .keyboardF11: "f11", .keyboardF12: "f12",
     ]
 
-    /// The enabled shortcut this press is, if it is one. A key that is no
-    /// character goes by its HID name. Any other is compared unshifted
-    /// with Shift in the flags, on every spelling a press carries: the
-    /// characters, the characters ignoring modifiers, and the key's HID
-    /// name, so ⇧⌘\ matches whether the press says "|" or "\".
+    /// Matches unshifted characters, modifier-ignored characters, and HID key fallback (for non-US layouts).
     static func shortcut(for key: UIKey) -> KeyShortcut? {
         let modifiers = KeyChord.Modifiers(key.modifierFlags)
         let name = hidNames[key.keyCode]

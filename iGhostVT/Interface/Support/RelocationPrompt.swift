@@ -1,19 +1,11 @@
 import Combine
 import SwiftUI
 
-/// The Mac build's first-launch alert: an app opened from Downloads (or a
-/// disk image) cannot register its helper — Login Items would bind to a path
-/// that is gone by the next launch — so it offers to move itself to
-/// Applications and reopen from there. There is no third way: nothing works
-/// from here, so the other button quits.
 extension View {
     func relocationPrompt(_ agent: MacLaunchAgent) -> some View {
         modifier(WindowAlertPresenter(
-            requests: agent.$status
-                .removeDuplicates()
-                .map { $0 == .needsRelocation ? RelocationRequest() : nil },
-            onFinish: {},
-            makeAlert: { _, finish in
+            when: agent.$status.removeDuplicates().map { $0 == .needsRelocation },
+            makeAlert: { finish in
                 let alert = AlertViewController(
                     title: "Move iGhostVT to Applications?",
                     message: """
@@ -32,13 +24,10 @@ extension View {
                         },
                     ],
                 )
-                // Taken down with its window, this alert's plain answer would
-                // quit the app; only the slot has to clear.
+                // Window close dismisses without an answer; clear the slot instead of running Quit.
                 alert.onDismissUnanswered = finish
                 return alert
             },
         ))
     }
 }
-
-private struct RelocationRequest {}

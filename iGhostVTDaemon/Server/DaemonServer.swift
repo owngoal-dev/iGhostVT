@@ -3,26 +3,12 @@ import Dispatch
 import os
 import XPC
 
-/// Mach service listener.
-///
-/// Accepts several peers at once (an iPad can have more than one app
-/// window). The daemon is demand-launched on both platforms: launchd starts
-/// it at load and whenever a client looks the service up, and it leaves on
-/// its own once nothing needs it — no peer for a while and no session held,
-/// which `IOSupervisor` decides and carries out through the child's
-/// `shutdown`. `KeepAlive = {SuccessfulExit = false}` restarts a crash and
-/// lets that exit stand.
-///
-/// The exit cannot be made atomic against launchd routing a new connection,
-/// so a client can arrive just as the child goes. The supervisor takes the
-/// exit back when that happens — a fresh child, the proxy stays — and the
-/// client, cut from the child that left, reconnects and replays the way it
-/// does after any interruption. While remote access is on,
-/// `ighostvtd-remote` holds a connection for as long as it runs, and the
-/// daemon never sees itself idle.
-///
-/// This process holds no session: it is the jetsam-limited launchd job, and
-/// everything with a buffer lives in the child (`IOSupervisor`).
+enum iGhostVTDaemonError: Error {
+    case transportFailure
+}
+
+/// Demand-launched Mach service proxy (`KeepAlive = {SuccessfulExit = false}`).
+/// Holds no sessions or buffers (6 MB jetsam cap on device); `IOSupervisor` owns `ighostvtd-io`.
 final class DaemonServer {
     private let controlQueue = DispatchQueue(
         label: "wiki.qaq.ighostvt.daemon.control",
@@ -32,30 +18,20 @@ final class DaemonServer {
     private let authenticator = PeerAuthenticator()
     private lazy var supervisor = IOSupervisor(
         queue: controlQueue,
-        executablePath: Self.siblingPath(IOWire.executableName),
+        executablePath: RuntimeEnvironment.siblingPath(IOWire.executableName) ?? IOWire.executableName,
     )
     private lazy var remote = RemoteSupervisor(
         queue: controlQueue,
-        executablePath: Self.siblingPath(RemoteSupervisor.executableName),
+        executablePath: RuntimeEnvironment.siblingPath(RemoteSupervisor.executableName) ?? RemoteSupervisor.executableName,
     )
     private lazy var mcp = MCPSupervisor(
         queue: controlQueue,
-        executablePath: Self.siblingPath(MCPSupervisor.executableName),
+        executablePath: RuntimeEnvironment.siblingPath(MCPSupervisor.executableName) ?? MCPSupervisor.executableName,
     )
 
     private var listener: xpc_connection_t?
     private var peers: [UInt64: PeerRelay] = [:]
     private var nextPeerID: UInt64 = 1
-
-    /// A program beside this executable — `ighostvtd-io`, `ighostvtd-remote`:
-    /// `/usr/libexec` on the device, `Contents/MacOS` in the Mac bundle, the
-    /// same DerivedData products directory for the harness.
-    private static func siblingPath(_ name: String) -> String {
-        guard let own = RuntimeEnvironment.currentExecutablePath(),
-              let slash = own.lastIndex(of: "/")
-        else { return name }
-        return String(own[...slash]) + name
-    }
 
     func start() throws {
         guard listener == nil else { return }
@@ -133,8 +109,6 @@ final class DaemonServer {
         )
     }
 
-    /// The peer went away. Its sessions stay: detaching is not closing, and
-    /// the next launch reattaches to them.
     private func peerInvalidated(_ peer: PeerRelay) {
         peers.removeValue(forKey: peer.peerID)
         DaemonLog.server.info("peer gone, \(self.peers.count) peer(s) remain")

@@ -1,19 +1,9 @@
 import CiGhostVTXPC
 import XPC
 
-/// The XPC type constants, read through C rather than through Swift's XPC
-/// overlay.
-///
-/// Naming one of the SDK's uppercase XPC type macros in Swift links
-/// `/usr/lib/swift/libswiftXPC.dylib` as a *required* library — the SDK's .tbd
-/// carries no back-deployment metadata, so the deployment target does not make
-/// it weak — and iOS 15 does not have that dylib: dyld terminates the process
-/// before `main` with "Library not loaded". Through `CiGhostVTXPC` they are the
-/// libSystem globals they have always been, the overlay stays weakly linked and
-/// unused, and the same binary runs on iOS 15 and on iOS 26.
-///
-/// No Swift file in this project may spell those macros directly; `make check`
-/// fails on one that does.
+/// XPC type constants read through C (`CiGhostVTXPC`) instead of Swift's XPC overlay.
+/// Naming the SDK's uppercase XPC type macros directly links `/usr/lib/swift/libswiftXPC.dylib`
+/// as required, crashing on iOS 15 before `main`; `make check` rejects direct macro references.
 enum iGhostVTXPC {
     static var typeArray: xpc_type_t {
         ighostvt_xpc_type_array()

@@ -2,20 +2,7 @@ import Foundation
 import UIKit
 @preconcurrency import XPC
 
-/// This device as a host: keeps its windows in step with what paired
-/// devices do to its terminals. A terminal a device opens here shows up as
-/// a tab — never a shell running where nobody here can see it — and a tab
-/// whose terminal a device took gets it back when the device lets go.
-///
-/// One connection to the daemon with `watchSessions`, held while remote
-/// access is on and nowhere else: with it off, no device can open or take
-/// anything. The switch is asked as the app starts and comes forward, and
-/// every status the app reads anywhere is handed over (`update`).
-///
-/// An event can be missed — the link was down, or the switch went off as
-/// the devices let go — so the windows are also squared with the daemon's
-/// list (`reconcile`) whenever the link comes up, the app comes forward,
-/// and shortly after the switch goes off.
+/// Keeps host windows synchronized with sessions opened, taken, or released by remote clients via `watchSessions`.
 @MainActor
 final class HostSessionWatcher {
     static let shared = HostSessionWatcher()
@@ -79,25 +66,19 @@ final class HostSessionWatcher {
         link.activate { event in
             switch event {
             case let .message(message):
-                let box = EventBox(message)
-                Task { @MainActor in HostSessionWatcher.shared.handle(box.message) }
+                let box = XPCBox(message)
+                Task { @MainActor in HostSessionWatcher.shared.handle(box.object) }
             case .lost:
                 Task { @MainActor in HostSessionWatcher.shared.lost(link) }
             }
         }
-        let hello = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(hello, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(hello, iGhostVTWireKey.operation, iGhostVTOperation.hello.rawValue)
+        let hello = XPCWire.message(.hello)
         xpc_dictionary_set_bool(hello, iGhostVTWireKey.watchSessions, true)
         link.send(hello) { _ in
             Task { @MainActor in HostSessionWatcher.shared.reconcile() }
         }
     }
 
-    /// Squares every window with the daemon's list: a tab held elsewhere
-    /// whose session is free again takes it back, one whose session is
-    /// gone closes, and a session a device holds that no window shows
-    /// becomes a tab.
     func reconcile() {
         XPCDaemonTransport.listSessions { rows in
             Task { @MainActor in HostSessionWatcher.shared.apply(rows) }
@@ -126,8 +107,6 @@ final class HostSessionWatcher {
         }
     }
 
-    /// The daemon went (an update, a crash): back once it is, while the
-    /// switch is still on.
     private func lost(_ dead: DaemonLink) {
         guard link === dead else { return }
         dead.cancel()
@@ -147,8 +126,7 @@ final class HostSessionWatcher {
         let sessionID = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
         switch event {
         case .sessionOpened:
-            let holder = xpc_dictionary_get_string(message, iGhostVTWireKey.holder).map { String(cString: $0) } ?? ""
-            showOpened(sessionID, holder: holder)
+            showOpened(sessionID, holder: XPCWire.string(iGhostVTWireKey.holder, in: message) ?? "")
         case .sessionReleased:
             for manager in ShortcutBridge.tabManagers() {
                 manager.reattachReleased(sessionID)
@@ -162,10 +140,6 @@ final class HostSessionWatcher {
         }
     }
 
-    /// A device holds a terminal here now — it opened it, or took it: a
-    /// tab for it in the frontmost window, or the tab that shows it names
-    /// the device. A launch with no window yet finds it among the sessions
-    /// it claims.
     private func showOpened(_ sessionID: UInt64, holder: String) {
         let managers = ShortcutBridge.tabManagers()
         if let tab = managers.flatMap(\.tabs).first(where: { $0.daemonSessionID == sessionID }) {
@@ -173,12 +147,5 @@ final class HostSessionWatcher {
             return
         }
         managers.first?.adoptHeldSession(sessionID)
-    }
-}
-
-private struct EventBox: @unchecked Sendable {
-    let message: xpc_object_t
-    init(_ message: xpc_object_t) {
-        self.message = message
     }
 }

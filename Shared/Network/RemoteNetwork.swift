@@ -36,15 +36,7 @@ enum RemoteNetwork {
         }
     }
 
-    /// Keeps a connection to a device on the local network on the local
-    /// network: off every tunnel (`utun`, `ipsec` — a VPN, or a proxy app's
-    /// packet tunnel) and off cellular, so it leaves by the Wi-Fi or
-    /// Ethernet interface the other device is on. A proxy app in the way
-    /// carries the link through a process of its own, and a device on this
-    /// network is never reached better through one. A VM's bridge reads as
-    /// wired Ethernet and stays allowed. Only a Bonjour service or a local
-    /// address is narrowed, never the relay: that is on the internet, and
-    /// a proxy may be the only way to it.
+    /// Prohibits cellular and VPN/proxy tunnels (`.other`) for Bonjour or local-network endpoints so LAN traffic stays direct; leaves relays unrestricted.
     static func keepOnLocalNetwork(_ parameters: NWParameters, to endpoint: NWEndpoint) {
         switch endpoint {
         case .service:
@@ -57,14 +49,7 @@ enum RemoteNetwork {
         parameters.prohibitedInterfaceTypes = [.cellular, .other]
     }
 
-    /// Until remote access goes beyond the local network, only a peer on it
-    /// is served: private IPv4, link-local, loopback, IPv6 unique-local, and
-    /// a global IPv6 address inside a prefix one of this device's own
-    /// interfaces is on. That last one is the same link: Bonjour hands a
-    /// device the global address as readily as the link-local one on a
-    /// dual-stack network, and refusing it failed that connection outright
-    /// — TCP had connected, so nothing tried the next address — and sent
-    /// the link to the relay.
+    /// Admits private IPv4, loopback, IPv6 link-local/ULA, and on-link global IPv6 prefixes (Bonjour advertises global IPv6 on dual-stack LANs).
     static func isLocal(_ endpoint: NWEndpoint) -> Bool {
         guard case let .hostPort(host, _) = endpoint else { return false }
         switch host {
@@ -88,10 +73,7 @@ enum RemoteNetwork {
         }
     }
 
-    /// This device's address on the local network, as the others reach it:
-    /// the first private IPv4 of an interface that is up — Wi-Fi first.
-    /// Advertised beside the host id, so a list can say which device a
-    /// name is before anyone connects.
+    /// First non-loopback private IPv4 address of an active interface (preferring `en0`).
     static func localIPv4() -> String? {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let head else { return nil }

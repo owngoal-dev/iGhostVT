@@ -2,11 +2,7 @@ import Darwin
 import Foundation
 import XPC
 
-/// `ighostvt-cli remote …`: this device's remote access, over the same
-/// management operations Settings ▸ Remote Access sends (`remoteStatus`
-/// through `setRelayConfiguration`). Nothing here is new trust — any
-/// admitted local peer may already send them — and none of it reaches the
-/// network: the helper answers them only from the local daemon.
+/// `ighostvt-cli remote …`: local daemon management for this device's remote access.
 enum RemoteCommand {
     case status
     case enable(Bool)
@@ -22,39 +18,38 @@ enum RemoteCommands {
     private static let startTimeout: TimeInterval = 15
 
     static func run(_ command: RemoteCommand) throws {
-        if case let .relay(path) = command {
-            return try relay(path: path)
-        }
-        let client = DaemonClient()
-        try client.connect()
-        defer { client.cancel() }
         switch command {
+        case let .relay(path):
+            try relay(path: path)
         case .status:
-            printStatus(try status(client))
+            try DaemonClient.withConnection { printStatus(try status($0)) }
         case let .enable(enabled):
-            let reply = try RemoteStatus(client.request(.setRemoteAccess) {
-                xpc_dictionary_set_bool($0, iGhostVTWireKey.enabled, enabled)
-            })
-            guard enabled else { return printStatus(reply) }
-            printStatus(try reconcileRelay(client, waitForHelper(client, reply)))
+            try DaemonClient.withConnection { client in
+                let reply = try RemoteStatus(client.request(.setRemoteAccess) {
+                    xpc_dictionary_set_bool($0, iGhostVTWireKey.enabled, enabled)
+                })
+                printStatus(enabled ? try reconcileRelay(client, waitForHelper(client, reply)) : reply)
+            }
         case let .pair(wait):
-            try pair(client, wait: wait)
+            try DaemonClient.withConnection { try pair($0, wait: wait) }
         case .endPairing:
-            try client.request(.endPairing)
+            try DaemonClient.withConnection { try $0.request(.endPairing) }
         case let .revoke(deviceID):
-            do {
-                try client.request(.revokeRemoteDevice) {
-                    xpc_dictionary_set_string($0, iGhostVTWireKey.deviceID, deviceID)
+            try DaemonClient.withConnection { client in
+                do {
+                    try client.request(.revokeRemoteDevice) {
+                        xpc_dictionary_set_string($0, iGhostVTWireKey.deviceID, deviceID)
+                    }
+                } catch CLIError.refused(.invalidRequest, _) {
+                    throw CLIError.usage("No paired device with id \(deviceID). Run `ighostvt-cli remote status` to see them.")
                 }
-            } catch CLIError.refused(.invalidRequest, _) {
-                throw CLIError.usage("No paired device with id \(deviceID). Run `ighostvt-cli remote status` to see them.")
             }
         case let .rename(name):
-            try client.request(.setHostName) {
-                xpc_dictionary_set_string($0, iGhostVTWireKey.hostName, name)
+            try DaemonClient.withConnection { client in
+                try client.request(.setHostName) {
+                    xpc_dictionary_set_string($0, iGhostVTWireKey.hostName, name)
+                }
             }
-        case .relay:
-            break
         }
     }
 
@@ -102,11 +97,7 @@ enum RemoteCommands {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
             source.setEventHandler {
-                let client = DaemonClient()
-                if (try? client.connect()) != nil {
-                    _ = try? client.request(.endPairing)
-                    client.cancel()
-                }
+                _ = try? DaemonClient.withConnection { try $0.request(.endPairing) }
                 note("Pairing closed.")
                 exit(128 + number)
             }
@@ -149,26 +140,16 @@ enum RemoteCommands {
         #endif
     }
 
-    /// Brings the helper to the relay the app has, as Settings does on every
-    /// status: when the helper's fingerprint differs, the app's file — or
-    /// none — is sent. On the device the CLI cannot read the app's file,
-    /// so the app alone does this there.
+    /// Syncs the running helper with the Mac app's relay file when fingerprints differ.
     private static func reconcileRelay(_ client: DaemonClient, _ current: RemoteStatus) throws -> RemoteStatus {
         #if os(macOS)
-            let configuration = RelayStoreFile.load()
+            let configuration = AppFiles.relay()
             guard let reported = current.relayFingerprint,
                   reported != (configuration?.fingerprint ?? "")
             else { return current }
             let data = configuration?.encoded() ?? Data()
             return try RemoteStatus(client.request(.setRelayConfiguration) { message in
-                data.withUnsafeBytes { buffer in
-                    xpc_dictionary_set_data(
-                        message,
-                        iGhostVTWireKey.relay,
-                        buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!,
-                        buffer.count,
-                    )
-                }
+                DaemonClient.setData(data, iGhostVTWireKey.relay, in: message)
             })
         #else
             return current
@@ -246,17 +227,18 @@ enum RemoteCommands {
 
     // MARK: - Formatting
 
-    private static func clock(_ date: Date) -> String {
+    private static let clockFormatter = makeFormatter("HH:mm:ss")
+    private static let dayFormatter = makeFormatter("yyyy-MM-dd HH:mm")
+
+    private static func makeFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: date)
+        formatter.dateFormat = format
+        return formatter
     }
 
-    static func day(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: date)
-    }
+    private static func clock(_ date: Date) -> String { clockFormatter.string(from: date) }
+
+    static func day(_ date: Date) -> String { dayFormatter.string(from: date) }
 
     /// What a person reads, on standard error, so standard output carries
     /// only what a script would take.

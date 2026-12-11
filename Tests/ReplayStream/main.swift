@@ -31,14 +31,6 @@ extension Data {
     }
 }
 
-func log(_ chunks: [[UInt8]], capacity: Int) -> SessionOutputLog {
-    var log = SessionOutputLog(capacity: capacity)
-    for chunk in chunks {
-        log.append(Data(chunk))
-    }
-    return log
-}
-
 func rebuilt(_ log: SessionOutputLog) -> (data: Data, endsInTransfer: Bool) {
     switch log.replay(resumingFrom: nil) {
     case let .rebuilt(data, endsInTransfer):
@@ -48,19 +40,9 @@ func rebuilt(_ log: SessionOutputLog) -> (data: Data, endsInTransfer: Bool) {
     }
 }
 
-func tracked(_ data: Data) -> TerminalStreamTracker {
+func tracked(_ bytes: some ContiguousBytes) -> TerminalStreamTracker {
     var tracker = TerminalStreamTracker()
-    data.withUnsafeBytes { tracker.consume($0, at: 0) }
-    return tracker
-}
-
-func tracked(_ chunks: [[UInt8]]) -> TerminalStreamTracker {
-    var tracker = TerminalStreamTracker()
-    var offset: Int64 = 0
-    for chunk in chunks {
-        chunk.withUnsafeBytes { tracker.consume($0, at: offset) }
-        offset += Int64(chunk.count)
-    }
+    bytes.withUnsafeBytes { tracker.consume($0, at: 0) }
     return tracker
 }
 
@@ -82,8 +64,6 @@ do {
     // A capacity that cuts after the ESC [ of a colour sequence.
     let cut = all.count - 2 * colored.count - 3
     let capacity = all.count - cut
-    let sample = log(chunks.map { $0 } + [[]], capacity: capacity / 2 + 1)
-    _ = sample
     var raw = SessionOutputLog(capacity: capacity)
     raw.append(Data(all + filler + all))
     let tail = raw.rawTail
@@ -442,7 +422,7 @@ do {
             raw.append(Data(stream[offset ..< min(stream.count, offset + size)]))
             offset += size
         }
-        let whole = tracked([stream])
+        let whole = tracked(stream)
         let replay = rebuilt(raw).data
         let fresh = tracked(replay)
         if let difference = equivalent(whole.terminal, fresh.terminal) {
@@ -461,7 +441,7 @@ do {
         }
         // A terminal that already showed this session further along gets
         // the same replay after a gap: it must end in the same state too.
-        var reused = tracked([stream])
+        var reused = tracked(stream)
         replay.withUnsafeBytes { reused.consume($0, at: Int64(stream.count)) }
         if let difference = equivalent(whole.terminal, reused.terminal) {
             mismatches += 1

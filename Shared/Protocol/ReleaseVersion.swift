@@ -5,25 +5,9 @@
 
 import Foundation
 
-/// A release as the update checks order them: the marketing version
-/// (`CFBundleShortVersionString`, `x.y.z`) and then the build
-/// (`CFBundleVersion`).
-///
-/// A routine release raises only the build — the marketing version moves
-/// rarely, and the App Store build keeps its own — so a check that compared
-/// marketing versions alone would never find the next release. A
-/// release's id is `x.y.z-build` (`1.6.43-456`): the tag is `v` and the id,
-/// and every asset is named with it. A tag from before the build joined it
-/// (`v1.6.43`) carries no build and counts as build 0, so every release of
-/// the same marketing version that has one is newer than it.
-/// 1.6.43 (build 455) was the last of those on purpose: the checks of 1.6.42
-/// and earlier split a tag on `.` alone, read `43-456` as no number, and
-/// would never have offered a tag with a build — a plain `v1.6.43` they
-/// offer, and it brings them this.
-///
-/// Nothing here is the release line two devices compare
-/// (`RemoteAccess.wireVersion`): that is the marketing version's major and
-/// minor, and the build never enters it.
+/// Release ordering for update checks: marketing version (`x.y.z`) then build number.
+/// Tags without a build suffix (`v1.6.43`) parse as build 0 so `x.y.z-build` sorts newer.
+/// Distinct from `RemoteAccess.wireVersion`, which compares major.minor only.
 struct ReleaseVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
     /// The marketing version's three numbers.
     let components: [Int]
@@ -35,9 +19,7 @@ struct ReleaseVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
         components.map(String.init).joined(separator: ".")
     }
 
-    /// `1.6.43-456`: the tag without its `v`, and what every asset is named
-    /// with. A release without a build is its marketing version alone, as
-    /// its tag was.
+    /// `x.y.z-build` (or `x.y.z` when build is 0).
     var id: String {
         build > 0 ? "\(marketing)-\(build)" : marketing
     }
@@ -53,9 +35,7 @@ struct ReleaseVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
         self.build = build
     }
 
-    /// A tag or an id: `v1.6.43-456`, `1.6.43-456`, or one from before the
-    /// build joined it, `v1.6.43` (build 0). Anything else — a suffix that
-    /// is not a plain number, a fourth component — is nil.
+    /// Parses `[v]x.y.z[-build]`; rejects non-digit suffixes or wrong component counts.
     init?(_ text: String) {
         var text = Substring(text)
         if text.first == "v" {

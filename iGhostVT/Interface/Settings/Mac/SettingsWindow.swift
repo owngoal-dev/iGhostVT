@@ -8,14 +8,7 @@ import UIKit
 
 #if targetEnvironment(macCatalyst)
 
-    /// The Mac's settings: a window of its own, as a Mac app's settings are,
-    /// with a toolbar of panes along its top. iPhone and iPad keep the sheet
-    /// (`settingsPresentation`).
-    ///
-    /// The window is a scene with its own configuration (`configurationName`,
-    /// declared in Info.plist) and delegate, chosen by `AppDelegate` when the
-    /// activation carries `activityType`. There is only ever one: `open()`
-    /// brings the existing one forward.
+    /// Single-instance Mac settings scene (`configurationName` in Info.plist), opened or brought forward via `open()`.
     @MainActor
     enum SettingsWindow {
         static let configurationName = "Settings"
@@ -55,12 +48,7 @@ import UIKit
         }
     }
 
-    /// The settings window's scene: its toolbar picks the pane, and the
-    /// window's size follows the pane — fitted to it, or fixed for a pane
-    /// that scrolls.
-    /// The settings window's scene: its toolbar picks the pane, and the
-    /// window's size follows the pane — fitted to it, or fixed for a pane
-    /// that scrolls.
+    /// Settings window scene delegate: preference toolbar pane switcher and pane-fitted window sizing.
     @objc(SettingsSceneDelegate)
     final class SettingsSceneDelegate: UIResponder, UIWindowSceneDelegate, NSToolbarDelegate {
         var window: UIWindow?
@@ -76,10 +64,7 @@ import UIKit
             options: UIScene.ConnectionOptions,
         ) {
             guard let windowScene = scene as? UIWindowScene else { return }
-            // macOS brings back the windows the last run had open, this one
-            // included. Settings is opened, not restored: a launch comes up
-            // with a terminal, and this window goes again — with a terminal
-            // window asked for when nothing else would make one.
+            // Discard macOS state-restored Settings windows at launch, requesting a terminal if none remain.
             guard SettingsWindow.isRequested(in: options.userActivities) else {
                 let others = UIApplication.shared.openSessions.filter { !SettingsWindow.isSettings($0) }
                 if others.isEmpty {
@@ -123,10 +108,7 @@ import UIKit
             show(pane)
         }
 
-        /// A relay file (or a folder, or an `ighostvt://` link) opened while
-        /// this window is in front: macOS hands it to the key window's scene,
-        /// this one included, and a terminal window would have taken it the
-        /// same way.
+        /// Handles relay files and `ighostvt://` URLs routed to this window when key.
         func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
             for context in contexts {
                 if RelayImport.isConfiguration(context.url) {
@@ -150,17 +132,8 @@ import UIKit
         /// A fit waiting for the next turn of the main queue.
         private var isFitPending = false
 
-        /// Pins the window to the pane: the pane's height plus the toolbar's,
-        /// which the scene's size includes (it arrives as the window's top
-        /// safe-area inset). Min and max both, so the window takes the size
-        /// and cannot be dragged off it — a settings window is the size of
-        /// what it shows. No animation: a spring read as sluggish beside the
-        /// system's own windows.
-        ///
-        /// Never during a layout pass — both of its triggers arrive in one,
-        /// and a window resized from inside AppKit's layout lays out again
-        /// and AppKit throws on the loop. A turn later, once, and only when
-        /// the size moved.
+        /// Pins min/max window size to the pane height plus toolbar inset.
+        /// Deferred via `DispatchQueue.main.async` because resizing inside an AppKit layout pass throws on re-entrant layout.
         private func fit() {
             guard !isFitPending else { return }
             isFitPending = true
@@ -230,17 +203,8 @@ import UIKit
         }
     }
 
-    /// Holds the selected pane in a hosting controller of its own, pinned
-    /// under the toolbar by Auto Layout at the height SwiftUI sizes it to.
-    ///
-    /// The pane is laid out at the window's width (`width`), so its ideal
-    /// size is its height there, and the child publishes that as its
-    /// preferred content size; UIKit hands every change of it to this
-    /// controller (`preferredContentSizeDidChange`) — a pane switch, or a
-    /// row appearing in a pane. Nothing in the SwiftUI tree reads its own
-    /// frame. While the window catches up, a taller pane runs off the
-    /// bottom edge and is clipped: it is pinned at the top, never centred,
-    /// which is what made the old pane slide under the toolbar on a switch.
+    /// Hosts the active pane at fixed `width`, pinned to the top under the toolbar so height updates clip downward.
+    /// Height changes arrive via `preferredContentSizeDidChange` without reading SwiftUI frames.
     final class SettingsContainerController: UIViewController {
         /// The width every pane is laid out at, in the app's points.
         static let width: CGFloat = 680
@@ -256,10 +220,7 @@ import UIKit
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            // A Mac window's own background — Catalyst maps
-            // `systemBackground` to it (white, and #1E1E1E dark, on Tahoe).
-            // The grouped background is the iPhone's grey, and it put the
-            // window a shade off every other app's settings.
+            // `systemBackground` matches native Mac settings windows on Catalyst; grouped background is iOS grey.
             view.backgroundColor = .systemBackground
             view.clipsToBounds = true
         }

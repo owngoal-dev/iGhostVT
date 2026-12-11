@@ -83,9 +83,7 @@ final class RemoteHostDirectory: ObservableObject {
     private nonisolated static let lock = NSLock()
     private nonisolated(unsafe) static var endpoints: [String: NWEndpoint] = [:]
     private nonisolated(unsafe) static var addresses: [String: String] = [:]
-    /// Each host's version, from its advertisement or the relay's list.
     private nonisolated(unsafe) static var versions: [String: String] = [:]
-    private nonisolated(unsafe) static var relayHostIDs: Set<String> = []
 
     private init() {
         relayObserver = NotificationCenter.default.addObserver(
@@ -114,32 +112,17 @@ final class RemoteHostDirectory: ObservableObject {
         }
     }
 
-    /// The host's current address, for a transport's queue.
     nonisolated static func endpoint(forHostID id: String) -> NWEndpoint? {
         lock.withLock { endpoints[id] }
     }
 
-    /// The IPv4 address the host advertises, for a transport's queue.
     nonisolated static func advertisedAddress(forHostID id: String) -> String? {
         lock.withLock { addresses[id] }
     }
 
-    /// Whether the relay listed the host last time it was asked, for a
-    /// transport's queue.
-    nonisolated static func isAtRelay(_ id: String) -> Bool {
-        lock.withLock { relayHostIDs.contains(id) }
-    }
-
-    /// The version the host says it runs, when it said, for a transport's
-    /// queue.
-    nonisolated static func knownVersion(ofHostID id: String) -> String? {
-        lock.withLock { versions[id] }
-    }
-
-    /// The other device's version when it is known not to match this
-    /// one's: a device that cannot connect, and why.
+    /// Returns the host's advertised version when known to be incompatible with this app.
     nonisolated static func mismatchedVersion(ofHostID id: String) -> String? {
-        guard let theirs = knownVersion(ofHostID: id), !RemoteAccess.isCompatible(theirs) else { return nil }
+        guard let theirs = lock.withLock({ versions[id] }), !RemoteAccess.isCompatible(theirs) else { return nil }
         return theirs
     }
 
@@ -300,12 +283,10 @@ final class RemoteHostDirectory: ObservableObject {
             )
             var versions = relayHosts.mapValues(\.appVersion).filter { !$0.value.isEmpty }
             for host in visible {
-                // An advertisement without a version is a host older than
-                // the rule: it cannot match.
+                // Missing version means older than the release-line rule (incompatible).
                 versions[host.id] = host.appVersion ?? ""
             }
             Self.versions = versions
-            Self.relayHostIDs = Set(relayHosts.keys)
         }
         if visible != hosts {
             hosts = visible

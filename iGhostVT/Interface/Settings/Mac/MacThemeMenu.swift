@@ -9,34 +9,21 @@ import UIKit
 
 #if targetEnvironment(macCatalyst)
 
-    /// The theme slot's popup button: a real menu, the way a Mac settings
-    /// pane picks from a list, with the current theme checked. A popover
-    /// holding the iOS theme list read as a sheet over the window; a menu
-    /// closes on the pick and finds a name as it is typed, as every AppKit
-    /// menu does. The theme's colours sit beside the button — AppKit draws
-    /// no image on a Catalyst popup menu's items, so they cannot be in it.
-    ///
-    /// UIKit rather than a SwiftUI `Menu`: the check has to be the item's
-    /// state, and the hundreds of items are built when the menu opens
-    /// (`UIDeferredMenuElement`), not on every evaluation of the pane.
+    /// UIKit popup menu for Mac theme selection using `UIDeferredMenuElement` so hundreds of themes build lazily with checkmarks.
+    /// Preview swatch sits beside the button since Catalyst menus don't render item images.
     struct MacThemeMenuButton: View {
         let slot: ThemeSlot
         @ObservedObject private var theme = AppTheme.shared
 
-        private var themeName: String {
-            slot == .light
-                ? theme.selection.lightName ?? AppTheme.defaultLightName
-                : theme.selection.darkName ?? AppTheme.defaultDarkName
-        }
-
         var body: some View {
+            let label = slot.label(in: theme.selection)
             HStack(spacing: DS.Padding.m) {
-                MacPopupLabel(title: slot.label(in: theme.selection))
+                MacPopupLabel(title: label)
                     .accessibilityHidden(true)
                     .overlay {
-                        MenuTrigger(slot: slot, title: slot.label(in: theme.selection))
+                        MenuTrigger(slot: slot, title: label)
                     }
-                if let definition = GhosttyThemeCatalog.theme(named: themeName) {
+                if let definition = GhosttyThemeCatalog.theme(named: slot.effectiveName(in: theme.selection)) {
                     Image(uiImage: ThemePreviewImage.image(for: definition))
                         .accessibilityHidden(true)
                 }
@@ -44,7 +31,7 @@ import UIKit
         }
     }
 
-    /// A clear button over the popup label whose primary action is the menu.
+    /// Clear UIButton overlay whose primary action opens the deferred UIMenu.
     private struct MenuTrigger: UIViewRepresentable {
         let slot: ThemeSlot
         let title: String
@@ -57,9 +44,7 @@ import UIKit
         }
 
         func updateUIView(_ button: UIButton, context _: Context) {
-            button.accessibilityLabel = slot == .light
-                ? String(localized: "Light Theme")
-                : String(localized: "Dark Theme")
+            button.accessibilityLabel = slot.localizedTitle
             button.accessibilityValue = title
         }
 
@@ -73,11 +58,7 @@ import UIKit
 
         private static func items(for slot: ThemeSlot) -> [UIMenuElement] {
             let theme = AppTheme.shared
-            // An unchosen slot is the default theme, and that is the one
-            // checked.
-            let selected = slot == .light
-                ? theme.selection.lightName ?? AppTheme.defaultLightName
-                : theme.selection.darkName ?? AppTheme.defaultDarkName
+            let selected = slot.effectiveName(in: theme.selection)
             return GhosttyThemeCatalog.allThemes
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 .map { definition in
@@ -85,21 +66,13 @@ import UIKit
                         title: definition.name,
                         state: definition.name == selected ? .on : .off,
                     ) { _ in
-                        switch slot {
-                        case .light:
-                            theme.selection.lightName = definition.name
-                        case .dark:
-                            theme.selection.darkName = definition.name
-                        }
+                        slot.select(definition.name, in: theme)
                     }
                 }
         }
     }
 
-    /// A theme as one small picture: the `$_` swatch on its background, in
-    /// its foreground, beside the strip of its eight base ANSI colours — the
-    /// two things the iOS list shows for a row. Drawn once per theme and
-    /// kept.
+    /// Cached preview image combining a theme's `$_` swatch and 8 base ANSI colors.
     @MainActor
     private enum ThemePreviewImage {
         private static var cache: [String: UIImage] = [:]

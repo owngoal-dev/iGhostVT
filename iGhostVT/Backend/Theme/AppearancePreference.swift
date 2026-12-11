@@ -6,12 +6,7 @@
 import SwiftUI
 import UIKit
 
-/// Whether the app follows the system's light or dark setting or holds one
-/// of them. It is applied as every window's `overrideUserInterfaceStyle`,
-/// so the interface, the sheets, and each terminal surface — which picks
-/// its light or dark theme from its trait collection — change together.
-/// On the Mac, AppKit's own chrome (menus, the settings window's toolbar)
-/// follows through the application's appearance.
+/// App-wide light/dark override applied to every window (and `NSApp.appearance` on Mac).
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
     case light
@@ -58,31 +53,28 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Every window's style, and on the Mac the application's appearance.
-    /// Windows made later pick it up from the root modifier's first
-    /// appearance.
     @MainActor
     static func applyToWindows() {
         let preference = current
         #if targetEnvironment(macCatalyst)
             preference.applyToApplication()
         #endif
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
-                window.overrideUserInterfaceStyle = preference.userInterfaceStyle
-            }
+        for window in UIApplication.shared.connectedWindows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
+            window.overrideUserInterfaceStyle = preference.userInterfaceStyle
         }
+    }
+}
+
+extension UIApplication {
+    @MainActor
+    var connectedWindows: [UIWindow] {
+        connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
     }
 }
 
 #if targetEnvironment(macCatalyst)
     private extension AppearancePreference {
-        /// `NSApp.appearance`, reached through the ObjC runtime as in
-        /// `CatalystAccentColor`: AppKit draws the menus and the settings
-        /// window's toolbar itself and never asks a UIKit window. Nil
-        /// follows the system; a class or selector that is gone leaves
-        /// AppKit's own appearance in place.
+        /// Syncs `NSApp.appearance` via ObjC runtime so AppKit menus/toolbars match UIKit windows.
         var appKitAppearanceName: String? {
             switch self {
             case .system: nil

@@ -7,29 +7,12 @@ import GhosttyTerminal
 import SwiftUI
 import UIKit
 
-/// The context menu shared by every presentation of a tab — the strip's
-/// chips, the title capsule, the sidebar rows, and the switcher cards.
-///
-/// Copy and export read the viewport ("the page", see `TabPageExport`):
-/// what the terminal is showing right now, trailing padding stripped. Copy
-/// as Image prefers the surface's real pixels and falls back to drawing the
-/// text for a tab whose surface is not currently rendering.
-///
-/// It observes the tab's `TabAttributes` and nothing else. The tab itself
-/// republishes on every retitle, and UIKit rebuilds a menu that is open
-/// whenever SwiftUI re-evaluates its content — so a menu that watched the
-/// tab flickered grey and lost taps for as long as the terminal printed.
-/// Everything else it shows is fixed, and copy and export read the page
-/// when they are tapped. The views that host it follow the same rule: the
-/// one carrying `.contextMenu` observes nothing that output changes, and
-/// its title and badge are child views that observe for themselves.
+/// Shared tab context menu. Observes `TabAttributes` (never `TerminalTab`) so retitles don't rebuild an open UIKit menu.
 struct TabContextMenu: View {
     let tab: TerminalTab
     let tabManager: TabManager
     let window: UIWindow?
     @ObservedObject private var attributes: TabAttributes
-    /// Settings ▸ Text Size, so the size Text Size names follows it; it
-    /// changes only in Settings, never with output.
     @AppStorage(TerminalFontSize.key) private var baseFontSize = TerminalFontSize.default
 
     init(tab: TerminalTab, tabManager: TabManager, window: UIWindow?) {
@@ -44,8 +27,6 @@ struct TabContextMenu: View {
             let _ = BodyTrace.note("TabContextMenu")
         #endif
         droppedFiles
-        // Copy, Find…, then the tab's lock: copying and the locks are
-        // submenus, so the menu stays short.
         Menu {
             Button(action: copyText) {
                 Label("Copy Text", systemImage: "doc.on.doc")
@@ -64,8 +45,6 @@ struct TabContextMenu: View {
         }
         .disabled(tab.isCoveredByStatusAlert)
         textSizeMenu
-        // What happens to the tab — its lock, its window — then Close Tab
-        // in a section of its own, last.
         Divider()
         lockMenu
         if TabWindowMove.isAvailable {
@@ -77,10 +56,6 @@ struct TabContextMenu: View {
         }
     }
 
-    /// The files dropped on this tab (`TabAttributes.droppedFiles`), each
-    /// pasted again as its path. Names only — a row of file icons read as
-    /// clutter. Absent until something was dropped; a local copy the
-    /// staging sweep has since removed is left out.
     @ViewBuilder
     private var droppedFiles: some View {
         let files = attributes.droppedFiles.filter(\.isAvailable)
@@ -96,9 +71,6 @@ struct TabContextMenu: View {
         }
     }
 
-    /// The tab's own size, a point at a time, and back to Settings ▸ Text
-    /// Size: its offset (`TabFontSize`), never the setting. The size the
-    /// tab is at heads the list.
     private var textSizeMenu: some View {
         Menu {
             Text(verbatim: fontSizeDescription)
@@ -119,8 +91,7 @@ struct TabContextMenu: View {
         }
     }
 
-    /// Read off the setting and the offset, which are what this view
-    /// observes; the surface's own size would not redraw the menu.
+    // Derived from observed storage + offset so the menu updates without reading the surface directly.
     private var fontSizeDescription: String {
         String.localizedStringWithFormat(
             NSLocalizedString("%lld pt", comment: "A font size in points"),
@@ -138,8 +109,6 @@ struct TabContextMenu: View {
         Task { await tab.pasteDroppedFile(file) }
     }
 
-    /// The locks as a submenu, its glyph filled while one is on. The Mac
-    /// has only Lock Tab, which a submenu of one would hide for nothing.
     @ViewBuilder
     private var lockMenu: some View {
         #if targetEnvironment(macCatalyst)
@@ -153,18 +122,10 @@ struct TabContextMenu: View {
         #endif
     }
 
-    /// Checkmarked toggles where the menu system renders them (iOS 16);
-    /// state-named buttons before that, because a pre-16 menu shows no
-    /// checkmark and a static "Lock Tab" would read as unlocked forever.
-    /// The two are one choice: `TabAttributes.lock` holds at most one of
-    /// them, so turning on the other lock switches, and turning off the one
-    /// that is on clears it.
     @ViewBuilder
     private var lockControls: some View {
         lockControl($attributes.isLocked, lock: "Lock Tab", lockImage: "lock", unlock: "Unlock Tab", unlockImage: "lock.open")
-        // Not on the Mac: there is no software keyboard to lock, and the
-        // empty-inputView trick deliberately lets hardware keys through —
-        // which is every key a Mac has, so the lock read as broken there.
+        // Software keyboard lock is iOS-only (Catalyst has no software keyboard to lock).
         #if !targetEnvironment(macCatalyst)
             lockControl(
                 $attributes.isKeyboardLocked,
@@ -176,6 +137,7 @@ struct TabContextMenu: View {
         #endif
     }
 
+    // Use Toggle checkmarks on iOS 16+; state-named buttons on iOS 15 where menu toggles don't render checkmarks.
     @ViewBuilder
     private func lockControl(
         _ isLocked: Binding<Bool>,
@@ -218,16 +180,12 @@ struct TabContextMenu: View {
         CopiedIndicator.present(in: window)
     }
 
-    /// The surface's real pixels — only while it is rendering. A background
-    /// tab's surface is paused (`isSurfaceVisible == false`) and its last
-    /// frame cannot be trusted to exist; the text fallback covers it.
+    // Only snapshot while the surface is actively rendering; paused background tabs fall back to rendered text.
     private func surfaceImage() -> UIImage? {
         guard tab.terminal.isSurfaceVisible else { return nil }
         return tab.terminal.attachedPlatformView?.snapshotImage()
     }
 
-    /// The page text drawn in a monospaced face on the system background —
-    /// deterministic, works for any tab in any presentation context.
     private func renderedTextImage() -> UIImage? {
         let text = pageText
         guard !text.isEmpty else { return nil }
@@ -264,11 +222,7 @@ struct TabContextMenu: View {
     }
 }
 
-/// Move to New Window (`TabWindowMove`). Its own view because it is the
-/// one item that changes while the menu could be open: it appears once the
-/// tab has a session and the window a second tab, and it observes those
-/// two things alone — the session id on `TabAttributes`, and the tab list,
-/// which changes when a tab comes or goes, never with output.
+/// Observes `TabManager` separately so tab-list changes don't force `TabContextMenu` to observe `TabManager`.
 private struct TabMoveButton: View {
     let tab: TerminalTab
     @ObservedObject var tabManager: TabManager
@@ -280,8 +234,6 @@ private struct TabMoveButton: View {
         attributes = tab.attributes
     }
 
-    /// Left out, not greyed, when it cannot act: a disabled row for the
-    /// window's only tab is an item the user can never use from here.
     var body: some View {
         if attributes.sessionID != nil, tabManager.tabs.count >= 2 {
             Button(action: { TabWindowMove.moveToNewWindow(tab, from: tabManager) }) {
@@ -291,18 +243,9 @@ private struct TabMoveButton: View {
     }
 }
 
-/// New Tab / New Window (where there can be another window), then the
-/// active tab's own menu. The iPad strip and the compact bar both open
-/// this from their trailing ⋯.
-///
-/// New Tab is the same control the `+` is, so it opens as a submenu of
-/// directories once there are any. On a phone with tabs open this is the
-/// only new-tab control on screen — the bar shows the title capsule
-/// instead — so the choice has to be reachable from here.
 struct TabOverflowMenuContent: View {
     @ObservedObject var tabManager: TabManager
     let window: UIWindow?
-    /// The New Tab rows this menu's host took (`NewTabSubmenu`).
     let newTabRows: NewTabMenuRows
 
     var body: some View {
@@ -312,7 +255,6 @@ struct TabOverflowMenuContent: View {
         NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
             Label("New Tab", systemImage: "plus")
         }
-        // A phone runs one scene; the request would do nothing there.
         if UIApplication.shared.supportsMultipleScenes {
             Button(action: { TerminalWindow.requestNewWindow() }) {
                 Label("New Window", systemImage: "macwindow.badge.plus")

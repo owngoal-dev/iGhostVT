@@ -114,13 +114,11 @@ enum LogReader {
 
     // MARK: - Reading
 
-    /// The log for `source`; for the app, `launch` picks a file (nil is this
-    /// launch's).
+    private static var daemonURLs: [URL] {
+        [iGhostVTProtocol.rotatedDaemonLogPath, iGhostVTProtocol.daemonLogPath].map { URL(fileURLWithPath: $0) }
+    }
+
     static func read(_ source: LogSource, launch: URL? = nil) -> LogDocument {
-        // The two sources differ in three facts — where the log says it is,
-        // which files hold it, and which format parses it — and in nothing
-        // else. A missing app journal leaves `urls` empty, which `tail`
-        // reports the same way it reports a file it could not open.
         let location: String
         let urls: [URL]
         let parse: (String) -> [LogEntry]
@@ -132,8 +130,7 @@ enum LogReader {
             parse = parseJournal
         case .daemon:
             location = iGhostVTProtocol.daemonLogPath
-            urls = [iGhostVTProtocol.rotatedDaemonLogPath, iGhostVTProtocol.daemonLogPath]
-                .map { URL(fileURLWithPath: $0) }
+            urls = daemonURLs
             parse = parseDaemon
         }
         var document = LogDocument()
@@ -147,9 +144,7 @@ enum LogReader {
         return document
     }
 
-    /// The whole log as one file, for Share: the journal file itself, or
-    /// the daemon's rotated file followed by its current one. Written to
-    /// the temporary directory under a name that says what it is.
+    /// Streams the full log to a temporary file for sharing (1 MiB chunks to avoid jetsam on large journals).
     static func exportFile(_ source: LogSource, launch: URL? = nil) -> URL? {
         let name: String
         let urls: [URL]
@@ -160,14 +155,9 @@ enum LogReader {
             let stamp = url.deletingPathExtension().lastPathComponent.dropFirst("Dog_".count)
             name = "iGhostVT-\(stamp).log"
         case .daemon:
-            urls = [iGhostVTProtocol.rotatedDaemonLogPath, iGhostVTProtocol.daemonLogPath]
-                .map { URL(fileURLWithPath: $0) }
+            urls = daemonURLs
             name = "ighostvtd.log"
         }
-        // Copied a megabyte at a time: the journal is the one file here
-        // with no size bound short of the launch's cap, and it is exported
-        // whole, so reading it into memory first was the jetsam `tail`
-        // avoids, one tap away on the same screen.
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let manager = FileManager.default
         guard manager.createFile(atPath: destination.path, contents: nil),
@@ -190,22 +180,13 @@ enum LogReader {
         return destination
     }
 
-    /// The last `maximumByteCount` of the files concatenated in order, as
-    /// text; nil when none of them could be read. Only that much is ever
-    /// read: the last file first, seeking to where the budget starts, and
-    /// an earlier one only for what budget is left. A journal written with
-    /// the terminal log on runs to gigabytes within one launch, and reading
-    /// it whole to keep its last two megabytes was the app jetsammed instead
-    /// of the viewer shown. A cut lands mid-line, so the fragment before the
-    /// first newline goes.
+    /// Seeks from the end to read at most `maximumByteCount` across `urls` (preventing jetsam on huge journals), dropping any truncated first line.
     private static func tail(of urls: [URL]) -> String? {
         var data = Data()
         var read = false
         var trimmed = false
         var remaining = maximumByteCount
         for url in urls.reversed() {
-            // A budget the newer file spent whole leaves this one unread,
-            // which is a cut like any other.
             if remaining == 0 {
                 trimmed = true
                 break
@@ -219,8 +200,6 @@ enum LogReader {
             } else {
                 try? handle.seek(toOffset: 0)
             }
-            // `readToEnd` answers nil for an empty file, which is a file
-            // that was read, so only a throw counts against it.
             let part: Data
             do { part = try handle.readToEnd() ?? Data() } catch { continue }
             read = true
@@ -239,28 +218,21 @@ enum LogReader {
         Array(Set(entries.map(\.category))).sorted()
     }
 
-    // MARK: - Dog's format
+    // MARK: - Parsing
 
-    /// Dog writes a `[tag]` line whenever the tag changes, then one line per
-    /// message: `* |level| yyyy-MM-dd_HH-mm-ss| message`.
+    /// Dog format: `[tag]` headers followed by `* |level| yyyy-MM-dd_HH-mm-ss| message`.
     static func parseJournal(_ text: String) -> [LogEntry] {
-        var entries: [LogEntry] = []
         var tag = "?"
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.isEmpty {
-                continue
-            }
+        return parseLines(text) { line, id in
             if line.hasPrefix("["), line.hasSuffix("]"), line.count > 2 {
                 tag = String(line.dropFirst().dropLast())
-                continue
+                return .skip
             }
-            if let entry = parseJournalLine(line, tag: tag, id: entries.count) {
-                entries.append(entry)
-            } else {
-                append(continuation: line, to: &entries, tag: tag)
+            if let entry = parseJournalLine(line, tag: tag, id: id) {
+                return .entry(entry)
             }
+            return .continuation(tag: tag)
         }
-        return entries
     }
 
     private static func parseJournalLine(_ line: Substring, tag: String, id: Int) -> LogEntry? {
@@ -282,23 +254,11 @@ enum LogReader {
         )
     }
 
-    // MARK: - The daemon's format
-
-    /// `DaemonFileLog.log`: `MM-dd HH:mm:ss.SSS [pid process] message`. The
-    /// process name is the tag; the daemon's lines carry no level.
+    /// `DaemonFileLog` format: `MM-dd HH:mm:ss.SSS [pid process] message`.
     static func parseDaemon(_ text: String) -> [LogEntry] {
-        var entries: [LogEntry] = []
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.isEmpty {
-                continue
-            }
-            if let entry = parseDaemonLine(line, id: entries.count) {
-                entries.append(entry)
-            } else {
-                append(continuation: line, to: &entries, tag: "ighostvtd")
-            }
+        parseLines(text) { line, id in
+            parseDaemonLine(line, id: id).map(LineOutcome.entry) ?? .continuation(tag: "ighostvtd")
         }
-        return entries
     }
 
     private static let daemonStampLength = "MM-dd HH:mm:ss.SSS".count
@@ -324,21 +284,36 @@ enum LogReader {
         )
     }
 
-    // MARK: - Continuations
+    private enum LineOutcome {
+        case skip
+        case entry(LogEntry)
+        case continuation(tag: String)
+    }
 
-    private static func append(continuation line: Substring, to entries: inout [LogEntry], tag: String) {
-        if entries.isEmpty {
-            entries.append(LogEntry(
-                id: 0,
-                timestamp: "",
-                level: .info,
-                category: tag,
-                message: String(line),
-                text: String(line),
-            ))
-        } else {
-            entries[entries.count - 1].message += "\n" + line
-            entries[entries.count - 1].text += "\n" + line
+    private static func parseLines(_ text: String, _ classify: (Substring, Int) -> LineOutcome) -> [LogEntry] {
+        var entries: [LogEntry] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) where !line.isEmpty {
+            switch classify(line, entries.count) {
+            case .skip:
+                break
+            case let .entry(entry):
+                entries.append(entry)
+            case let .continuation(tag):
+                if entries.isEmpty {
+                    entries.append(LogEntry(
+                        id: 0,
+                        timestamp: "",
+                        level: .info,
+                        category: tag,
+                        message: String(line),
+                        text: String(line),
+                    ))
+                } else {
+                    entries[entries.count - 1].message += "\n" + line
+                    entries[entries.count - 1].text += "\n" + line
+                }
+            }
         }
+        return entries
     }
 }

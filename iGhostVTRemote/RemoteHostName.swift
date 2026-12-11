@@ -1,8 +1,9 @@
-import Darwin
-import Foundation
+#if os(macOS)
+    import Darwin
+    import Foundation
+#endif
 
-/// What this host is called in the Bonjour advertisement and on the other
-/// device's screen: the name its owner gave it.
+/// Host name advertised over Bonjour and shown on remote clients.
 enum RemoteHostName {
     static func current() -> String {
         #if os(macOS)
@@ -19,24 +20,9 @@ enum RemoteHostName {
             }
             return "iGhostVT"
         #else
-            // The owner's name for it, or one that still tells it apart.
-            return RemoteAccess.sanitizedName(DeviceNaming.meaningful(mobileGestaltDeviceName()))
+            return RemoteAccess.sanitizedName(
+                DeviceNaming.meaningful(DeviceNaming.mobileGestaltString("UserAssignedDeviceName")),
+            )
         #endif
     }
-
-    #if !os(macOS)
-        /// The name the owner gave the device in Settings. Outside an app
-        /// there is no UIDevice; MobileGestalt answers the same question.
-        private static func mobileGestaltDeviceName() -> String? {
-            guard let handle = dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_LAZY),
-                  let symbol = dlsym(handle, "MGCopyAnswer")
-            else { return nil }
-            typealias CopyAnswer = @convention(c) (CFString) -> Unmanaged<CFTypeRef>?
-            let copyAnswer = unsafeBitCast(symbol, to: CopyAnswer.self)
-            guard let value = copyAnswer("UserAssignedDeviceName" as CFString)?.takeRetainedValue() else {
-                return nil
-            }
-            return value as? String
-        }
-    #endif
 }

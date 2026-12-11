@@ -20,34 +20,21 @@ enum DaemonTarget {
     }
 }
 
-/// A paired host's daemon, through its `ighostvtd-remote`, for one command:
-/// the app's remote link (`RemoteDaemonLink`) cut down to what a program
-/// that asks a few questions and exits needs — no heartbeat, no reconnect,
-/// no events, since it attaches to nothing.
-///
-/// The same TLS as the app's, under the app's device key for that host,
-/// and the same hello with the same proof: to the host this is the app's
-/// device, and every operation it may send is one the app already sends.
-/// The host is tried at the address it last answered at, at the address
-/// Bonjour finds for it, and through the app's relay a moment later; the
-/// first handshake to finish is the link.
+/// One-shot remote client over `ighostvtd-remote` (same TLS-PSK and hello proof as the app).
+/// Races last known address, Bonjour, and the relay; first ready handshake wins.
 final class RemoteDaemonClient: DaemonRequester {
     private static let connectTimeout: TimeInterval = 15
-    /// A remote host's answer crosses a relay and maybe a slow link; a
-    /// snapshot carries the whole replay.
     private static let requestTimeout: TimeInterval = 30
-    /// How long Bonjour has to find the host on this network before only
-    /// the paths already dialled are waited on.
     private static let browseWindow: TimeInterval = 1.5
-    /// The relay's head start given to a direct path that may answer.
     private static let relayDelay: TimeInterval = 0.3
 
     private let host: PairedRemoteHost
     private let relay: RelayConfiguration?
     private let deviceName: String?
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.remote")
+    private let channel = RemoteRequestChannel()
 
-    // Everything below is used on `queue` only.
+    // Used on `queue` only.
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
     private var failures: [String] = []
@@ -57,9 +44,6 @@ final class RemoteDaemonClient: DaemonRequester {
     private var browseOver = false
     private var connectDone: DispatchSemaphore?
     private var connectFailed = false
-    private var pending: [UInt64: (xpc_object_t?) -> Void] = [:]
-    private var nextTag: UInt64 = 1
-    private var closedReason: String?
 
     private init(host: PairedRemoteHost) {
         self.host = host
@@ -157,8 +141,7 @@ final class RemoteDaemonClient: DaemonRequester {
             won(attempt)
         }
         attempt.onFrame = { [weak self] header, object in
-            guard header.kind == .reply else { return }
-            self?.pending.removeValue(forKey: header.tag)?(object)
+            self?.channel.deliver(header, object)
         }
         attempt.onClosed = { [weak self, weak attempt] reason in
             guard let self, let attempt else { return }
@@ -179,12 +162,7 @@ final class RemoteDaemonClient: DaemonRequester {
 
     private func closed(_ attempt: RemoteFrameConnection, label: String, reason: String) {
         if attempt === frames {
-            closedReason = reason
-            let unanswered = pending
-            pending.removeAll()
-            for reply in unanswered.values {
-                reply(nil)
-            }
+            channel.failAll()
             return
         }
         attempts.removeAll { $0 === attempt }
@@ -219,45 +197,27 @@ final class RemoteDaemonClient: DaemonRequester {
     @discardableResult
     func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t {
         let message = DaemonClient.message(operation, fill)
-        let done = DispatchSemaphore(value: 0)
-        let box = ReplyBox()
-        let tag = queue.sync { () -> UInt64 in
-            let tag = nextTag
-            nextTag &+= 1
-            guard let frames, closedReason == nil else {
-                done.signal()
-                return tag
-            }
-            if operation == .hello, !prepareHello(message, over: frames) {
-                done.signal()
-                return tag
-            }
-            pending[tag] = { reply in
-                box.reply = reply
-                done.signal()
-            }
-            if !frames.send(.request, tag: tag, object: message) {
-                pending.removeValue(forKey: tag)
-                done.signal()
-            }
-            return tag
-        }
-        guard done.wait(timeout: .now() + Self.requestTimeout) == .success else {
-            queue.sync { _ = pending.removeValue(forKey: tag) }
+        let result = channel.send(
+            message,
+            on: queue,
+            timeout: Self.requestTimeout,
+            frames: { self.frames },
+            prepare: operation == .hello ? { self.prepareHello(message, over: $0) } : nil,
+        )
+        switch result {
+        case let .reply(reply):
+            return try DaemonClient.checked(
+                reply,
+                unreachable: .hostLost(host.displayName),
+                versionMismatch: .hostVersion(host.displayName, DaemonClient.string(reply, iGhostVTWireKey.appVersion) ?? ""),
+            )
+        case .timedOut:
             throw CLIError.hostTimedOut(host.displayName)
-        }
-        guard let reply = box.reply, xpc_get_type(reply) == iGhostVTXPC.typeDictionary else {
+        case .closed:
             throw CLIError.hostLost(host.displayName)
         }
-        return try DaemonClient.checked(
-            reply,
-            unreachable: .hostLost(host.displayName),
-            versionMismatch: .hostVersion(host.displayName, DaemonClient.string(reply, iGhostVTWireKey.appVersion) ?? ""),
-        )
     }
 
-    /// The hello says which device this is and proves it, over this TLS
-    /// session, exactly as the app's does.
     private func prepareHello(_ message: xpc_object_t, over frames: RemoteFrameConnection) -> Bool {
         guard let exporter = RemoteTLS.exporterSecret(of: frames.connection) else { return false }
         let proof = RemoteDeviceProof.make(key: host.deviceKey, exporterSecret: exporter, deviceID: host.deviceID)
@@ -266,13 +226,8 @@ final class RemoteDaemonClient: DaemonRequester {
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceName, deviceName)
         }
         xpc_dictionary_set_string(message, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
-        // A snapshot's replay is the frame that compresses.
         RemoteFrameCompression.offer(in: message)
-        proof.withUnsafeBytes { buffer in
-            if let base = buffer.baseAddress {
-                xpc_dictionary_set_data(message, iGhostVTWireKey.confirmation, base, buffer.count)
-            }
-        }
+        DaemonClient.setData(proof, iGhostVTWireKey.confirmation, in: message)
         return true
     }
 
@@ -283,12 +238,77 @@ final class RemoteDaemonClient: DaemonRequester {
             frames?.onClosed = nil
             frames?.close(reason: "done")
             frames = nil
+            channel.failAll()
         }
     }
 }
 
-/// A reply handed from the link's queue to the waiting thread; the
-/// semaphore orders the two.
+enum RemoteRequestResult {
+    case reply(xpc_object_t)
+    case timedOut
+    case closed
+}
+
+/// Shared synchronous request/reply routing over `RemoteFrameConnection`.
+final class RemoteRequestChannel {
+    private var pending: [UInt64: (xpc_object_t?) -> Void] = [:]
+    private var nextTag: UInt64 = 1
+    private var isClosed = false
+
+    func deliver(_ header: IOWire.Header, _ object: xpc_object_t) {
+        guard header.kind == .reply else { return }
+        pending.removeValue(forKey: header.tag)?(object)
+    }
+
+    func failAll() {
+        isClosed = true
+        let unanswered = pending
+        pending.removeAll()
+        for reply in unanswered.values {
+            reply(nil)
+        }
+    }
+
+    func send(
+        _ message: xpc_object_t,
+        on queue: DispatchQueue,
+        timeout: TimeInterval,
+        frames: () -> RemoteFrameConnection?,
+        prepare: ((RemoteFrameConnection) -> Bool)? = nil,
+    ) -> RemoteRequestResult {
+        let done = DispatchSemaphore(value: 0)
+        let box = ReplyBox()
+        let tag: UInt64? = queue.sync {
+            guard !isClosed, let connection = frames(), prepare?(connection) ?? true else {
+                done.signal()
+                return nil
+            }
+            let tag = nextTag
+            nextTag &+= 1
+            pending[tag] = { reply in
+                box.reply = reply
+                done.signal()
+            }
+            if !connection.send(.request, tag: tag, object: message) {
+                pending.removeValue(forKey: tag)
+                done.signal()
+                return nil
+            }
+            return tag
+        }
+        guard done.wait(timeout: .now() + timeout) == .success else {
+            if let tag {
+                queue.sync { _ = pending.removeValue(forKey: tag) }
+            }
+            return .timedOut
+        }
+        guard let reply = box.reply, xpc_get_type(reply) == iGhostVTXPC.typeDictionary else {
+            return .closed
+        }
+        return .reply(reply)
+    }
+}
+
 private final class ReplyBox: @unchecked Sendable {
     var reply: xpc_object_t?
 }

@@ -6,32 +6,10 @@
 import GhosttyTerminal
 import UIKit
 
-// Dictation streams. It types its first guess at once and then revises it
-// as the person keeps talking — "你", then "你好", then "你好世界" — and to
-// revise it, UIKit reads the guess back out of the text view, finds where
-// it sits before the caret, and replaces that range. A terminal's text
-// document is only ever the IME composition, empty once text is typed, so
-// UIKit found nothing to replace and gave up after the first guess: the
-// shell got one character and the rest of the sentence went nowhere.
-//
-// So while dictation types, the view keeps what it typed as a document of
-// its own (`DictatedText`) and answers UIKit's questions from it. A revision
-// becomes what a person at the shell would do — Delete for every character
-// that changed, then the new ending — so the shell's line always says what
-// the guess says. Only dictation does this: ordinary typing never fills the
-// document, so the keyboard sees no context and behaves as it always did
-// (no double-space period, no held Delete stopping early). The text is
-// let go the moment anything else edits the line — a key, a tap, Return,
-// marked text, the keyboard going away — because from then on the shell's
-// line is no longer what the document would say.
-
-/// What dictation has typed and may still revise. Offsets are UTF-16, as
-/// UIKit counts them. The document is one empty anchor position (the
-/// library's: it keeps the caret off the start of the document, where
-/// UIKit stops a held Delete) followed by the text.
+/// Virtual UTF-16 document backing streaming iOS dictation revisions (translating diffs
+/// into backspaces + inserts on the shell). Index 0 is a 1-unit anchor matching the library.
 struct DictatedText {
     var text = ""
-    /// Within `text`. UIKit may select the guess before replacing it.
     var selection = NSRange(location: 0, length: 0)
 
     var isEmpty: Bool {
@@ -42,18 +20,14 @@ struct DictatedText {
         (text as NSString).length
     }
 
-    /// The whole document: the anchor and the text.
     var documentLength: Int {
         1 + length
     }
 
-    /// Longer than any one utterance; past it the oldest text is dropped,
-    /// which only costs a revision reaching that far back.
     static let maximumLength = 2048
 }
 
-/// A position in the dictated document.
-final class DictatedTextPosition: UITextPosition {
+private final class DictatedTextPosition: UITextPosition {
     let index: Int
 
     init(_ index: Int) {
@@ -61,7 +35,7 @@ final class DictatedTextPosition: UITextPosition {
     }
 }
 
-final class DictatedTextRange: UITextRange {
+private final class DictatedTextRange: UITextRange {
     let lower: Int
     let upper: Int
 
@@ -84,10 +58,6 @@ final class DictatedTextRange: UITextRange {
 }
 
 extension LockableTerminalView {
-    /// Whether the system is taking dictation into this app right now.
-    /// UIKit says so only privately; without the answer the view behaves as
-    /// it did before, one guess and no more. Never on the Mac, whose
-    /// dictation is AppKit's and is left as it was.
     private static var isDictationRunning: Bool {
         #if targetEnvironment(macCatalyst)
             return false
@@ -102,12 +72,10 @@ extension LockableTerminalView {
         #endif
     }
 
-    /// Holding dictated text, with no composition in progress.
     private var holdsDictatedText: Bool {
         !dictatedText.isEmpty && super.markedTextRange == nil
     }
 
-    /// Lets go of the dictated text: the shell's line has moved on.
     func releaseDictatedText() {
         guard !dictatedText.isEmpty else { return }
         inputDelegate?.selectionWillChange(self)
@@ -167,11 +135,6 @@ extension LockableTerminalView {
         super.setMarkedText(markedText, selectedRange: selectedRange)
     }
 
-    /// Replaces `range` of the dictated text, in the document and on the
-    /// shell's line. The shell can only be edited at its end, so a range
-    /// that stops short of the end is widened to it and the text after it
-    /// is typed again. What the old and new text share at the start is
-    /// left alone — a guess that only grew types only its new end.
     private func replaceDictated(_ range: NSRange, with replacement: String) {
         let current = dictatedText.text as NSString
         let start = min(max(range.location, 0), current.length)
@@ -190,9 +153,7 @@ extension LockableTerminalView {
             text = (text as NSString).substring(from: cut.location)
         }
 
-        // The document changes first: the library tells UIKit about each
-        // key it sends, and UIKit reads the document back when it hears.
-        // The caret goes to the end, where the shell's cursor will be.
+        // Update the virtual document first because super's edits notify UIKit synchronously.
         inputDelegate?.selectionWillChange(self)
         inputDelegate?.textWillChange(self)
         let length = (text as NSString).length
@@ -200,8 +161,6 @@ extension LockableTerminalView {
         inputDelegate?.textDidChange(self)
         inputDelegate?.selectionDidChange(self)
 
-        // A line editor's Delete takes one character — one scalar for zsh
-        // and readline alike — off the end.
         for _ in deleted.unicodeScalars {
             super.deleteBackward()
         }
@@ -212,21 +171,16 @@ extension LockableTerminalView {
 
     // MARK: - The document UIKit reads
 
-    /// `range` as offsets into the dictated text.
     private func dictatedRange(_ range: UITextRange) -> NSRange {
         let lower = textIndex(of: range.start)
         let upper = textIndex(of: range.end)
         return NSRange(location: min(lower, upper), length: abs(upper - lower))
     }
 
-    /// A document position as an offset into the dictated text; the anchor
-    /// reads as its start.
     private func textIndex(of position: UITextPosition) -> Int {
         max(documentIndex(of: position) - 1, 0)
     }
 
-    /// A position the library handed out before the text was held is the
-    /// anchor or the caret it had then, which is the end now.
     private func documentIndex(of position: UITextPosition) -> Int {
         if let position = position as? DictatedTextPosition {
             return min(max(position.index, 0), dictatedText.documentLength)
@@ -318,9 +272,6 @@ extension LockableTerminalView {
         default: return DictatedTextRange(index, min(index + 1, dictatedText.documentLength))
         }
     }
-
-    // The text is already on the shell's line, under the terminal's own
-    // cursor; every rect UIKit asks for is that cursor's.
 
     override func caretRect(for position: UITextPosition) -> CGRect {
         holdsDictatedText ? super.caretRect(for: super.endOfDocument) : super.caretRect(for: position)

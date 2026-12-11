@@ -1,22 +1,10 @@
 import CryptoKit
-import Darwin
 import Dispatch
 import Foundation
 import Network
 
-/// This host at its relay (`Relay/PROTOCOL.md`): one control connection,
-/// kept registered for as long as remote access is on and a relay is
-/// configured, and a call back to the relay for every connection an app
-/// makes to this host through it.
-///
-/// A call back is spliced into `RemoteService`'s relay listener, a TLS
-/// listener of its own on the loopback address, so the connection reaches
-/// the same `RemoteClient` a local one does: the TLS, the device proof and
-/// everything after it are unchanged, and the relay only ever carried
-/// ciphertext. Everything here runs on the service's queue except the
-/// splices, which run on a queue of their own.
-/// What `RelayLink` needs of the host it registers: `RemoteService`, or a
-/// test's stand-in. Everything is asked on `queue`.
+/// Maintains host registration at a relay (`Relay/PROTOCOL.md`) and splices accepted callbacks
+/// into `RemoteService`'s loopback TLS listener so end-to-end TLS/proof stays identical to LAN links.
 protocol RelayLinkHost: AnyObject {
     var queue: DispatchQueue { get }
     var relayHostID: String { get }
@@ -45,24 +33,13 @@ final class RelayLink: @unchecked Sendable {
     private let pathMonitor = NWPathMonitor()
     private var lastPathSignature: String?
 
-    /// Calls back being set up, at once: anyone who knows the host id can
-    /// ask the relay for one, and each costs a connection here. Requests
-    /// past that wait their turn — a window restoring several tabs at once
-    /// is not an attack — up to `maximumWaitingCallbacks`; beyond that, and
-    /// once a request is older than the relay keeps its ticket, they are
-    /// dropped.
+    /// Concurrency cap and bounded queue for incoming callback tickets (dropped once past `ticketLifetime`).
     private var callbacksInFlight = 0
     private static let maximumCallbacksInFlight = 4
     private var waitingCallbacks: [(ticket: String, from: String?, at: Date)] = []
     private static let maximumWaitingCallbacks = 32
     private static let ticketLifetime: TimeInterval = 10
-    /// How often the host pings the relay, and how long it waits for the
-    /// pong before it registers again. TCP keepalive notices a link that
-    /// went dark, but not a relay behind a proxy that answers keepalive on
-    /// its behalf (a published container port is one): only an answer from
-    /// the relay itself proves the registration. The ping also keeps a NAT
-    /// from forgetting the mapping. A minute, not less: a phone hosting on
-    /// a cellular network pays for every wakeup. Settable for tests.
+    /// Application-level relay heartbeat (TCP keepalive can be spoofed by container/proxy hops). Settable for tests.
     nonisolated(unsafe) static var pingInterval: TimeInterval = 60
     nonisolated(unsafe) static var pongTimeout: TimeInterval = 20
     private static let maximumRetryDelay: TimeInterval = 60
@@ -466,10 +443,7 @@ final class RelaySplice {
         settle(false)
         first.stateUpdateHandler = nil
         second.stateUpdateHandler = nil
-        // Reset, not a graceful close: a graceful one waits for what is
-        // queued to leave, and when the side it is queued for is itself
-        // stuck writing to us — a host echoing a flood — neither ever
-        // drains, and the connection on the host stays open for good.
+        // Use `forceCancel` instead of graceful close to avoid bidirectional full-buffer deadlocks.
         first.forceCancel()
         second.forceCancel()
         retained = nil

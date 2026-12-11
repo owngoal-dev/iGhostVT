@@ -1,33 +1,8 @@
 import Foundation
 import XPC
 
-/// Copies one local file onto a daemon's device (`iGhostVTOperation.uploadFile`)
-/// and answers with the path it has there — what a drop on a tab whose shell
-/// runs on another device pastes, since no path on this one means anything
-/// to that shell.
-///
-/// Over a link of its own, never the tab's: a file is megabytes, and the
-/// tab's link is where keystrokes go. The parts go out back to back, in file
-/// order, `window` of them unanswered at most, so a fast network is not
-/// paced at a round trip per part and a slow one holds a bounded amount in
-/// flight.
-///
-/// Built for a weak network:
-/// - A link that answers nothing for `replyTimeout` is dead, whatever it
-///   says. The clock restarts with every answer, so a slow link that is
-///   still moving is not mistaken for a dead one, and after a timeout the
-///   window halves (growing back one part at a time as answers come), so a
-///   link too slow for eight parts in flight still gets one through.
-/// - A dead link is replaced, the host is asked how much of the file it
-///   holds — the upload outlives the link on its side — and the copy
-///   carries on from there. Parts the old link sent may still land after the
-///   question; the host takes them as the repeats they are.
-/// - The id is this side's, so a begin sent again after its answer was lost
-///   finds the same upload rather than making a second file.
-/// - It gives up when nothing has moved for `stallLimit`, when the host no
-///   longer knows the upload, when the file changes, or when the task is
-///   cancelled — and in every one of those cases tells the host to remove
-///   what it has, over a fresh link, so no partial file is left behind.
+/// Uploads a local file onto a daemon's device (`uploadFile`) over a dedicated pipelined link
+/// with adaptive windowing, resume-on-link-loss, and best-effort remote cleanup on abort.
 final class DaemonFileUpload: @unchecked Sendable {
     struct Failure: Error, LocalizedError {
         var message: String
@@ -108,7 +83,7 @@ final class DaemonFileUpload: @unchecked Sendable {
                 try await backOff(&attempt, since: lastProgress)
                 continue
             }
-            let message = Self.message()
+            let message = XPCWire.message(.uploadFile)
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)
             xpc_dictionary_set_string(message, iGhostVTWireKey.fileName, name)
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.fileSize, size)
@@ -117,12 +92,12 @@ final class DaemonFileUpload: @unchecked Sendable {
                 try await backOff(&attempt, since: lastProgress)
                 continue
             }
-            let code = Self.code(of: reply)
-            guard code == .success, let path = xpc_dictionary_get_string(reply, iGhostVTWireKey.path) else {
+            let code = XPCWire.replyCode(of: reply)
+            guard code == .success, let path = XPCWire.string(iGhostVTWireKey.path, in: reply) else {
                 throw Failure(message: Self.reason(reply, code: code))
             }
-            AppLog.info(.drop, "upload \(name): \(size) byte(s) to \(String(cString: path))")
-            return String(cString: path)
+            AppLog.info(.drop, "upload \(name): \(size) byte(s) to \(path)")
+            return path
         }
     }
 
@@ -139,14 +114,14 @@ final class DaemonFileUpload: @unchecked Sendable {
                 continue
             }
             if mustAsk {
-                let message = Self.message()
+                let message = XPCWire.message(.uploadFile)
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)
                 guard let reply = await send(message, over: link).reply() else {
                     drop()
                     try await backOff(&attempt, since: lastProgress)
                     continue
                 }
-                let code = Self.code(of: reply)
+                let code = XPCWire.replyCode(of: reply)
                 guard code == .success else {
                     throw Failure(message: Self.reason(reply, code: code))
                 }
@@ -205,26 +180,21 @@ final class DaemonFileUpload: @unchecked Sendable {
         case refused(String)
     }
 
-    /// Sends parts from `start` until the file is all there or something
-    /// goes wrong. Each part is sent here, in file order — sent from its own
-    /// task it would leave whenever that task ran, and the host would see
-    /// the parts out of order — and a task only waits for its answer.
+    /// Sends chunks in file order on the caller's task (child tasks only await replies).
     private func pump(
         from start: UInt64,
         handle: FileHandle,
         over link: DaemonLink,
     ) async throws -> (held: UInt64, end: PumpEnd) {
         try handle.seek(toOffset: start)
-        // Read once: the parts' tasks must not touch `linkState` while this
-        // task may replace it.
+        // Snapshot once so child tasks never observe a replaced `linkState`.
         guard let state = linkState else { return (start, .linkFailed) }
         let id = id
         var next = start
         var held = start
         var end = PumpEnd.done
         var acceptedSinceGrowth = 0
-        // A cancel closes the link, which answers every part in flight at
-        // once; the group would otherwise wait them out.
+        // Closing the link on cancel resolves in-flight replies immediately.
         try await withTaskCancellationHandler {
             try await withThrowingTaskGroup(of: PartResult.self) { group in
                 var inFlight = 0
@@ -236,17 +206,15 @@ final class DaemonFileUpload: @unchecked Sendable {
                         link.cancel()
                         throw Failure(message: String(localized: "The file changed while it was being copied."))
                     }
-                    let message = Self.message()
+                    let message = XPCWire.message(.uploadFile)
                     xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)
                     xpc_dictionary_set_uint64(message, iGhostVTWireKey.offset, next)
-                    data.withUnsafeBytes { buffer in
-                        xpc_dictionary_set_data(message, iGhostVTWireKey.data, buffer.baseAddress!, buffer.count)
-                    }
+                    XPCWire.setData(data, iGhostVTWireKey.data, in: message)
                     next += UInt64(count)
                     let pending = send(message, over: link)
                     group.addTask {
                         guard let reply = await pending.reply() else { return .linkFailed }
-                        let code = Self.code(of: reply)
+                        let code = XPCWire.replyCode(of: reply)
                         switch code {
                         case .success:
                             return .accepted(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.offset))
@@ -266,9 +234,6 @@ final class DaemonFileUpload: @unchecked Sendable {
                     switch result {
                     case let .accepted(offset):
                         held = max(held, offset)
-                        // The host is ahead of what this link sent: parts an
-                        // earlier link sent landed after all. Nothing to send
-                        // twice.
                         if held > next {
                             next = held
                             try handle.seek(toOffset: next)
@@ -293,9 +258,6 @@ final class DaemonFileUpload: @unchecked Sendable {
                     case let .refused(message):
                         end = .refused(message)
                     }
-                    // The rest of the window was sent against a stream that
-                    // already broke. Closing the link answers those parts at
-                    // once, and the next round asks the host what it holds.
                     state.markLost()
                     link.cancel()
                     group.cancelAll()
@@ -326,8 +288,8 @@ final class DaemonFileUpload: @unchecked Sendable {
         }
         link = fresh
         linkState = state
-        guard let reply = await send(Self.message(.hello), over: fresh).reply(),
-              Self.code(of: reply) == .success
+        guard let reply = await send(XPCWire.message(.hello), over: fresh).reply(),
+              XPCWire.replyCode(of: reply) == .success
         else {
             drop()
             return nil
@@ -341,59 +303,44 @@ final class DaemonFileUpload: @unchecked Sendable {
         linkState = nil
     }
 
-    /// Tells the host to give the upload up and remove what it has, over a
-    /// link of its own — the one in use may be the reason it failed. Best
-    /// effort, and not waited for: one the host never hears of it gives up
-    /// itself after a quarter of an hour.
+    /// Best-effort remote cleanup over a fresh link (the host also expires uploads after 15 min).
     private func abandon() {
-        let endpoint = endpoint
         let id = id
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.upload.abandon", qos: .utility)
-        guard let link = endpoint.makeLink(queue: queue) else { return }
-        link.activate { _ in }
-        link.send(Self.message(.hello)) { _ in
-            let message = Self.message()
-            xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)
-            xpc_dictionary_set_bool(message, iGhostVTWireKey.cancel, true)
-            link.send(message) { _ in
-                link.cancel()
-            }
-        }
-        queue.asyncAfter(deadline: .now() + Self.replyTimeout) {
-            link.cancel()
-        }
+        endpoint.request(
+            .uploadFile,
+            queueLabel: "wiki.qaq.ighostvt.upload.abandon",
+            timeout: Self.replyTimeout,
+            configure: { message in
+                xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)
+                xpc_dictionary_set_bool(message, iGhostVTWireKey.cancel, true)
+            },
+            decode: { _ in () },
+            completion: { _ in },
+        )
     }
 
-    /// Sends now and hands back the answer to wait for: nil for a lost link,
-    /// one that answered nothing at all for `replyTimeout` (which also marks
-    /// it lost), or a reply that is not the protocol's. Uses the current
-    /// link's state, which `liveLink` sets before its own first request.
     private func send(_ message: xpc_object_t, over link: DaemonLink) -> PendingReply {
         let pending = PendingReply()
         let state = linkState
         let sentAt = Date()
         watch(pending, state: state, from: sentAt, after: Self.replyTimeout)
         link.send(message) { reply in
-            let valid = xpc_get_type(reply) == iGhostVTXPC.typeDictionary
-                && xpc_dictionary_get_uint64(reply, iGhostVTWireKey.version) == iGhostVTProtocol.version
+            let valid = XPCWire.validReplyCode(of: reply) != nil
             if valid {
                 state?.noteAnswer()
             } else {
                 state?.markLost()
             }
-            pending.resolve(valid ? MessageBox(reply) : nil)
+            pending.resolve(valid ? XPCBox(reply) : nil)
         }
         return pending
     }
 
-    /// The watchdog: a request gives up only once the link has answered
-    /// *nothing* for `replyTimeout` since it was sent. Behind two megabytes
-    /// of earlier parts on a slow link it may wait far longer than that,
-    /// for as long as answers keep coming.
+    /// Times out only after the link has returned no replies at all for `replyTimeout`.
     private func watch(_ pending: PendingReply, state: LinkState?, from sentAt: Date, after delay: TimeInterval) {
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard !pending.isResolved else { return }
-            // Not `max`: on Dates it is `>=`, the back-deployed operator.
+            // Use `<`, not `max`/`>=`, to avoid back-deployed Date comparison on iOS 15/27.2 SDK.
             let lastAnswer = state?.lastAnswer ?? sentAt
             let quiet = Date().timeIntervalSince(sentAt < lastAnswer ? lastAnswer : sentAt)
             if quiet >= Self.replyTimeout || self == nil {
@@ -406,8 +353,6 @@ final class DaemonFileUpload: @unchecked Sendable {
         }
     }
 
-    /// Waits before the next try, longer each time, and gives up once
-    /// nothing has moved for `stallLimit`.
     private func backOff(_ attempt: inout Int, since lastProgress: Date) async throws {
         guard Date().timeIntervalSince(lastProgress) < Self.stallLimit else {
             throw Failure(message: String(localized: "The other device stopped answering."))
@@ -420,20 +365,9 @@ final class DaemonFileUpload: @unchecked Sendable {
 
     // MARK: - Wire
 
-    private static func message(_ operation: iGhostVTOperation = .uploadFile) -> xpc_object_t {
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, operation.rawValue)
-        return message
-    }
-
-    private static func code(of reply: xpc_object_t) -> iGhostVTReplyCode {
-        iGhostVTReplyCode(rawValue: xpc_dictionary_get_int64(reply, iGhostVTWireKey.code)) ?? .operationFailed
-    }
-
     private static func reason(_ reply: xpc_object_t, code: iGhostVTReplyCode) -> String {
-        if let message = xpc_dictionary_get_string(reply, iGhostVTWireKey.errorMessage) {
-            return String(cString: message)
+        if let message = XPCWire.string(iGhostVTWireKey.errorMessage, in: reply) {
+            return message
         }
         switch code {
         case .unknownSession:
@@ -496,21 +430,19 @@ private final class LinkState: @unchecked Sendable {
     }
 }
 
-/// An answer that may come before or after someone waits for it.
 private final class PendingReply: @unchecked Sendable {
     private let lock = NSLock()
     private var resolved = false
-    private var value: MessageBox?
-    private var waiter: CheckedContinuation<MessageBox?, Never>?
+    private var value: XPCBox?
+    private var waiter: CheckedContinuation<XPCBox?, Never>?
 
     var isResolved: Bool {
         lock.withLock { resolved }
     }
 
-    /// False when it was already resolved: the first answer stands.
     @discardableResult
-    func resolve(_ value: MessageBox?) -> Bool {
-        let (won, waiter): (Bool, CheckedContinuation<MessageBox?, Never>?) = lock.withLock {
+    func resolve(_ value: XPCBox?) -> Bool {
+        let (won, waiter): (Bool, CheckedContinuation<XPCBox?, Never>?) = lock.withLock {
             guard !resolved else { return (false, nil) }
             resolved = true
             self.value = value
@@ -522,9 +454,8 @@ private final class PendingReply: @unchecked Sendable {
         return won
     }
 
-    /// The answer, or nil at once when the waiting task is cancelled.
     func reply() async -> xpc_object_t? {
-        let box: MessageBox? = await withTaskCancellationHandler {
+        let box: XPCBox? = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 let ready: Bool = lock.withLock {
                     if resolved {
@@ -540,13 +471,6 @@ private final class PendingReply: @unchecked Sendable {
         } onCancel: {
             resolve(nil)
         }
-        return box?.message
-    }
-}
-
-private struct MessageBox: @unchecked Sendable {
-    let message: xpc_object_t
-    init(_ message: xpc_object_t) {
-        self.message = message
+        return box?.object
     }
 }

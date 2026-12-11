@@ -1,20 +1,8 @@
-import Darwin
 import Dispatch
 import XPC
 
-/// One authenticated client connection, relayed to `ighostvtd-io`.
-///
-/// Holds no session state and reads no request but its operation code:
-/// whatever the client sends goes to the child with this peer's id,
-/// whatever comes back for this id goes to the client. The exceptions:
-/// `goodbye`, after which the connection is the proxy's to close, the
-/// remote-access management operations, which go to `RemoteSupervisor`
-/// instead, and the MCP operations, which `MCPSupervisor` answers. The two
-/// helpers the network stands behind — the remote helper and the MCP server
-/// — may send none of the management operations, nor `shutdown`; the MCP
-/// server not `hostUpdate` either (a paired device's update goes through the
-/// remote helper), and of the MCP operations only its two consent questions
-/// and its client count.
+/// Relays one authenticated XPC peer to `IOSupervisor`, routing remote/MCP management operations to their supervisors
+/// and gating privileged operations away from network-facing helpers (`ighostvtd-remote`, `ighostvt-mcp`).
 final class PeerRelay: IOPeer {
     let peerID: UInt64
     private let connection: xpc_connection_t
@@ -61,10 +49,7 @@ final class PeerRelay: IOPeer {
             }
         }
         xpc_connection_activate(connection)
-        // After activation, so a suspend the supervisor applies on
-        // registration lands on an active connection; events reach `handle`
-        // on this queue, which is the one this runs on, so none arrive
-        // before the peer is registered.
+        // Register after activation so an initial input-backpressure suspend lands on an active connection.
         supervisor.register(self)
     }
 
@@ -81,15 +66,12 @@ final class PeerRelay: IOPeer {
         let isNetworkHelper = isRemoteHelper || mcpSender == .server
         let isManagement = Self.isRemoteManagement(operationCode)
             || operationCode == iGhostVTOperation.shutdown.rawValue
-            // A paired device's Check for Update comes through the remote
-            // helper; an MCP client has no business updating the host.
             || (mcpSender == .server && operationCode == iGhostVTOperation.hostUpdate.rawValue)
             || (isRemoteHelper && MCPSupervisor.isMCPOperation(operationCode))
         if isNetworkHelper, isManagement {
             DaemonFileLog.log("peer \(peerID): a network helper sent operation \(operationCode), refused")
             if let reply {
-                xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
-                xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.invalidRequest.rawValue)
+                XPCMessage.stampReply(reply, code: .invalidRequest)
                 xpc_connection_send_message(connection, reply)
             }
             return
@@ -143,8 +125,6 @@ final class PeerRelay: IOPeer {
         }
         xpc_connection_send_message(connection, event)
         guard byteCount > 0 else { return }
-        // Counted until libxpc has handed it to the kernel; the barrier
-        // runs on the connection's target queue, which is ours.
         supervisor.willSend(byteCount, to: peerID)
         let peerID = peerID
         let supervisor = supervisor
@@ -174,8 +154,7 @@ final class PeerRelay: IOPeer {
     private func invalidate() {
         guard isValid else { return }
         isValid = false
-        // libxpc requires every suspend balanced before the connection's
-        // last release; whatever it delivers meanwhile is dropped above.
+        // libxpc traps if a suspended connection is released without a balancing resume.
         resume()
         supervisor.peerGone(peerID)
         xpc_connection_cancel(connection)

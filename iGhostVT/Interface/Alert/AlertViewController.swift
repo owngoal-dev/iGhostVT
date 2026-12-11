@@ -6,19 +6,9 @@
 import SwiftUI
 import UIKit
 
-/// The app's replacement for `UIAlertController` (and the SwiftUI `.alert`
-/// that wraps it): the same `AlertCardView` that `SessionStatusOverlay` draws
-/// inline, presented over a dimmed pane with a cross-dissolve. Every action
-/// dismisses the alert before its handler runs.
-///
-/// Title and message are `String.LocalizationValue`, so call sites keep
-/// passing literals — including interpolated ones like `"Close “\(name)”?"`,
-/// whose key stays `Close “%@”?` — and localization keeps working implicitly,
-/// exactly as it did in `.alert`'s `LocalizedStringKey` positions.
+/// Modal replacement for `UIAlertController`, hosting `AlertCardView` over `AlertBackdrop`.
 final class AlertViewController: OverlayPanelController {
-    /// What the card says. Fixed for an ordinary alert; a running task's
-    /// alert (`init(content:actions:)`) changes it in place, and `close`
-    /// takes it down when the task is done.
+    /// Observable text/progress for alerts updated in place while a task runs.
     final class Content: ObservableObject {
         @Published var title: String
         @Published var message: String
@@ -35,14 +25,8 @@ final class AlertViewController: OverlayPanelController {
     private let actions: [AlertAction]
     private var hasAnswered = false
 
-    /// Runs when something other than a button takes the alert down — the
-    /// overview's panel it was presented on dismissed under it (⇧⌘\ under
-    /// a confirmation), or its window closed. Without it no action runs and
-    /// the presenter's slot stays busy for the window's life. The last
-    /// plain action by default, which is the cancel in every confirmation
-    /// (a remote tab's Terminate Session before it is `.filled`); an
-    /// alert whose plain answer does something (the relocation prompt's
-    /// Quit) sets its own.
+    /// Runs if dismissed without tapping a button (e.g. parent dismissal or window close);
+    /// defaults to the last `.normal` action.
     var onDismissUnanswered: (() -> Void)?
 
     convenience init(
@@ -56,8 +40,6 @@ final class AlertViewController: OverlayPanelController {
         )
     }
 
-    /// An alert whose text and progress follow `content`. Localize its
-    /// strings where they are set.
     init(content: Content, actions: [AlertAction]) {
         self.content = content
         self.actions = actions
@@ -75,10 +57,7 @@ final class AlertViewController: OverlayPanelController {
         install(AlertPane(content: content, actions: dismissing))
     }
 
-    /// Takes the alert down with no action run, for a task that finished on
-    /// its own; `completion` follows once it is gone. One still on its way
-    /// in is let arrive first — a dismissal sent mid-presentation is dropped
-    /// — and one never presented stays that way (`wantsPresentation`).
+    /// Dismisses without running an action; defers if mid-presentation because UIKit drops in-flight dismissals.
     func close(then completion: (() -> Void)? = nil) {
         hasAnswered = true
         if isBeingPresented, let coordinator = transitionCoordinator {
@@ -98,12 +77,8 @@ final class AlertViewController: OverlayPanelController {
         !hasAnswered
     }
 
-    /// Posted as an alert leaves the screen, answered or not: what a request
-    /// waiting for its window to be free (`RelayImport`) listens for.
     static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
 
-    /// Whether `window` shows an alert that is not on its way out — at any
-    /// depth, above a sheet or the switcher's cover included.
     static func isShowing(in window: UIWindow) -> Bool {
         var controller = window.rootViewController?.presentedViewController
         while let current = controller {
@@ -137,16 +112,13 @@ private struct AlertPane: View {
     let actions: [AlertAction]
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
+        AlertBackdrop {
             AlertCardView(
                 title: content.title,
                 message: content.message,
                 actions: actions,
                 progress: content.progress,
             )
-            .padding(DS.Padding.l)
         }
     }
 }

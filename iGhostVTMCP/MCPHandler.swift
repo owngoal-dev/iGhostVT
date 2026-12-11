@@ -7,14 +7,10 @@ final class MCPHandler {
 
     private let backend: ShellBackend
     private let allowAllSessions: Bool
-    private let serverVersion: String
-    private let lock = NSLock()
-    private var activeSessions: Set<String> = []
 
-    init(backend: ShellBackend, allowAllSessions: Bool, serverVersion: String = "1.0.0") {
+    init(backend: ShellBackend, allowAllSessions: Bool) {
         self.backend = backend
         self.allowAllSessions = allowAllSessions
-        self.serverVersion = serverVersion
     }
 
     func handle(_ request: HTTPRequest) -> HTTPResponse {
@@ -22,11 +18,6 @@ final class MCPHandler {
         case "POST":
             return handlePost(request)
         case "DELETE":
-            if let sid = request.header("mcp-session-id") {
-                lock.lock()
-                activeSessions.remove(sid)
-                lock.unlock()
-            }
             return HTTPResponse(status: 204)
         case "GET":
             return HTTPResponse.text("SSE stream not offered; use POST /mcp", status: 405, extraHeaders: [("Allow", "POST, DELETE")])
@@ -54,14 +45,10 @@ final class MCPHandler {
 
         switch method {
         case "initialize":
-            let requestedVersion = params["protocolVersion"] as? String
-            let negotiated = (requestedVersion != nil && Self.supportedProtocolVersions.contains(requestedVersion!))
-                ? requestedVersion!
-                : Self.defaultProtocolVersion
+            let negotiated = (params["protocolVersion"] as? String).flatMap {
+                Self.supportedProtocolVersions.contains($0) ? $0 : nil
+            } ?? Self.defaultProtocolVersion
             let sessionID = OAuthStore.randomURLSafeToken(byteCount: 16)
-            lock.lock()
-            activeSessions.insert(sessionID)
-            lock.unlock()
             return rpcResult(
                 id: requestID,
                 result: [
@@ -71,7 +58,7 @@ final class MCPHandler {
                     ],
                     "serverInfo": [
                         "name": "ighostvt-mcp",
-                        "version": serverVersion,
+                        "version": "1.0.0",
                     ],
                 ],
                 extraHeaders: [("Mcp-Session-Id", sessionID)],

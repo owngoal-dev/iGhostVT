@@ -4,22 +4,9 @@
 //
 
 import CryptoKit
-import Foundation
 import UIKit
 
-/// Check for Updates: asks GitHub for the latest release and, when it is
-/// newer than this copy, downloads the one file of it that fits this
-/// install. On a device that is the deb for this bootstrap — Settings ▸
-/// Advanced, an alert with the progress and Cancel while it runs, then the
-/// share sheet, which hands the package to a package manager before the APT
-/// repository serves it. On the Mac the helper installs the update itself
-/// (`HostUpdateFlow`, `MacUpdater`); only a copy that cannot update itself
-/// gets the notarized zip in Downloads, shown in the Finder. Any other
-/// answer is an alert. Nothing is installed or spawned by the app.
-///
-/// Files are found by their release asset names, the ones `Scripts/release.sh`
-/// checks, and kept only when their bytes match the SHA-256 GitHub reports
-/// for the asset.
+/// Checks GitHub for newer releases, verifies asset SHA-256 digests, and hands off downloads (or delegates to `HostUpdateFlow` on Mac).
 @MainActor
 final class UpdateCheck: ObservableObject {
     static let shared = UpdateCheck()
@@ -64,14 +51,6 @@ final class UpdateCheck: ObservableObject {
         #endif
     }
 
-    /// Runs a check. `window` is where its alerts go; the Mac's menu item
-    /// has none and uses the key window.
-    ///
-    /// On the Mac the helper does it (`HostUpdateFlow`): it checks, and on
-    /// the person's word installs the notarized copy over this one and has
-    /// the app relaunch. A copy that cannot update itself — ad-hoc signed,
-    /// installed by an administrator — or a helper that does not answer
-    /// falls back to the download below.
     func check(in window: UIWindow? = nil) {
         guard work == nil else { return }
         #if targetEnvironment(macCatalyst)
@@ -79,7 +58,7 @@ final class UpdateCheck: ObservableObject {
             phase = .checking
             HostUpdateFlow.run(
                 endpoint: .local,
-                in: window ?? Self.keyWindow,
+                in: window ?? HostUpdateFlow.keyWindow,
                 unsupported: { [weak self] reason in
                     AppLog.info(.app, "update check: the helper does not install here (\(reason ?? "no answer")); downloading instead")
                     self?.download(in: window)
@@ -142,11 +121,11 @@ final class UpdateCheck: ObservableObject {
     // MARK: - The check
 
     private func run() async throws -> Outcome {
-        let installed = Self.installedVersion
+        let installed = ReleaseVersion.installed?.id ?? "0"
         let release = try await Self.latestRelease()
         let latest = release.version
         AppLog.info(.app, "update check: latest \(release.tagName), installed \(installed)")
-        guard Self.isVersion(latest, newerThan: installed) else {
+        guard ReleaseVersion.isVersion(latest, newerThan: installed) else {
             return .upToDate(version: installed)
         }
         guard let name = Self.assetName(for: latest),
@@ -194,8 +173,6 @@ final class UpdateCheck: ObservableObject {
 
     // MARK: - Showing it
 
-    /// The application menu item's title on the Mac: the check's progress
-    /// while one runs (`AppDelegate.validate`).
     var menuTitle: String {
         switch phase {
         case .idle:
@@ -203,24 +180,17 @@ final class UpdateCheck: ObservableObject {
         case .checking:
             String(localized: "Checking for Updates…")
         case let .downloading(_, fraction):
-            String(localized: "Downloading Update… \(Self.percent(fraction))")
+            String(localized: "Downloading Update… \(fraction.formatted(.percent.precision(.fractionLength(0))))")
         }
     }
 
     private func showPhase() {
         guard let progressContent, case let .downloading(version, fraction) = phase else { return }
         progressContent.title = String(localized: "Downloading iGhostVT \(version)")
-        progressContent.message = Self.percent(fraction)
+        progressContent.message = fraction.formatted(.percent.precision(.fractionLength(0)))
         progressContent.progress = .fraction(fraction)
     }
 
-    private static func percent(_ fraction: Double) -> String {
-        fraction.formatted(.percent.precision(.fractionLength(0)))
-    }
-
-    /// The progress alert goes first — then a download goes straight to
-    /// the share sheet (the Finder on the Mac), and any other answer into
-    /// an alert of its own. Cancelled, nothing follows.
     private func finish(with outcome: Outcome?, in window: UIWindow?) {
         let alert = progressAlert
         progressAlert = nil
@@ -235,7 +205,7 @@ final class UpdateCheck: ObservableObject {
                 #endif
                 return
             }
-            Self.alert(for: outcome).present(in: window ?? Self.keyWindow)
+            Self.alert(for: outcome).present(in: window ?? HostUpdateFlow.keyWindow)
         }
         if let alert {
             alert.close(then: next)
@@ -278,16 +248,7 @@ final class UpdateCheck: ObservableObject {
         }
     }
 
-    private static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
-    }
-
-    /// Built off the main actor on purpose: URLSession calls the completion,
-    /// and KVO the observer, on threads of their own, and a closure formed in
-    /// a main-actor method traps there under Swift 6's isolation checks.
+    /// Nonisolated so URLSession and KVO closures don't inherit `@MainActor` isolation and trap off-main in Swift 6.
     private nonisolated static func makeDownload(
         _ asset: Asset,
         sha256: String,
@@ -371,20 +332,6 @@ final class UpdateCheck: ObservableObject {
         }
     }
 
-    // MARK: - Versions
-
-    /// This copy's release id, `1.6.43-456`: the marketing version and the
-    /// build, since a routine release raises only the build.
-    nonisolated static var installedVersion: String {
-        ReleaseVersion.installed?.id ?? "0"
-    }
-
-    /// Release ids (or tags) by marketing version, then build; a tag from
-    /// before the build joined it is build 0. Anything else is not newer.
-    nonisolated static func isVersion(_ candidate: String, newerThan installed: String) -> Bool {
-        ReleaseVersion.isVersion(candidate, newerThan: installed)
-    }
-
     // MARK: - The file
 
     private nonisolated static func assetName(for version: String) -> String? {
@@ -396,13 +343,7 @@ final class UpdateCheck: ObservableObject {
     }
 
     #if !targetEnvironment(macCatalyst)
-        /// The package this install came from, read off where the app sits:
-        /// under rootless the bundle is inside the directory `/var/jb`
-        /// resolves to (usually through a symlink, so canonical against
-        /// canonical, as `RuntimeEnvironment` compares them); under roothide
-        /// it is in a jbroot's `Applications`. Nil anywhere else — the
-        /// Simulator, a development install — where no package fits. Debug
-        /// builds take `UpdateCheck.packageArchitecture` from the defaults.
+        /// Detects rootless (`/var/jb`) vs roothide (`<jbroot>/Applications`) via canonical paths; nil on Simulator/dev installs.
         nonisolated static var packageArchitecture: String? {
             #if DEBUG
                 if let forced = UserDefaults.standard.string(forKey: "UpdateCheck.packageArchitecture") {
@@ -485,12 +426,7 @@ final class UpdateCheck: ObservableObject {
     }
 
     #if targetEnvironment(macCatalyst)
-        /// Marked the way a browser marks a download, so the app inside goes
-        /// through Gatekeeper on its first open — for this zip, the
-        /// notarization check. The key is spelled out because
-        /// `NSURLQuarantinePropertiesKey` is marked unavailable on iOS and
-        /// Catalyst inherits that, though the Foundation underneath is the
-        /// Mac's and honours it.
+        /// Sets web-download quarantine so Gatekeeper checks notarization on first open (key spelled out as it's unavailable in Catalyst headers).
         private nonisolated static func quarantine(_ file: URL, source: URL, origin: URL?) {
             var properties: [String: Any] = [
                 "LSQuarantineAgentName": "iGhostVT",
@@ -505,9 +441,8 @@ final class UpdateCheck: ObservableObject {
             }
         }
 
-        /// The file selected in a Finder window. NSWorkspace is AppKit's, so
-        /// it is reached through the runtime, as `MacLaunchAgent` does.
-        static func reveal(_ file: URL) {
+        /// Reveals `file` in Finder via AppKit's `NSWorkspace` runtime lookup.
+        private static func reveal(_ file: URL) {
             guard let workspaceClass = NSClassFromString("NSWorkspace") as? NSObject.Type,
                   let workspace = workspaceClass
                   .perform(NSSelectorFromString("sharedWorkspace"))?

@@ -1,8 +1,6 @@
 import Foundation
 
-/// How a version mismatch between two devices is put into words: which
-/// device runs what, and that both have to run the same. Versions are named
-/// by their release line (`1.4`): the patch never decides it.
+/// User-facing release-line version mismatch strings.
 enum RemoteVersionText {
     /// `theirs` empty: a device older than the rule, which does not say.
     /// `name` nil: "the other device".

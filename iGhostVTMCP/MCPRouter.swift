@@ -1,17 +1,8 @@
 import Darwin
 import Foundation
 
-/// Top-level HTTP router connecting OAuth 2.1 endpoints, Origin checks, and MCP.
-///
-/// The server is reached by whatever name the client was given — the
-/// loopback address on this device, `<name>.local` or an address from
-/// another one — and OAuth's discovery has to name the server back the
-/// same way, or a client refuses metadata whose issuer is not the server it
-/// asked. So the issuer is read off each request's `Host`, and only a name
-/// this server can be reached by on its own is taken: an IP address,
-/// `localhost`, or a `.local` name. A web page whose DNS name was pointed
-/// at this device (DNS rebinding) arrives under its own name and is turned
-/// away before anything is read.
+/// HTTP router for OAuth 2.1 and MCP. Derives issuer from `Host` (restricted to
+/// IP, `localhost`, or `.local`) so LAN clients accept metadata while blocking DNS rebinding.
 final class MCPRouter {
     let oauth: OAuthStore
     let mcp: MCPHandler
@@ -72,10 +63,7 @@ final class MCPRouter {
         }
     }
 
-    /// `http://` and the request's `Host` as sent — port and letter case
-    /// included, since a client may compare the issuer with the address it
-    /// was given as a string; the loopback address when there is none
-    /// (HTTP/1.0). Nil for a name this server is not reached by.
+    /// Preserves the request's `Host` verbatim (case and port) for issuer matching; nil if disallowed.
     private func issuer(for request: HTTPRequest) -> String? {
         guard let host = request.header("host"), !host.isEmpty else {
             return "http://127.0.0.1:\(port)"

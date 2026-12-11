@@ -1,24 +1,21 @@
 import Combine
 import SwiftUI
 
-/// An update replaced the running copy (`ExecutableWatch`), so this is old
-/// code against a daemon the package's postinst has already restarted. The
-/// app asks rather than quits: a shell may be in the middle of something.
+/// Tracks when the running binary was replaced on disk (`ExecutableWatch`) so the user is prompted to relaunch.
 @MainActor
 final class UpdateNotice: ObservableObject {
     static let shared = UpdateNotice()
     @Published var isPending = false
-    /// The Mac's own update replaced this copy and the app is already on its
-    /// way to the new one (`MacLaunchAgent`): nothing to ask.
+    /// Set by `MacLaunchAgent` during self-update relaunch to suppress the prompt.
     var isRelaunching = false
 }
 
 extension View {
     func updatePrompt(_ notice: UpdateNotice) -> some View {
         modifier(WindowAlertPresenter(
-            requests: notice.$isPending.map { $0 ? UpdateRequest() : nil },
+            when: notice.$isPending,
             onFinish: { notice.isPending = false },
-            makeAlert: { _, finish in
+            makeAlert: { finish in
                 AlertViewController(
                     title: "iGhostVT Was Updated",
                     message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
@@ -34,5 +31,3 @@ extension View {
         ))
     }
 }
-
-private struct UpdateRequest {}

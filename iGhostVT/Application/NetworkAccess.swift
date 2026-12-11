@@ -5,23 +5,9 @@
 
 import Foundation
 
-/// The app's own network: CoreTelephony's per-app data policy, the switch
-/// Settings calls Wireless Data — WLAN & Cellular on a device sold in China,
-/// where it holds Wi-Fi as well as cellular. An app a package manager
-/// installed is never asked about it, and where the system holds it denied,
-/// everything the app dials fails as if there were no network: a paired
-/// device, direct or through the relay, and Check for Updates. The policy is
-/// keyed by bundle id, so it never binds the daemon or its helpers, which
-/// are not apps — this device's own host side keeps working either way.
-///
-/// Once a launch, off the main thread, the app reads its policy and, unless
-/// Wi-Fi and cellular are both allowed already, allows both, as Apelin
-/// (`NetworkAccess`) and Irisin (`CellularPolicy`) do for themselves and
-/// icli's `app network repair` does for another app; a change, or a refusal,
-/// is in the journal. CoreTelephony asks for
-/// `com.apple.CommCenter.fine-grained` (`spi`, `data-allowed-write`), which
-/// the packager requires. Ghost Remote carries no entitlement and needs
-/// none: installed as any other app is, it gets the system's own question.
+/// Ensures CoreTelephony allows Wi-Fi and cellular data for package-installed builds
+/// (China-region devices can hold both denied without ever prompting). Requires
+/// `com.apple.CommCenter.fine-grained` (`spi`, `data-allowed-write`).
 enum NetworkAccess {
     private static let cellular = "kCTCellularDataUsagePolicy"
     private static let wifi = "kCTWiFiDataUsagePolicy"
@@ -45,7 +31,6 @@ enum NetworkAccess {
         #endif
     }
 
-    /// What was changed or went wrong; nil when both were allowed already.
     private static func allow(_ bundleID: String) -> (failed: Bool, note: String)? {
         guard let handle = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_NOW),
               let create = dlsym(handle, "_CTServerConnectionCreate"),
@@ -56,7 +41,6 @@ enum NetworkAccess {
             .takeRetainedValue()
         else { return (true, "data policy: CoreTelephony did not answer") }
 
-        // a policy that cannot be read is written all the same, as Irisin does
         var copied: Unmanaged<CFDictionary>?
         let read = unsafeBitCast(copy, to: CopyPolicy.self)(connection, bundleID as CFString, &copied)
         let policy = read == 0 ? (copied?.takeRetainedValue() as? [String: Any]) ?? [:] : nil

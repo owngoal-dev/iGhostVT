@@ -1,15 +1,7 @@
 import Combine
 import UIKit
 
-/// Updating paired Macs from the Mac's Accessible Devices, several at once:
-/// every chosen device is asked to check, the person confirms once for all
-/// that have an update, and each then downloads, checks and installs on its
-/// own (`MacUpdater`), its progress on its own row. A device that is up to
-/// date, or cannot update itself, says so on its row and is left alone.
-///
-/// The Mac does the work and this only asks, as `HostUpdateFlow` does for
-/// one device in alerts; it outlives the sheet, so closing it stops
-/// nothing, and opening it again shows where each device is.
+/// Coordinates batch self-updates across paired Macs, surviving sheet dismissal.
 @MainActor
 final class HostUpdateBatch: ObservableObject {
     static let shared = HostUpdateBatch()
@@ -17,22 +9,16 @@ final class HostUpdateBatch: ObservableObject {
     enum Phase: Equatable {
         case checking
         case upToDate(version: String)
-        /// Found and waiting for the person's go, or left for later.
         case available(version: String)
-        /// The host cannot update itself; `message` says why, in its words.
         case unsupported(message: String)
         case downloading(version: String, fraction: Double)
         case verifying(version: String)
         case installing(version: String)
-        /// In place; the host's iGhostVT is restarting.
         case restarting(version: String)
         case updated(version: String)
-        /// It stopped answering after the swap and has not come back yet:
-        /// most likely still restarting.
         case unconfirmed(version: String)
         case failed(message: String)
 
-        /// Still moving: the row shows progress and the batch waits.
         var isBusy: Bool {
             switch self {
             case .checking, .downloading, .verifying, .installing, .restarting: true
@@ -42,18 +28,11 @@ final class HostUpdateBatch: ObservableObject {
     }
 
     @Published private(set) var phases: [String: Phase] = [:]
-    /// Each host's current run: a newer run retires the one before, whose
-    /// asks then change nothing.
     private var runs: [String: Int] = [:]
     private var nextRun = 0
-    /// A check is running, or its confirmation is up: a second one would
-    /// take that alert's place, and alerts do not stack.
     @Published private(set) var isAsking = false
-    /// Which check `isAsking` belongs to.
     private var asking = 0
-    /// The confirmation on its way or on screen. Held here: the presenter
-    /// keeps only a weak reference while another alert is up, and an alert
-    /// nothing held was gone by the time it could show.
+    /// Retained here because the alert queue only holds a weak reference while waiting for another alert.
     private var confirmation: AlertViewController?
     private var observer: NSObjectProtocol?
 
@@ -326,41 +305,23 @@ final class HostUpdateBatch: ObservableObject {
         phases[hostID] = .unconfirmed(version: version)
     }
 
-    /// Asks again until the state settles, keeping the row in step. Nil
-    /// when the host stops answering (two misses in a row) or the run was
-    /// retired. `untilInstalling` returns as soon as the host is
-    /// installing, for a check that should not wait for it.
     private func follow(
         _ hostID: String,
         run: Int,
         _ first: HostUpdateStatus?,
         untilInstalling: Bool = false,
     ) async -> HostUpdateStatus? {
-        var status = first
-        var misses = 0
-        while isCurrent(hostID, run) {
-            if let status, !status.state.isBusy || untilInstalling && Self.isInstalling(status.state) {
-                return status
-            }
-            if let status {
-                misses = 0
-                show(status, for: hostID)
-            } else {
-                misses += 1
-                if misses >= 2 {
-                    return nil
-                }
-            }
-            try? await Task.sleep(nanoseconds: pollInterval)
-            guard isCurrent(hostID, run) else { break }
-            status = await HostUpdateClient.ask(at: .remote(hostID: hostID))
-        }
-        return nil
+        await HostUpdateClient.follow(
+            first,
+            at: .remote(hostID: hostID),
+            interval: { self.pollInterval },
+            shouldContinue: { self.isCurrent(hostID, run) },
+            isSettled: { !$0.state.isBusy || (untilInstalling && Self.isInstalling($0.state)) },
+            onUpdate: { self.show($0, for: hostID) },
+        )
     }
 
-    /// Every ask is a connection of its own, through the relay as often as
-    /// not, and the relay takes 60 a host's address in ten seconds: the
-    /// more devices are followed, the slower each one is asked.
+    /// Scales poll spacing with concurrent hosts to stay under the relay's 60 req/10s rate limit.
     private var pollInterval: UInt64 {
         let followed = max(phases.values.filter(\.isBusy).count, 1)
         let seconds = max(1.0, 0.4 * Double(followed))

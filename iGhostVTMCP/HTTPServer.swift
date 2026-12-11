@@ -1,4 +1,3 @@
-import Darwin
 import Dispatch
 import Foundation
 import Network
@@ -139,12 +138,7 @@ struct HTTPResponse {
     }
 }
 
-/// Minimal HTTP/1.1 server built on Network.framework (zero third-party deps).
-///
-/// It listens on every address this device has, so an app on another device
-/// on the local network can reach it, and serves only a peer on the local
-/// network or this device (`RemoteNetwork.isLocal`): a Mac with a public
-/// address takes no request from the internet, and neither does a tunnel.
+/// Minimal HTTP/1.1 server built on Network.framework; serves only loopback and LAN peers (`RemoteNetwork.isLocal`).
 final class LocalHTTPServer {
     private static let maxHeaderBytes = 32 * 1024
     private static let maxBodyBytes = 2 * 1024 * 1024

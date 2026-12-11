@@ -10,34 +10,87 @@ private func ighostvtCreateMachServiceConnection(
     _ flags: UInt64,
 ) -> xpc_connection_t?
 
-/// What carries the daemon protocol for a transport: the local daemon's
-/// XPC connection, or a TLS link to another device's `ighostvtd-remote`.
-/// Both carry the same dictionaries, so `XPCDaemonTransport` — opening,
-/// attaching, replay, input, resizing — is the same for a remote tab.
-///
-/// Everything is delivered on the queue the link was made with: replies,
-/// events, and the one `lost`. A link that dies answers every reply still
-/// outstanding with an empty dictionary, which reads as `operationFailed`.
+/// Daemon protocol link: local XPC or remote TLS (`ighostvtd-remote`).
+/// Delivers all replies, events, and `.lost` on the link's queue; a dead link
+/// answers pending replies with an empty dictionary (`operationFailed`).
 protocol DaemonLink: AnyObject, Sendable {
     func activate(_ handler: @escaping @Sendable (DaemonLinkEvent) -> Void)
     func send(_ message: xpc_object_t)
     func send(_ message: xpc_object_t, reply: @escaping @Sendable (xpc_object_t) -> Void)
-    /// Stops delivering what arrives, and lets the sender feel it — the
-    /// local daemon's proxy stops reading its socket, a remote host's TCP
-    /// stops being drained — until resumed. Callable from any thread; from
-    /// the link's own queue, in the middle of a delivery, no later one
-    /// arrives until resumed.
+    /// Pauses delivery and exerts backpressure on the sender until resumed.
+    /// Callable from any thread, including mid-delivery on the link's queue.
     func setReceivingPaused(_ paused: Bool)
     func cancel()
 }
 
 enum DaemonLinkEvent: @unchecked Sendable {
     case message(xpc_object_t)
-    /// The link died out from under its owner. Not delivered for `cancel`.
+    /// Link died unexpectedly (not emitted for `cancel()`).
     case lost
 }
 
-/// Where a transport's daemon is.
+struct XPCBox: @unchecked Sendable {
+    let object: xpc_object_t
+    init(_ object: xpc_object_t) {
+        self.object = object
+    }
+}
+
+enum XPCWire {
+    static func message(_ operation: iGhostVTOperation, sessionID: UInt64? = nil) -> xpc_object_t {
+        let message = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
+        xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, operation.rawValue)
+        if let sessionID {
+            xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
+        }
+        return message
+    }
+
+    static func validReplyCode(of reply: xpc_object_t) -> iGhostVTReplyCode? {
+        guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
+              xpc_dictionary_get_uint64(reply, iGhostVTWireKey.version) == iGhostVTProtocol.version
+        else { return nil }
+        return iGhostVTReplyCode(rawValue: xpc_dictionary_get_int64(reply, iGhostVTWireKey.code))
+    }
+
+    static func replyCode(of reply: xpc_object_t) -> iGhostVTReplyCode {
+        validReplyCode(of: reply) ?? .operationFailed
+    }
+
+    static func string(_ key: String, in dictionary: xpc_object_t) -> String? {
+        withExtendedLifetime(dictionary) {
+            guard xpc_get_type(dictionary) == iGhostVTXPC.typeDictionary,
+                  let value = xpc_dictionary_get_string(dictionary, key)
+            else { return nil }
+            return String(cString: value)
+        }
+    }
+
+    static func data(_ key: String, in dictionary: xpc_object_t) -> Data? {
+        withExtendedLifetime(dictionary) {
+            guard xpc_get_type(dictionary) == iGhostVTXPC.typeDictionary else { return nil }
+            var count = 0
+            guard let bytes = xpc_dictionary_get_data(dictionary, key, &count),
+                  count <= iGhostVTProtocol.maximumMessageDataByteCount
+            else { return nil }
+            return Data(bytes: bytes, count: count)
+        }
+    }
+
+    static func setData<B: ContiguousBytes>(_ value: B, _ key: String, in dictionary: xpc_object_t) {
+        value.withUnsafeBytes { buffer in
+            // Non-null sentinel required by XPC when storing a 0-byte value.
+            xpc_dictionary_set_data(
+                dictionary,
+                key,
+                buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!,
+                buffer.count,
+            )
+        }
+    }
+}
+
 enum DaemonEndpoint: Sendable, Equatable {
     case local
     case remote(hostID: String)
@@ -49,8 +102,11 @@ enum DaemonEndpoint: Sendable, Equatable {
         return false
     }
 
-    /// A fresh link to the endpoint, `nil` when there is no way to reach it
-    /// at all (no daemon service, a host that is not paired).
+    var remoteHostName: String? {
+        guard case let .remote(hostID) = self else { return nil }
+        return PairedRemoteHostStore.host(id: hostID)?.displayName
+    }
+
     func makeLink(queue: DispatchQueue) -> DaemonLink? {
         switch self {
         case .local:
@@ -58,6 +114,92 @@ enum DaemonEndpoint: Sendable, Equatable {
         case let .remote(hostID):
             RemoteDaemonLink(hostID: hostID, queue: queue)
         }
+    }
+
+    /// Runs a one-shot `hello` + `operation` request over a fresh link.
+    func request<Value: Sendable>(
+        _ operation: iGhostVTOperation,
+        queueLabel: String = "wiki.qaq.ighostvt.client.request",
+        timeout: TimeInterval = 6,
+        configure: (xpc_object_t) -> Void = { _ in },
+        onHelloFailure: (@Sendable (xpc_object_t) -> Value?)? = nil,
+        decode: @escaping @Sendable (xpc_object_t) -> Value?,
+        completion: @escaping @Sendable (Value?) -> Void,
+    ) {
+        let message = XPCWire.message(operation)
+        configure(message)
+        let box = XPCBox(message)
+        let queue = DispatchQueue(label: queueLabel, qos: .userInitiated)
+        let finished = FinishOnce<Value?>(completion)
+        guard let link = makeLink(queue: queue) else {
+            finished.finish(nil)
+            return
+        }
+        link.activate { event in
+            if case .lost = event, finished.finish(nil) {
+                link.cancel()
+            }
+        }
+        queue.asyncAfter(deadline: .now() + timeout) {
+            if finished.finish(nil) {
+                link.cancel()
+            }
+        }
+        link.send(XPCWire.message(.hello)) { reply in
+            guard XPCWire.replyCode(of: reply) == .success else {
+                let fallback = onHelloFailure?(reply)
+                link.cancel()
+                finished.finish(fallback)
+                return
+            }
+            link.send(box.object) { reply in
+                let value = decode(reply)
+                link.cancel()
+                finished.finish(value)
+            }
+        }
+    }
+
+    func request<Value: Sendable>(
+        _ operation: iGhostVTOperation,
+        queueLabel: String = "wiki.qaq.ighostvt.client.request",
+        timeout: TimeInterval = 6,
+        configure: (xpc_object_t) -> Void = { _ in },
+        onHelloFailure: (@Sendable (xpc_object_t) -> Value?)? = nil,
+        decode: @escaping @Sendable (xpc_object_t) -> Value?,
+    ) async -> Value? {
+        await withCheckedContinuation { continuation in
+            request(
+                operation,
+                queueLabel: queueLabel,
+                timeout: timeout,
+                configure: configure,
+                onHelloFailure: onHelloFailure,
+                decode: decode,
+            ) { value in
+                continuation.resume(returning: value)
+            }
+        }
+    }
+}
+
+private final class FinishOnce<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completion: (@Sendable (Value) -> Void)?
+
+    init(_ completion: @escaping @Sendable (Value) -> Void) {
+        self.completion = completion
+    }
+
+    @discardableResult
+    func finish(_ value: Value) -> Bool {
+        let completion = lock.withLock { () -> (@Sendable (Value) -> Void)? in
+            defer { self.completion = nil }
+            return self.completion
+        }
+        guard let completion else { return false }
+        completion(value)
+        return true
     }
 }
 
@@ -69,13 +211,11 @@ final class XPCDaemonLink: DaemonLink, @unchecked Sendable {
     private let lock = NSLock()
     private var isCancelled = false
     private var isActivated = false
-    /// `xpc_connection_suspend` is in force. Balanced before the connection
-    /// is cancelled: libxpc aborts on a suspended connection released.
+    /// Must be resumed before cancel: libxpc aborts if a suspended connection is released.
     private var isSuspended = false
 
     init?(queue: DispatchQueue) {
-        // Ghost Remote has no daemon of its own, and its sandbox would
-        // refuse the lookup anyway.
+        // Ghost Remote has no local daemon.
         guard !AppEdition.isRemoteOnly,
               let connection = iGhostVTProtocol.serviceName.withCString({
             ighostvtCreateMachServiceConnection($0, queue, 0)
@@ -133,37 +273,20 @@ final class XPCDaemonLink: DaemonLink, @unchecked Sendable {
 
 // MARK: - Remote
 
-/// The daemon of a paired device, through its `ighostvtd-remote`.
-///
-/// TLS with this device's key for that host — so only the host that holds
-/// the key completes the handshake — and the first `hello` gains the
-/// device's id and its proof over the session's exporter secret, which is
-/// how the host knows which device this is (`RemoteAccess`). Everything
-/// else is the local protocol, framed (`RemoteFrameConnection`).
-///
-/// The host is reached one of two ways: straight, at the address Bonjour
-/// gives or the one it last answered at, or through the relay
-/// (`Relay/PROTOCOL.md`), which splices the same TLS to it by SNI. With a
-/// relay configured both are tried, the direct one first and the relay a
-/// moment later — sooner when the direct one fails outright — and the
-/// first to finish its handshake is the link; the other is dropped. The
-/// path is not changed under a live link: the next connection tries again,
-/// and is back on the local network as soon as that answers first.
+/// Framed TLS-PSK link to a paired device's `ighostvtd-remote`, racing direct and relay paths.
 final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private let hostID: String
     private let host: PairedRemoteHost
     private let queue: DispatchQueue
     private var frames: RemoteFrameConnection?
-    private var winningPath: Path?
+    private var isViaRelay = false
     private var handler: (@Sendable (DaemonLinkEvent) -> Void)?
     private var pendingReplies: [UInt64: @Sendable (xpc_object_t) -> Void] = [:]
     private var nextTag: UInt64 = 1
-    /// Sent before TLS was up; they leave, in order, once it is.
     private var queuedBeforeReady: [(tag: UInt64, message: xpc_object_t)] = []
     private var isReady = false
     private var isFinished = false
-    /// The host is known to run another iGhostVT: nothing is dialled, and
-    /// the hello is answered here with what the host would have said.
+    /// Known version mismatch: skip dialling and synthesize the hello refusal locally.
     private var refusedVersion: String?
 
     private enum Path {
@@ -178,26 +301,18 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
-    /// When the host last sent anything, for the relayed link's heartbeat
-    /// and the question asked when the network changes.
     private var lastHeard = Date()
-    /// When this side last sent anything. The host drops a relayed device
-    /// it has not heard from in `RemoteAccess.deviceSilenceLimit`, and a
-    /// download — `sz`, a long `cat` — is all host to device: the app hears
-    /// plenty and says nothing, so the quiet it has to break is its own.
+    /// Tracked alongside `lastHeard`: the host drops a silent relayed client even during one-way downloads.
     private var lastSent = Date()
     private var pathObserver: NSObjectProtocol?
 
-    /// Connections still racing, and the paths not tried yet.
     private var attempts: [RemoteFrameConnection] = []
     private var untried: [(path: Path, delay: TimeInterval)] = []
     private var launchGeneration = 0
 
-    /// Set while the owner cannot take more (`setReceivingPaused`), and
-    /// applied to the link that wins the race. Confined to `queue`.
+    /// Confined to `queue`.
     private var isReceivingPaused = false
-    /// Marks `queue`, so a pause asked for in the middle of a delivery is
-    /// applied before the next frame rather than after the batch.
+    /// Identifies `queue` so mid-delivery pauses apply synchronously before the next frame.
     private let queueKey = DispatchSpecificKey<Void>()
 
     init?(hostID: String, queue: DispatchQueue) {
@@ -238,25 +353,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
-    /// Which paths, in which order, and how long each waits for the one
-    /// before it. Bonjour seeing the host makes the direct path all but
-    /// certain, so the relay waits a second (it can still see a host that
-    /// left, or an access point that keeps clients apart); a remembered
-    /// address is a guess, and the relay waits 300 ms.
-    ///
-    /// The relay goes first only while the direct path is known not to
-    /// answer — it failed in the last few minutes — so the list and the
-    /// menus, which connect every half minute away from home, do not dial
-    /// a dead address every time. Never because the relay merely won: that
-    /// was remembered once, and a relay that went first kept winning, kept
-    /// the memory fresh, and held a host on the local network behind the
-    /// relay for as long as anything connected. And never while Bonjour
-    /// sees the host here.
+    /// Orders candidate paths and stagger delays. Relay leads only when direct failed recently and Bonjour does not see the host.
     private static func plan(hostID: String, host: PairedRemoteHost) -> [(path: Path, delay: TimeInterval)] {
         #if DEBUG
-            // `Scripts/remote-lab`: a simulator shares the Mac's network,
-            // where Bonjour always sees the host, so a bad relay path is
-            // only ever tested with the direct one taken away.
             if UserDefaults.standard.bool(forKey: "RemoteLab.relayOnly") {
                 return RelayConfigurationStore.current.map { [(.relay($0), 0)] } ?? []
             }
@@ -319,7 +418,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private func won(_ winner: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
         frames = winner
-        winningPath = path
+        isViaRelay = path.isRelay
         if isReceivingPaused {
             winner.setReceivingPaused(true)
         }
@@ -356,14 +455,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
         attempts.removeAll { $0 === attempt }
         AppLog.info(.transport, "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed: \(reason)")
-        // Only a direct attempt that failed on its own counts: one that lost
-        // the race was closed without this callback.
+        // Only an organic direct failure counts; race losers have `onClosed` cleared.
         if !path.isRelay {
             RemotePathMemory.noteDirectFailed(forHostID: hostID)
         }
         guard frames == nil else { return }
         if !untried.isEmpty {
-            // No point waiting out the head start of a path that is gone.
             if attempts.isEmpty {
                 launchNext()
             }
@@ -432,7 +529,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private func ready() {
         guard let frames else { return }
         isReady = true
-        PairedRemoteHostStore.noteReached(frames.connection, forHostID: hostID, viaRelay: winningPath?.isRelay == true)
+        PairedRemoteHostStore.noteReached(frames.connection, forHostID: hostID, viaRelay: isViaRelay)
         let queued = queuedBeforeReady
         queuedBeforeReady.removeAll()
         for item in queued {
@@ -449,31 +546,18 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             }
             let proof = RemoteDeviceProof.make(key: host.deviceKey, exporterSecret: exporter, deviceID: host.deviceID)
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceID, host.deviceID)
-            // The name it goes by now, so the host's list follows a rename.
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceName, RemoteDeviceIdentity.deviceName)
             xpc_dictionary_set_string(message, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
-            // This link reports what it receives (`acknowledgeReceived`),
-            // so the host may hold it to the window from the start.
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.received, 0)
             RemoteFrameCompression.offer(in: message)
-            proof.withUnsafeBytes { buffer in
-                if let base = buffer.baseAddress {
-                    xpc_dictionary_set_data(message, iGhostVTWireKey.confirmation, base, buffer.count)
-                }
-            }
+            XPCWire.setData(proof, iGhostVTWireKey.confirmation, in: message)
         }
         if !frames.send(.request, tag: tag, object: message), tag != 0 {
             pendingReplies.removeValue(forKey: tag)?(xpc_dictionary_create(nil, nil, 0))
         }
     }
 
-    /// A link is alive only if the host answers across it: every box on
-    /// the way — a relay, a NAT — may keep its own TCP leg up for a peer
-    /// that is gone. A quiet link is pinged; one the host has not answered
-    /// on for `RemoteAccess.linkReplyLimit` is given up, and its owner
-    /// reconnects as after any other loss. Quiet in *either* direction:
-    /// the host judges the device by what it sends, so a link that only
-    /// receives is pinged as well.
+    /// Pings links quiet in either direction and drops links silent past `linkReplyLimit`.
     private func heartbeat() {
         queue.asyncAfter(deadline: .now() + RemoteAccess.linkPingInterval / 3) { [weak self] in
             guard let self, !isFinished, let frames else { return }
@@ -491,15 +575,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
-    /// The network went away or moved to other interfaces, and a link on
-    /// the old one is most likely dead — but TCP would take half a minute
-    /// to say so, with the tab sitting on a frozen screen meanwhile. With
-    /// no network at all it is given up at once; otherwise the host is
-    /// asked, and a link it does not answer on within
-    /// `RemoteAccess.pathChangeReplyLimit` is given up. Either way the
-    /// owner reconnects as after any other loss, over the network there is
-    /// now. Every host on the release line answers the ping, direct or
-    /// relayed.
+    /// Probes the host immediately on network transitions rather than waiting out TCP timeouts.
     private func networkChanged(isSatisfied: Bool) {
         guard !isFinished, isReady, let frames else { return }
         guard isSatisfied else {
@@ -517,12 +593,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     }
 
     private func ping(over frames: RemoteFrameConnection) {
-        let ping = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(ping, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(ping, iGhostVTWireKey.operation, iGhostVTOperation.ping.rawValue)
+        let ping = XPCWire.message(.ping)
         let tag = nextTag
         nextTag &+= 1
-        // The answer is only worth having arrived.
         pendingReplies[tag] = { _ in }
         transmit(ping, tag: tag, over: frames)
     }
@@ -576,11 +649,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     }
 }
 
-/// When the direct path to each host last failed, for a few minutes: a link
-/// opened soon after puts the relay first instead of waiting on an address
-/// that did not answer. Only a failure sets it and a direct link clears it,
-/// so it lapses on its own — a relay that keeps winning is no evidence the
-/// local network is gone.
+/// Tracks recent direct-path failures (5 min TTL) so subsequent connects try the relay first.
+/// Only direct failures set it and direct wins clear it, avoiding sticky relay lock-in.
 enum RemotePathMemory {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var directFailures: [String: Date] = [:]

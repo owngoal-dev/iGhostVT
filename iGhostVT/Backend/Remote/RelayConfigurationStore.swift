@@ -1,21 +1,9 @@
 import Foundation
-import notify
+#if targetEnvironment(macCatalyst)
+    import notify
+#endif
 
-/// The relay this device uses, at most one: the `.vtrpsc` file the user
-/// imported, kept in the app's own container (0600, and on the device under
-/// data protection until the first unlock, as `PairedRemoteHostStore` is).
-/// It holds the relay's private key.
-///
-/// The app is the one truth about it. This device's helper keeps a copy to
-/// register with while remote access is on; `RemoteAccessModel` compares the
-/// helper's `relayFingerprint` with `fingerprint` on every status and sends
-/// the file again (`setRelayConfiguration`) when they differ — a helper that
-/// was not running when the file was imported or removed catches up the
-/// next time anyone looks.
-///
-/// On the Mac, `ighostvt-cli remote relay` writes the same file as the same
-/// user and posts `RelayConfiguration.storeChangedNotification`; the app
-/// then forgets what it read and treats the file as freshly imported.
+/// Persists the imported `.vtrpsc` relay config (0600, protected until first unlock on iOS) and syncs changes to the helper.
 enum RelayConfigurationStore {
     static let didChange = Notification.Name("wiki.qaq.ighostvt.relayConfigurationDidChange")
 
@@ -64,11 +52,7 @@ enum RelayConfigurationStore {
         notify()
     }
 
-    /// Reads the file again whenever the CLI says it rewrote it. The
-    /// notification is unauthenticated — any process may post it — so it
-    /// only makes the app read its own file, and goes further (asking the
-    /// relay, syncing the helper) only when what the file holds changed:
-    /// a flood of posts must not become a flood of relay requests.
+    /// Reloads on CLI changes; ignores posts whose file content did not change since notifications are unauthenticated.
     static func observeExternalChanges() {
         #if targetEnvironment(macCatalyst)
             var token: Int32 = 0

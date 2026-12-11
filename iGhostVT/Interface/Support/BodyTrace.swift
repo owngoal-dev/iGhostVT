@@ -6,12 +6,8 @@
 import Foundation
 
 #if DEBUG
-    /// Debug builds only: how often the views that carry a tab's menus
-    /// re-evaluate their bodies, summed and logged once a second while any
-    /// do. A menu's content re-evaluated while it is open is rebuilt by
-    /// UIKit — it flickers and drops taps — so these should stay silent
-    /// while a terminal prints; a line here during a flood of output is the
-    /// regression `TabAttributes` exists to prevent.
+    /// Logs per-second body evaluations of menu-hosting views in debug builds to catch
+    /// `TabAttributes` observation regressions that rebuild open UIKit menus during output.
     @MainActor
     enum BodyTrace {
         private static var counts: [String: Int] = [:]

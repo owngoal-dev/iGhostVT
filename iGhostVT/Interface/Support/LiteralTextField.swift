@@ -7,12 +7,7 @@
     import SwiftUI
     import UIKit
 
-    /// A one-line field that keeps every character as typed, in a monospaced
-    /// face: no autocorrection, spell check, capitalisation or predictive
-    /// text, and none of the smart punctuation SwiftUI's `TextField` has no
-    /// switch for — two hyphens became an em dash there, and
-    /// `--dangerously-skip-permissions` reached the shell as an argument it
-    /// did not know. For text that ends up typed into a terminal.
+    /// Monospaced single-line field with autocorrection, prediction, and smart punctuation disabled (SwiftUI `TextField` lacks toggles for smart dashes/quotes).
     struct LiteralTextField: UIViewRepresentable {
         let placeholder: String
         @Binding var text: String

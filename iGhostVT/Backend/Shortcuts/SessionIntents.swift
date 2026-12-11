@@ -6,12 +6,7 @@
 import AppIntents
 import Foundation
 
-// The headless intents: each opens one connection to the daemon, asks its
-// question, and closes it — the CLI's commands as Shortcuts actions. None
-// attaches, so a session a tab is showing keeps its tab throughout, and
-// none needs the app in front. They are the `ighostvt-cli` verbs: `list`,
-// `new`, `send`, `capture`, `kill`, plus the compositions a script would
-// otherwise build out of them.
+// Headless daemon intents: each opens a short-lived `ShortcutDaemonClient` without displacing tabs.
 
 @available(iOS 16.0, macCatalyst 16.0, *)
 struct ListSessionsIntent: AppIntent {
@@ -325,17 +320,9 @@ struct RunCommandIntent: AppIntent {
         return .result(value: output)
     }
 
-    /// How long a changed transcript must have been seen before the
-    /// daemon's `foregroundIsShell` is believed. The flag is a cached poll
-    /// (`PTYSession.processNamePollInterval`, 500 ms) that nothing on the
-    /// input path refreshes, and a shell echoes the line *before* it forks
-    /// the command — so the first reads after the echo can still say
-    /// "shell" of a command that has since started. One poll period past
-    /// the change, the flag has been recomputed since the fork.
+    /// Exceeds `PTYSession.processNamePollInterval` (500 ms) so `foregroundIsShell` reflects a forked command after echo.
     private static let foregroundSettleInterval: TimeInterval = 0.6
 
-    /// Types the command and polls until the shell is back at its prompt
-    /// with something new on the screen.
     private static func run(
         _ command: String,
         in sessionID: UInt64,
@@ -344,9 +331,6 @@ struct RunCommandIntent: AppIntent {
     ) async throws -> String {
         let before = try await client.snapshot(sessionID).text(fullTranscript: true)
         try await client.inject(Array(command.utf8) + [0x0D], into: sessionID)
-        // Give the shell a beat to take the line: a check made before it
-        // even echoed the command would see the old prompt and call that
-        // done.
         try await Task.sleep(nanoseconds: 150_000_000)
         var changeSeen: Date?
         while true {
@@ -356,8 +340,6 @@ struct RunCommandIntent: AppIntent {
             if after.text != before {
                 let seen = changeSeen ?? Date()
                 changeSeen = seen
-                // A fast command is complete by the time the flag is
-                // trusted; its result is still what is returned.
                 if row.foregroundIsShell == true, Date().timeIntervalSince(seen) >= Self.foregroundSettleInterval {
                     return CommandOutput.newLines(
                         before: before,
@@ -375,32 +357,17 @@ struct RunCommandIntent: AppIntent {
     }
 }
 
-/// What a command printed. A shell with shell integration marks where its
-/// output begins (OSC `133;C`) and where its prompt starts (`133;A`), and
-/// the lines between the last of each are the answer whatever shape the
-/// prompt has. Without marks (a session running `sh`) it is the difference
-/// between two transcripts: the lines above the old prompt are found again
-/// in the new transcript and what follows them, less the echoed command's
-/// rows and the new prompt, is the output. When even that fails, the whole
-/// later transcript is the honest answer.
+/// Extracts command output via OSC 133 marks when present, or by anchoring pre-command transcript lines when absent.
 enum CommandOutput {
     static func newLines(before: String, after: ScreenRenderer.Transcript, command: String, columns: Int) -> String {
         let new = Array(trimmed(after.lines))
         if after.outputStart != nil || after.promptStart != nil {
             let start = min(after.outputStart ?? 0, new.count)
-            // No prompt after the output yet: everything from the output
-            // on. A prompt mark that has left the buffer, likewise. On the
-            // output's own row, the command printed nothing.
             let end = after.promptStart.map { $0 >= start ? min($0, new.count) : new.count } ?? new.count
             return trimmed(new[start ..< end]).joined(separator: "\n")
         }
         let old = Array(trimmed(before.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)))
-        // The last line of `before` is the prompt the command was typed on;
-        // it is rewritten with the command, so everything above it is what
-        // both transcripts share. It is found in `new` by its last few
-        // lines, not as a prefix: the replay buffer is trimmed from the
-        // front, so once a session has filled it the head of every later
-        // transcript is a different fragment.
+        // Match lines above the old prompt by suffix anchor (front-trimming can shift earlier lines).
         let shared = old.dropLast()
         let anchor = shared.suffix(3)
         var start = 0
@@ -410,9 +377,6 @@ enum CommandOutput {
             }
             start = match + anchor.count
         }
-        // Past the shared part: the echoed command line — as many rows as
-        // the prompt's cells plus the command's take on the grid, since the
-        // transcript has no reflow — then the output, then the new prompt.
         let echoCells = cells(of: old.last ?? "") + cells(of: command)
         let echoRows = max(1, (echoCells + columns - 1) / max(1, columns))
         var lines = new.dropFirst(start).dropFirst(echoRows)
@@ -422,11 +386,7 @@ enum CommandOutput {
         return trimmed(lines).joined(separator: "\n")
     }
 
-    /// Where `anchor` occurs in `lines`, starting at or before `position`
-    /// and as near it as possible. Trimming moves the shared lines toward
-    /// the front, never away from it, and searching downward from where
-    /// `old` had them finds those lines rather than an identical run the
-    /// command itself printed below.
+    /// Searches backward from `position` so front-trimmed shared lines beat identical output printed below.
     private static func position(of anchor: ArraySlice<String>, in lines: [String], atOrBefore position: Int) -> Int? {
         var index = min(position, lines.count - anchor.count)
         while index >= 0 {

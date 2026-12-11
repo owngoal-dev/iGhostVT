@@ -446,6 +446,10 @@ jobs:
       - name: Check out iGhostVT
         uses: actions/checkout@v7
 
+      - name: Check repository invariants
+        working-directory: .
+        run: python3 Scripts/check-repo-invariants.py
+
       # The go directive in go.mod is the oldest toolchain the relay claims
       # to build with, so that is the one the tests run on; the image's
       # builder stage is newer.

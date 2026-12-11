@@ -1,28 +1,11 @@
 import Darwin
 import Dispatch
 
-/// On-disk mirror of the daemon's important events.
-///
-/// os_log from a jbroot daemon does not reliably reach `log`/idevicesyslog on
-/// every bootstrap, and the daemon is exactly the process that needs a post-
-/// mortem trail when the app can only say "connection lost". The file lives
-/// in mobile's Logs so it is writable whether the daemon runs as root or as
-/// mobile, and readable over ssh without elevation. That directory is
-/// mobile's to change, so root opens the file through `ConfinedFile` and
-/// never by its path.
-///
-/// Both `ighostvtd` and `ighostvtd-io` write here; each line names its
-/// process. No Foundation on purpose: the proxy lives under a 6 MB jetsam
-/// limit and a `DateFormatter` alone drags ICU in.
-///
-/// The location is the protocol's (`iGhostVTProtocol.daemonLogPath`): the
-/// app's log viewer reads this file, so the two must agree on where it is.
-/// The line format is likewise read back by the app — keep
-/// `LogReader.parseDaemonLine` in step with `log(_:)`.
+/// On-disk daemon log shared by `ighostvtd` and `ighostvtd-io`.
+/// No Foundation: `ighostvtd` runs under a 6 MB jetsam cap and `DateFormatter` drags in ICU.
+/// Keep line format in sync with `LogReader.parseDaemonLine`.
 enum DaemonFileLog {
-    /// Names another file in place of the protocol's. Only `make harness`
-    /// sets it, so a test run on the host never writes into the log of the
-    /// user's own running daemon.
+    /// Override for `make harness` so host tests do not write into the user's live daemon log.
     static let pathOverrideVariable = "IGHOSTVT_DAEMON_LOG"
 
     private static let path: String = {
@@ -51,9 +34,7 @@ enum DaemonFileLog {
         }
     }
 
-    /// Waits for every line queued so far to reach the file. For the moment
-    /// before an `exit`: libdispatch does not drain the queue for a dying
-    /// process, and the line saying why it dies is the one worth having.
+    /// Drains queued log writes before `exit`.
     static func flush() {
         queue.sync {}
     }
@@ -72,9 +53,7 @@ enum DaemonFileLog {
         return String(cString: buffer) + "." + padding + String(millis)
     }
 
-    /// A message is one line whatever it quotes: a refused client's path
-    /// is the caller's to choose, and a newline in it would forge a line of
-    /// its own.
+    /// Strips control bytes so untrusted peer paths cannot forge log lines.
     private static func singleLine(_ message: String) -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in message.unicodeScalars {
@@ -83,14 +62,7 @@ enum DaemonFileLog {
         return String(scalars)
     }
 
-    /// The log, open for appending and rotated first when it is over size.
-    ///
-    /// Off the control queue, so a forkpty can land while this is open:
-    /// close-on-exec from the start (AGENTS.md, descriptors). Both
-    /// processes rotate, so the size check runs under the file's lock and
-    /// only for the inode the lock was taken on — a racer that waited out
-    /// another's rename finds the path naming a fresh file and reopens it
-    /// rather than renaming that fresh file over the history.
+    /// Opens with `O_CLOEXEC` and rotates under `flock`, checking inode to avoid clobbering a concurrent rotation.
     private static func openForAppend() -> Int32 {
         guard let (directoryPath, name) = location else { return -1 }
         let directory = ConfinedFile.openDirectory(directoryPath)

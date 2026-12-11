@@ -75,25 +75,12 @@ struct KeyChord: Hashable {
     }
 
     var display: String {
-        var text = ""
-        if modifiers.contains(.control) {
-            text += "⌃"
-        }
-        if modifiers.contains(.option) {
-            text += "⌥"
-        }
-        if modifiers.contains(.shift) {
-            text += "⇧"
-        }
-        if modifiers.contains(.command) {
-            text += "⌘"
-        }
-        return text + (Self.namedKeys[input] ?? input.uppercased())
+        Self.modifierTable
+            .filter { modifiers.contains($0.modifier) }
+            .map(\.glyph)
+            .joined() + (Self.namedKeys[input] ?? input.uppercased())
     }
 
-    /// Why a person may not give this chord to a shortcut, if they may not:
-    /// a key that types needs ⌘, ⌃ or ⌥, any other key but a function key
-    /// needs some modifier.
     var rejection: Rejection? {
         if isFunctionKey {
             return nil
@@ -119,13 +106,15 @@ struct KeyChord: Hashable {
 
     // MARK: - Stored form
 
-    private static let storedNames: [(name: String, modifier: Modifiers)] = [
-        ("ctrl", .control), ("alt", .option), ("shift", .shift), ("cmd", .command),
+    private static let modifierTable: [(name: String, glyph: String, modifier: Modifiers)] = [
+        ("ctrl", "⌃", .control),
+        ("alt", "⌥", .option),
+        ("shift", "⇧", .shift),
+        ("cmd", "⌘", .command),
     ]
 
-    /// `shift+cmd+t`, `alt+cmd+left`.
     var stored: String {
-        Self.storedNames
+        Self.modifierTable
             .filter { modifiers.contains($0.modifier) }
             .map { $0.name + "+" }
             .joined() + input
@@ -137,9 +126,9 @@ struct KeyChord: Hashable {
         var stripped = true
         while stripped {
             stripped = false
-            for (name, modifier) in Self.storedNames where rest.count > name.count + 1 && rest.hasPrefix(name + "+") {
-                rest = rest.dropFirst(name.count + 1)
-                modifiers.insert(modifier)
+            for entry in Self.modifierTable where rest.count > entry.name.count + 1 && rest.hasPrefix(entry.name + "+") {
+                rest = rest.dropFirst(entry.name.count + 1)
+                modifiers.insert(entry.modifier)
                 stripped = true
             }
         }
@@ -150,16 +139,12 @@ struct KeyChord: Hashable {
 
 struct KeyBindingEntry {
     let id: String
-    /// A second key of a listed shortcut: it keeps its key only while no
-    /// listed shortcut holds it.
     let isAlias: Bool
     let defaultChord: KeyChord
 }
 
 enum KeyBindingTable {
-    /// The key each entry answers to, `nil` for none. No two entries share
-    /// one: a key a person assigned wins over a default, a default over an
-    /// alias, and the earlier entry over a later one.
+    /// Resolves non-overlapping chords with precedence: custom > default > alias, earlier wins ties.
     static func resolve(
         _ entries: [KeyBindingEntry],
         isEnabled: (String) -> Bool,
@@ -190,7 +175,6 @@ enum KeyBindingTable {
         return resolved
     }
 
-    /// The listed entry other than `id` that answers to `chord`.
     static func holder(
         of chord: KeyChord,
         excluding id: String,

@@ -2,39 +2,22 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// Taking a relay configuration (`.vtrpsc`) in, from a double-click or a
-/// share (`SceneDelegate`). The file is read and checked here, then
-/// Settings ▸ Remote Access opens — where the relay lives — and asks there:
-/// use it, or replace the one in use. Only a yes saves it.
-///
-/// Never asked over a terminal: alerts do not stack, so a question raised
-/// there took down whatever a tab was already asking (a program's clipboard
-/// request, a close confirmation) as if it had been refused, and the answer
-/// left nothing on screen to show the relay had been taken.
+/// Handles opened `.vtrpsc` relay configs by validating and prompting inside Settings ▸ Remote Access
+/// (never over a terminal, where alerts do not stack and would dismiss active prompts).
 @MainActor
 enum RelayImport {
-    /// What an opened file has to ask.
     enum Request {
         case review(RelayConfiguration)
-        /// The file is no relay configuration; the reason, to show.
         case unusable(String)
     }
 
-    /// The file opened last and not yet answered, which Settings asks
-    /// about (`relayImportPrompt`); nil once answered. A second file opened
-    /// before the first is answered replaces it.
     static let pending = CurrentValueSubject<Request?, Never>(nil)
-
-    /// How many Remote Access pages are on screen (`RemoteAccessView`
-    /// counts itself), so the settings sheet pushes one only when none is.
     static var remoteAccessOnScreen = 0
 
     static func isConfiguration(_ url: URL) -> Bool {
         url.isFileURL && url.pathExtension.lowercased() == RelayConfiguration.fileExtension
     }
 
-    /// Reads `url` and brings up Settings ▸ Remote Access to ask about it:
-    /// in `window` on iPhone and iPad, in the settings window on the Mac.
     static func open(_ url: URL, in window: UIWindow?) {
         let request = read(url)
         #if targetEnvironment(macCatalyst)
@@ -54,9 +37,7 @@ enum RelayImport {
         if isScoped {
             url.stopAccessingSecurityScopedResource()
         }
-        // A copy shared into the app lands in Documents/Inbox; it holds a
-        // private key and has no business staying there. A file opened in
-        // place is the person's own and stays where it is.
+        // Remove private-key copies shared into Documents/Inbox; leave files opened in place alone.
         if url.path.contains("/Documents/Inbox/") {
             try? FileManager.default.removeItem(at: url)
         }
@@ -78,9 +59,7 @@ enum RelayImport {
         private static weak var waitingWindow: TerminalWindow?
         private static var alertObserver: NSObjectProtocol?
 
-        /// Hands the request to Settings once the window is free. An alert
-        /// already up is waited for, never taken down: the question a tab
-        /// asked is answered first, and the relay is asked about after it.
+        /// Waits for any active alert to finish before opening Settings (never preempts a tab alert).
         private static func deliver() {
             guard let request = waiting else { return }
             guard let window = waitingWindow else {
@@ -94,8 +73,7 @@ enum RelayImport {
                         object: nil,
                         queue: .main,
                     ) { _ in
-                        // A turn later: the alert's presenter lets go of it
-                        // after this, not before.
+                        // Defer one turn so the alert's presenter releases it first.
                         DispatchQueue.main.async {
                             MainActor.assumeIsolated { deliver() }
                         }
@@ -108,13 +86,7 @@ enum RelayImport {
             showSettings(in: window, attempt: 0)
         }
 
-        /// Opens the settings sheet; one already up takes the request where
-        /// it is (`SettingsSheet` pushes Remote Access and asks). The sheet
-        /// hangs off the window's root, which presents one thing at a time,
-        /// so the switcher's cover is closed first, and whatever else is in
-        /// the way — the cover on its way out, a share sheet — is waited
-        /// out for a few seconds. Past that the request stays, and Settings
-        /// asks about it the next time it opens.
+        /// Opens the settings sheet once the root view controller is free of other presentations.
         private static func showSettings(in window: TerminalWindow, attempt: Int) {
             guard pending.value != nil else { return }
             let interface = window.interface
@@ -131,9 +103,7 @@ enum RelayImport {
         }
 
         private static var keyWindow: UIWindow? {
-            let windows = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows)
+            let windows = UIApplication.shared.connectedWindows
             return windows.first(where: \.isKeyWindow) ?? windows.first
         }
     #endif

@@ -4,31 +4,14 @@
 //
 
 import Combine
-import SwiftUI
 import UIKit
 
-/// Interface state a menu command has to reach: the window's presentations
-/// and its sidebar (visibility, width, and folded device groups). Per window,
-/// like the `TabManager` — toggling the sidebar or pressing ⇧⌘\ in one window
-/// must not change another.
-///
-/// Main-actor bound: every caller is a window, a scene delegate or a view,
-/// and the overview is presented a turn or a transition after the tap that
-/// asked for it.
+/// Per-window UI presentations and sidebar state shared between menu commands and SwiftUI.
 @MainActor
 final class WindowInterfaceState: ObservableObject {
-    /// Whether the tab overview is on screen. It follows the panel that is
-    /// presenting it (`openSwitcher`): there is no request to go stale,
-    /// because nothing but a panel on screen puts it up.
     @Published private(set) var showsSwitcher = false
     @Published var showsSettingsSheet = false
-    /// Per-window sidebar state, seeded from `UserDefaults` on window creation
-    /// and persisted on change as the default for newly opened windows.
-    @Published var sidebar: SidebarState
-
-    init(defaults: UserDefaults = .standard) {
-        sidebar = SidebarState(defaults: defaults)
-    }
+    @Published var sidebar = SidebarState()
 
     var showsSidebar: Bool {
         get { sidebar.showsSidebar }
@@ -63,27 +46,16 @@ final class WindowInterfaceState: ObservableObject {
         guard sidebar.isDeviceCollapsed(key) else { return }
         sidebar.expandDevice(key)
     }
-    /// The window just became key — on the Mac, came to the front — and its
-    /// terminal may take the keyboard again. Sent on the Mac only.
+
     let didBecomeKey = PassthroughSubject<Void, Never>()
-    /// Gives the active terminal first responder for a typed key, if it may
-    /// take it, and returns it. Set by `RootView`; the closure holds the
-    /// view and the view holds this state, so `SceneDelegate` clears it as
-    /// the window goes.
+    /// Cleared in `SceneDelegate.sceneDidDisconnect` to break the `RootView` retain cycle.
     var focusActiveTerminal: (() -> UIResponder?)?
-    /// The overview is about to cover the panes: take the cards' pictures and
-    /// remember whether the keyboard was up, while both are still on screen.
     var willShowSwitcher: (() -> Void)?
-    /// The overview has gone, and the keyboard it took with it may come back.
     var didHideSwitcher: (() -> Void)?
 
-    /// The window the overview is presented in, and the tabs it lists; both
-    /// set by `TerminalWindow`.
     weak var window: UIWindow?
     weak var tabManager: TabManager?
 
-    /// Settings, opened on Remote Access: where Ghost Remote sends a new
-    /// tab with no paired device to open on.
     @MainActor
     func showRemoteAccess() {
         SettingsSheet.remoteAccessRequest.send(true)
@@ -92,33 +64,16 @@ final class WindowInterfaceState: ObservableObject {
 
     // MARK: - The tab overview
 
-    /// The panel, from the request until it leaves the screen.
     private var switcherPanel: TabSwitcherPanel?
-    /// The pending "has it taken the window yet" check.
     private var switcherAttempt: DispatchWorkItem?
-    /// How long a present is retried before the overview is given up. A menu
-    /// on its way out takes about a third of a second; this is six of them.
     private static let switcherPresentLimit: TimeInterval = 2
 
-    /// The overview is up, or on its way in — what keeps `RootView` from
-    /// handing the terminal focus while the panel covers it.
     var isSwitcherShowing: Bool {
         showsSwitcher || switcherPanel != nil
     }
 
-    /// Opens the overview, from the bar's button or from ⇧⌘\.
-    ///
-    /// SwiftUI's `fullScreenCover` presents on the *change* to true and keeps
-    /// the flag up when UIKit refuses the request. UIKit refuses one made
-    /// while something else is being presented or dismissed, and the bar's
-    /// ⋯ menu closes over the same window: tapping the overview's button as
-    /// it went left the flag up with nothing on screen, and every later tap
-    /// wrote true to a value already true — the button dead until the app
-    /// was restarted.
-    ///
-    /// Presented here against the window instead. A present the window will
-    /// not take is not recorded as one that landed: the panel says whether
-    /// it is on screen, and the request is made again until it is.
+    /// Presents directly via UIKit rather than SwiftUI's `fullScreenCover` so rejected
+    /// presentations (e.g. while a menu dismisses) can retry without leaving stale binding state.
     func openSwitcher() {
         guard switcherPanel == nil else { return }
         guard let window, let host = window.rootViewController, let tabManager else { return }
@@ -136,8 +91,6 @@ final class WindowInterfaceState: ObservableObject {
         presentSwitcher(panel, on: host, until: CFAbsoluteTimeGetCurrent() + Self.switcherPresentLimit)
     }
 
-    /// ⇧⌘\ — the one control that both opens and closes the overview, as the
-    /// menu item has always been.
     func toggleSwitcher() {
         if switcherPanel != nil {
             closeSwitcher()
@@ -146,14 +99,11 @@ final class WindowInterfaceState: ObservableObject {
         }
     }
 
-    /// Takes the overview down — Done, a card, ⇧⌘\, or a relay file that
-    /// needs the window and cannot have the panel.
     func closeSwitcher() {
         switcherAttempt?.cancel()
         switcherAttempt = nil
         guard let panel = switcherPanel else { return }
         guard panel.presentingViewController != nil else {
-            // It never reached the screen; forget it so the next tap can ask.
             switcherPanel = nil
             return
         }
@@ -169,13 +119,6 @@ final class WindowInterfaceState: ObservableObject {
         didHideSwitcher?()
     }
 
-    /// Presents the panel, or looks again in a moment.
-    ///
-    /// `present` fails without an error while another presentation is in
-    /// progress, and the panel's `presentingViewController` is what says it
-    /// took. What is over the window when the tap arrives is not ours — the
-    /// bar is reachable only where nothing covers it, so it is a menu on its
-    /// way out — and the present is held back rather than made over it.
     private func presentSwitcher(
         _ panel: TabSwitcherPanel,
         on host: UIViewController,
@@ -201,12 +144,7 @@ final class WindowInterfaceState: ObservableObject {
     }
 }
 
-/// The window is the one responder every key press passes through — the
-/// terminal's, a sheet's, the switcher's — so the menu commands live here
-/// and reach the tabs of whichever window has focus. `canPerformAction`
-/// is what the menu bar and the iPad's hold-⌘ overlay consult, so a command
-/// that would do nothing (no tab, a modal on top, no sidebar at this width)
-/// reads as disabled instead of failing silently.
+/// Top-level window responder routing menu commands and unconsumed hardware typing to the active tab.
 final class TerminalWindow: UIWindow, AppCommandResponder {
     let tabManager: TabManager
     let interface: WindowInterfaceState
@@ -215,8 +153,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         self.tabManager = tabManager
         self.interface = interface
         super.init(windowScene: windowScene)
-        // The overview is presented by the interface state itself, against
-        // this window (`WindowInterfaceState.openSwitcher`).
         interface.window = self
         interface.tabManager = tabManager
     }
@@ -227,17 +163,12 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     #if targetEnvironment(macCatalyst)
-        /// A terminal behind the key window refuses first responder
-        /// (`LockableTerminalView`), so a window coming forward is when its
-        /// active tab gets the keyboard back.
         override func becomeKey() {
             super.becomeKey()
             interface.didBecomeKey.send()
         }
     #endif
 
-    /// Opens a new window scene (its own `TabManager`) on devices that
-    /// support multiple scenes; no-op elsewhere.
     static func requestNewWindow() {
         guard UIApplication.shared.supportsMultipleScenes else { return }
         UIApplication.shared.requestSceneSessionActivation(
@@ -250,17 +181,10 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     // MARK: - Typing Without Focus
 
-    /// The presses this window handed to a terminal, each with the terminal
-    /// it went to, so the rest of that press follows it there — even after a
-    /// later key went to another tab's.
     private var forwardedPresses: [UIPress: UIResponder] = [:]
 
-    /// A typed key no responder took: a tab that came up without the
-    /// keyboard (iOS focuses a new or switched-to tab only while the
-    /// onscreen keyboard is up) takes it, and the key with it, so the first
-    /// key on a hardware keyboard is not lost. Not while the focus system
-    /// has something focused (Full Keyboard Access, the Mac's keyboard
-    /// navigation): Tab, the arrows, Space and Return move that focus.
+    /// Captures unconsumed hardware typing when no focus-system item is focused so the first
+    /// keystroke on an unfocused tab focuses and reaches the terminal instead of being dropped.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard presses.allSatisfy(Self.isTypingPress),
               !isShowingModal,
@@ -291,8 +215,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
     }
 
-    /// Delivers each forwarded press to its terminal, forgetting it when the
-    /// press is over, and returns the presses that were never forwarded.
     private func forward(
         _ presses: Set<UIPress>,
         ending: Bool,
@@ -323,9 +245,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     // MARK: - Validation
 
-    /// A sheet, the switcher, or an alert on top: tab commands would act on
-    /// what is underneath, so only the switcher's own toggle stays live — it
-    /// is how ⇧⌘\ exits the overview it opened.
     private var isShowingModal: Bool {
         rootViewController?.presentedViewController != nil
     }
@@ -369,8 +288,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
              #selector(findSelection(_:)):
             return hasActiveTab && activeTab?.isCoveredByStatusAlert == false
         case #selector(toggleKeyboardLock(_:)):
-            // Not offered on the Mac; anything that still asks (nothing
-            // should) reads it as disabled rather than half-working.
             #if targetEnvironment(macCatalyst)
                 return false
             #else
@@ -381,7 +298,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         }
     }
 
-    /// Titles and checkmarks that follow the state they toggle.
     override func validate(_ command: UICommand) {
         super.validate(command)
         switch command.action {
@@ -394,7 +310,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
                 ? NSLocalizedString("Exit Tab Overview", comment: "Menu item: closes the tab overview")
                 : NSLocalizedString("Show All Tabs", comment: "Menu item: opens the tab overview")
         case #selector(closeTab(_:)):
-            // With no tab left ⌘W closes the window, and the menu says so.
             command.title = activeTab == nil
                 ? NSLocalizedString("Close Window", comment: "Menu item: closes the window")
                 : NSLocalizedString("Close Tab", comment: "Menu item: closes the active terminal tab")
@@ -411,7 +326,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         (sender as? UICommand)?.propertyList as? Int
     }
 
-    /// The tab a Go to Tab command names, or nil when its index has none.
     private func tab(atCommandIndex index: Int) -> TerminalTab? {
         let tabs = tabManager.tabs
         if index == AppMenus.lastTabIndex {
@@ -422,8 +336,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     // MARK: - File
 
-    /// ⌘T copies the active tab — its device, its directory — right beside
-    /// it. ⌘N, its hidden alias, is a fresh local shell at the end.
     func newTab(_ sender: Any?) {
         if (sender as? UIKeyCommand)?.propertyList as? String == AppMenus.aliasPropertyList {
             _ = tabManager.newTab(.home)
@@ -436,25 +348,13 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         Self.requestNewWindow()
     }
 
-    /// ⌘W closes the tab; on a window with no tab left it closes the window,
-    /// the way Terminal.app's ⌘W closes a window with its last tab — and
-    /// with the last window, the app.
     func closeTab(_: Any?) {
         guard let tab = activeTab else { return closeEmptyWindow() }
         tabManager.requestClose(tab, from: .keyCommand)
     }
 
-    /// The Mac quits through AppKit's `terminate:` when this was the last
-    /// window, so `applicationWillTerminate` runs as it does for ⌘Q — the
-    /// system's own window close would leave an app with no window and no
-    /// way back but the Dock. iOS destroys the scene — the system's window
-    /// close, which ends the app when no window is left — and a phone, which
-    /// has only the one scene, is sent home.
     private func closeEmptyWindow() {
         #if targetEnvironment(macCatalyst)
-            // Another terminal window on screen: closing this one leaves
-            // the app running. The settings window does not count — it is
-            // no reason to keep an app with no terminal open.
             let hasOtherWindows = UIApplication.shared.connectedScenes.contains { scene in
                 scene !== windowScene
                     && scene.activationState != .unattached
@@ -474,8 +374,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         #endif
     }
 
-    /// The same path as the window's close button: the scene disconnects
-    /// and its tabs detach, leaving the daemon's shells running.
     func closeWindow(_: Any?) {
         guard let session = windowScene?.session else { return }
         UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil)
@@ -500,9 +398,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         interface.toggleSwitcher()
     }
 
-    /// The active tab a point bigger or smaller, or back to Settings ▸
-    /// Text Size: its offset (`TabFontSize`), never the setting, so no
-    /// other tab and no later one changes with it.
     func increaseFontSize(_: Any?) {
         activeTab?.fontSize.step(by: 1)
     }

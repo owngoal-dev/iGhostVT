@@ -5,43 +5,42 @@
 
 import SwiftUI
 
-/// Version, the licenses, and the ways into the two pages most people
-/// never open: the raw Ghostty configuration, and Advanced — the Mac
-/// helper and the keystroke log. They sit here, at the end, because the
-/// people who need them will look past Version.
-struct AboutSettingsSection: View {
-    var body: some View {
-        Section {
-            HStack {
-                Text("Version")
-                Spacer()
-                Text(Self.versionDescription)
-                    .foregroundColor(.secondary)
+#if !targetEnvironment(macCatalyst)
+    /// App version, licenses, Ghostty configuration, and advanced settings.
+    struct AboutSettingsSection: View {
+        var body: some View {
+            Section {
+                SettingsValueRow(title: "Version", value: Self.versionDescription)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Version")
+                    .accessibilityValue(Self.versionDescription)
+                NavigationLink {
+                    LicensesView()
+                } label: {
+                    Text("Licenses")
+                }
+                NavigationLink {
+                    GhosttyConfigurationView()
+                } label: {
+                    Text("Ghostty Configuration")
+                }
+                NavigationLink {
+                    AdvancedSettingsView()
+                } label: {
+                    Text("Advanced")
+                }
+            } header: {
+                Text("About")
+                    .font(DS.Font.caption)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Version")
-            .accessibilityValue(Self.versionDescription)
-            NavigationLink {
-                LicensesView()
-            } label: {
-                Text("Licenses")
-            }
-            NavigationLink {
-                GhosttyConfigurationView()
-            } label: {
-                Text("Ghostty Configuration")
-            }
-            NavigationLink {
-                AdvancedSettingsView()
-            } label: {
-                Text("Advanced")
-            }
-        } header: {
-            Text("About")
-                .font(DS.Font.caption)
         }
     }
+#else
+    @MainActor
+    enum AboutSettingsSection {}
+#endif
 
+extension AboutSettingsSection {
     /// "1.1.0 (87)", shared with the Mac's About pane.
     static var versionDescription: String {
         let info = Bundle.main.infoDictionary

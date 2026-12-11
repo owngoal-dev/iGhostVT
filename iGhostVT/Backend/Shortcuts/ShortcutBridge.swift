@@ -3,20 +3,12 @@
 //  iGhostVT
 //
 
-import Foundation
 import notify
 import UIKit
 
-/// Where a foreground intent (or an `ighostvt://` link) meets the windows.
-/// The app has one `TabManager` per scene, so every request here starts by
-/// picking a scene: the one showing the session if a tab already has it,
-/// the frontmost one otherwise. Nothing here talks to the daemon except
-/// through the tabs — a headless intent uses `ShortcutDaemonClient`.
+/// Bridges foreground intents and `ighostvt://` URLs to active `TabManager` scenes.
 @MainActor
 enum ShortcutBridge {
-    /// How long a request launched into a cold app waits for the first
-    /// window to connect. `openAppWhenRun` brings the app up before the
-    /// intent performs, but the scene can still be a beat behind.
     private static let sceneWait: UInt64 = 3_000_000_000
 
     /// Every connected window's tabs, frontmost first.
@@ -100,10 +92,7 @@ enum ShortcutBridge {
     private static var requestedSessionID: UInt64?
     private static var isHoldingShowRequests = false
 
-    /// `ighostvt-cli app attach`: the id is the notification's state. Any
-    /// process may post it, so the daemon is asked whether the session
-    /// exists, at most four times a second, and a tab made for it never
-    /// opens a shell of its own.
+    /// Handles `ighostvt-cli app attach` notifications (unauthenticated, so validated against `listSessions` and rate-limited to 4 Hz).
     static func observeShowRequests() {
         var token: Int32 = 0
         notify_register_dispatch(iGhostVTProtocol.showSessionNotification, &token, .main) { token in
@@ -167,11 +156,7 @@ enum ShortcutBridge {
 
     // MARK: - URLs
 
-    /// `ighostvt://session/<id>` shows a session; `ighostvt://new` opens a
-    /// tab, optionally in a canonical directory, and so does a folder's
-    /// file URL. The scheme lets a Shortcut's Open URL, a widget, or
-    /// another app reach a session, and nothing typed into a URL ever
-    /// reaches a shell.
+    /// Navigation only (`ighostvt://session/<id>`, `ighostvt://new`, or a folder URL); never executes commands.
     static func handle(_ url: URL) {
         guard let link = TerminalLink(url) else {
             LaunchRequest.settle()

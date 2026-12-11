@@ -40,12 +40,19 @@ private final class ZmodemReceiveWriter: ZmodemFileWriter, @unchecked Sendable {
     }
 
     deinit {
+        discardStaging()
+    }
+
+    private func discardStaging() {
         try? handle?.close()
+        handle = nil
         for url in received {
             try? FileManager.default.removeItem(at: url)
         }
+        received = []
         if let currentURL {
             try? FileManager.default.removeItem(at: currentURL)
+            self.currentURL = nil
         }
     }
 
@@ -76,19 +83,18 @@ private final class ZmodemReceiveWriter: ZmodemFileWriter, @unchecked Sendable {
     }
 
     func finish(completed: Bool) {
-        try? handle?.close()
-        handle = nil
-        let urls = received
-        received = []
-        guard completed, !urls.isEmpty else {
-            for url in urls {
-                try? FileManager.default.removeItem(at: url)
-            }
-            if let currentURL {
-                try? FileManager.default.removeItem(at: currentURL)
-            }
+        guard completed, !received.isEmpty else {
+            discardStaging()
             return
         }
+        try? handle?.close()
+        handle = nil
+        if let currentURL {
+            try? FileManager.default.removeItem(at: currentURL)
+            self.currentURL = nil
+        }
+        let urls = received
+        received = []
         let onSaved = onSaved
         let firstName = urls.first?.lastPathComponent ?? ""
         let count = urls.count
@@ -139,10 +145,7 @@ private final class ZmodemUploadSource: ZmodemFileSource, @unchecked Sendable {
     }
 
     deinit {
-        try? handle?.close()
-        for url in urls where url.path.contains(FileManager.default.temporaryDirectory.path) {
-            try? FileManager.default.removeItem(at: url)
-        }
+        cleanup()
     }
 
     func nextFile() -> ZmodemOutgoingFile? {
@@ -167,6 +170,10 @@ private final class ZmodemUploadSource: ZmodemFileSource, @unchecked Sendable {
     }
 
     func finish(completed _: Bool) {
+        cleanup()
+    }
+
+    private func cleanup() {
         try? handle?.close()
         handle = nil
         for url in urls where url.path.contains(FileManager.default.temporaryDirectory.path) {
@@ -180,34 +187,32 @@ private final class ZmodemUploadSource: ZmodemFileSource, @unchecked Sendable {
 
 @MainActor
 private enum ZmodemPickerPresenter {
-    /// Coordinators are retained here for the life of a presentation; the
-    /// picker holds only a weak delegate.
+    /// Retains active coordinators since `UIDocumentPickerViewController.delegate` is weak.
     private static var coordinators: [ZmodemPickerCoordinator] = []
 
     static func presentOpen(_ completion: @escaping ([URL]) -> Void) {
-        guard let top = topViewController() else {
-            completion([])
-            return
+        present(completion: completion) {
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+            picker.allowsMultipleSelection = true
+            return picker
         }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-        picker.allowsMultipleSelection = true
-        present(picker, from: top, completion: completion)
     }
 
     static func presentExport(_ urls: [URL], completion: @escaping ([URL]) -> Void) {
+        present(completion: completion) {
+            UIDocumentPickerViewController(forExporting: urls)
+        }
+    }
+
+    private static func present(
+        completion: @escaping ([URL]) -> Void,
+        makePicker: () -> UIDocumentPickerViewController,
+    ) {
         guard let top = topViewController() else {
             completion([])
             return
         }
-        let picker = UIDocumentPickerViewController(forExporting: urls)
-        present(picker, from: top, completion: completion)
-    }
-
-    private static func present(
-        _ picker: UIDocumentPickerViewController,
-        from top: UIViewController,
-        completion: @escaping ([URL]) -> Void,
-    ) {
+        let picker = makePicker()
         var coordinator: ZmodemPickerCoordinator!
         coordinator = ZmodemPickerCoordinator { urls in
             completion(urls)

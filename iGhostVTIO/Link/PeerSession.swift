@@ -4,14 +4,7 @@ import Foundation
 import os
 import XPC
 
-/// One client connection, as relayed by `ighostvtd`.
-///
-/// Requests arrive here as XPC dictionaries the proxy forwarded unchanged
-/// and are answered on the control queue; output flows the other way as
-/// unsolicited events stamped with this peer's id. A peer holds no session
-/// state of its own — it attaches to sessions the registry owns. The
-/// proxy's peer ids are unique per connection, so the handshake gate below
-/// means what it did when this object *was* the connection.
+/// One relayed client peer inside `ighostvtd-io`, attaching to sessions owned by `SessionRegistry`.
 final class PeerSession {
     let peerID: UInt64
     private let queue: DispatchQueue
@@ -33,10 +26,7 @@ final class PeerSession {
 
     func deliverOutput(sessionID: UInt64, data: Data) {
         guard isValid else { return }
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.event, iGhostVTEvent.output.rawValue)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
+        let message = XPCMessage.sessionEvent(.output, sessionID: sessionID)
         data.withUnsafeBytes { buffer in
             if let base = buffer.baseAddress {
                 xpc_dictionary_set_data(message, iGhostVTWireKey.data, base, buffer.count)
@@ -47,45 +37,29 @@ final class PeerSession {
 
     func deliverExit(sessionID: UInt64, exitCode: Int32) {
         guard isValid else { return }
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.event, iGhostVTEvent.sessionExit.rawValue)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
+        let message = XPCMessage.sessionEvent(.sessionExit, sessionID: sessionID)
         xpc_dictionary_set_int64(message, iGhostVTWireKey.exitCode, Int64(exitCode))
         host.send(.event, peer: peerID, tag: 0, message: message)
         attachedSessionIDs.remove(sessionID)
     }
 
-    /// Another peer took the session (`takeover`): this one no longer
-    /// holds it, and its client hears so instead of finding its writes
-    /// refused.
     func deliverTaken(sessionID: UInt64, holder: String?) {
         attachedSessionIDs.remove(sessionID)
         deliverSessionEvent(.sessionTaken, sessionID: sessionID, holder: holder)
     }
 
-    /// The events that carry a session and who holds it, nothing else.
     func deliverSessionEvent(_ kind: iGhostVTEvent, sessionID: UInt64, holder: String?) {
         guard isValid else { return }
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.event, kind.rawValue)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
+        let message = XPCMessage.sessionEvent(kind, sessionID: sessionID)
         if let holder {
             xpc_dictionary_set_string(message, iGhostVTWireKey.holder, holder)
         }
         host.send(.event, peer: peerID, tag: 0, message: message)
     }
 
-    /// Event 102: what the session's terminal is doing now. Sent whenever
-    /// the session notices a change, and worded exactly as the open and
-    /// attach replies word it.
     func deliverForeground(of session: PTYSession) {
         guard isValid else { return }
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.event, iGhostVTEvent.processName.rawValue)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, session.id)
+        let message = XPCMessage.sessionEvent(.processName, sessionID: session.id)
         Self.setForegroundProcess(
             name: session.foregroundProcessName,
             isShell: session.isForegroundShell,
@@ -95,16 +69,11 @@ final class PeerSession {
         host.send(.event, peer: peerID, tag: 0, message: message)
     }
 
-    /// The foreground process as every open/attach reply and event 102
-    /// state it: the name, and whether it is the shell itself.
     private static func setForegroundProcess(name: String, isShell: Bool, in message: xpc_object_t) {
         xpc_dictionary_set_string(message, iGhostVTWireKey.processName, name)
         xpc_dictionary_set_bool(message, iGhostVTWireKey.foregroundIsShell, isShell)
     }
 
-    /// A session's directory, in both spellings a client needs: the
-    /// kernel's, which is what `startDirectory` wants handed back, and —
-    /// where they differ — the one worth showing a person.
     private static func setDirectory(_ path: String?, in message: xpc_object_t) {
         guard let path else { return }
         xpc_dictionary_set_string(message, iGhostVTWireKey.currentDirectory, path)
@@ -113,17 +82,7 @@ final class PeerSession {
         }
     }
 
-    /// How a directory should read to a person: the session user's home
-    /// against `~`, anything else inside the bootstrap against `@jb`, and
-    /// nothing at all for a path that is already its own best spelling —
-    /// so the wire carries a second spelling only where it says something.
-    ///
-    /// The home is tested first because under roothide it is *inside* the
-    /// bootstrap (`<jbroot>/var/mobile`), and `@jb/var/mobile` is a true
-    /// but useless answer for the one directory every user recognises.
-    /// Only the daemon can make this call at all: the app has no way to
-    /// know where the session user's home is, and guessing `/var/mobile`
-    /// names the wrong directory under roothide in both directions.
+    /// Test home (`~`) before `@jb` because roothide's home sits inside the jbroot.
     private static func displaySpelling(of path: String) -> String? {
         if let home = ShellLaunch.sessionHomeDirectory,
            let spelled = RuntimeEnvironment.spelling(of: path, under: home, as: "~")
@@ -135,15 +94,12 @@ final class PeerSession {
 
     // MARK: - Requests from the client
 
-    /// `tag` is 0 when the client sent the message without expecting a
-    /// reply; the proxy then has nothing to deliver one into.
     func handle(_ message: xpc_object_t, tag: UInt64) {
         guard isValid else { return }
         let reply: xpc_object_t? = tag != 0 ? xpc_dictionary_create(nil, nil, 0) : nil
         let outcome = process(message, reply: reply)
         if let reply {
-            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
-            xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, outcome.code.rawValue)
+            XPCMessage.stampReply(reply, code: outcome.code)
             host.send(.reply, peer: peerID, tag: tag, message: reply)
         }
         switch outcome.then {
@@ -191,7 +147,6 @@ final class PeerSession {
             if xpc_dictionary_get_bool(message, iGhostVTWireKey.watchSessions) {
                 registry.addWatcher(self)
             }
-            // A paired device's list says which hosts it can update.
             if let reply, let updates = host.updater.updatesItself {
                 xpc_dictionary_set_bool(reply, iGhostVTWireKey.selfUpdating, updates)
             }
@@ -207,7 +162,7 @@ final class PeerSession {
         case .detachSession:
             return Outcome(detachSession(message))
         case .write:
-            return Outcome(write(message))
+            return Outcome(writeToSession(message, requireAttached: true))
         case .resize:
             return Outcome(resize(message))
         case .closeSession:
@@ -215,7 +170,7 @@ final class PeerSession {
         case .snapshotSession:
             return Outcome(snapshotSession(message, reply: reply))
         case .injectInput:
-            return Outcome(injectInput(message))
+            return Outcome(writeToSession(message, requireAttached: false))
         case .setSessionAttributes:
             return Outcome(setSessionAttributes(message))
         case .uploadFile:
@@ -225,20 +180,14 @@ final class PeerSession {
         case .goodbye:
             return Outcome(.success, then: .closePeer)
         case .shutdown:
-            // Only with nothing held: a session the app did not close is a
-            // shell someone is coming back for. Replied to before exiting,
-            // so the quitting app hears the outcome.
             guard registry.isEmpty, host.uploads.isEmpty, !host.updater.isBusy else { return Outcome(.sessionBusy) }
             DaemonFileLog.log("peer \(peerID) shutdown with nothing held")
             return Outcome(.success, then: .exitProcess)
         case .remoteStatus, .setRemoteAccess, .beginPairing, .endPairing, .revokeRemoteDevice, .setHostName,
-             .setRelayConfiguration, .pairStart, .pairFinish, .ping:
-            // The proxy's and the remote helper's; none of them reaches
-            // here from a client the proxy relays.
-            return Outcome(.invalidRequest)
-        case .mcpStatus, .setMCPServer, .setMCPConsentWindow, .mcpConsentRequests, .answerMCPConsent,
+             .setRelayConfiguration, .pairStart, .pairFinish, .ping,
+             .mcpStatus, .setMCPServer, .setMCPConsentWindow, .mcpConsentRequests, .answerMCPConsent,
              .beginMCPConsent, .mcpConsentState, .forgetMCPClients, .reportMCPClients:
-            // Answered by the proxy (`MCPSupervisor`), never relayed here.
+            // Handled by the proxy or remote helper; never relayed here.
             return Outcome(.invalidRequest)
         }
     }
@@ -320,8 +269,6 @@ final class PeerSession {
             }
             return .success
         } catch let failure as iGhostVTFailure {
-            // The app shows this verbatim, so a session that never started can
-            // say which shell it tried and what the system answered.
             DaemonLog.sessions.error(
                 "open for peer \(self.peerID) failed: \(failure.message, privacy: .public)",
             )
@@ -358,9 +305,7 @@ final class PeerSession {
                     resumingFrom: optionalUInt64(message, key: iGhostVTWireKey.outputOffset),
                 )
             }
-            // The replay above is the screen as of now; whatever the
-            // program paints in answer is read later on this queue, so it
-            // reaches this peer behind the reply.
+            // Trigger redraw after building the replay so repainted output arrives after this reply.
             session.redrawForeground()
             DaemonLog.sessions.info("peer \(self.peerID) attached session \(id)")
             DaemonFileLog.log("peer \(self.peerID) attached session \(id)\(replayNote)")
@@ -370,7 +315,6 @@ final class PeerSession {
                 "attach session \(id) for peer \(self.peerID) failed: reply code \(code.rawValue)",
             )
             DaemonFileLog.log("attach session \(id) for peer \(peerID) failed: reply code \(code.rawValue)")
-            // Who has it, so the tab can say where its terminal went.
             if code == .sessionBusy, let reply, let holder = registry.holder(of: id) {
                 xpc_dictionary_set_string(reply, iGhostVTWireKey.holder, holder)
             }
@@ -388,39 +332,28 @@ final class PeerSession {
         return .success
     }
 
-    private func write(_ message: xpc_object_t) -> iGhostVTReplyCode {
+    /// `requireAttached` is true for interactive `write` and false for CLI `injectInput`.
+    private func writeToSession(_ message: xpc_object_t, requireAttached: Bool) -> iGhostVTReplyCode {
         let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
-        guard attachedSessionIDs.contains(id), let session = registry.session(id) else {
+        guard !requireAttached || attachedSessionIDs.contains(id), let session = registry.session(id) else {
             return .unknownSession
         }
         guard let input = Self.inputData(in: message) else { return .invalidRequest }
+        if !requireAttached {
+            DaemonFileLog.log("peer \(peerID) injectInput \(input.count) byte(s) into session \(id)")
+        }
         let paste = xpc_dictionary_get_uint64(message, iGhostVTWireKey.paste)
         guard session.write(input, paste: paste) else {
-            DaemonFileLog.log(
-                "peer \(peerID) write of \(input.count) byte(s) refused: session \(id) holds \(session.pendingInputByteCount) byte(s) its program has not read",
-            )
+            if requireAttached {
+                DaemonFileLog.log(
+                    "peer \(peerID) write of \(input.count) byte(s) refused: session \(id) holds \(session.pendingInputByteCount) byte(s) its program has not read",
+                )
+            }
             return .inputBacklog
         }
         return .success
     }
 
-    /// `write` for a peer that holds nothing: the CLI's `send`. Not gated
-    /// on attachment, like `closeSession` and for the same reason — every
-    /// peer here passed audit-token authentication and can list every
-    /// session. The peer attached to it sees the echo like any other
-    /// keystroke; this peer receives nothing.
-    private func injectInput(_ message: xpc_object_t) -> iGhostVTReplyCode {
-        let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
-        guard let session = registry.session(id) else { return .unknownSession }
-        guard let input = Self.inputData(in: message) else { return .invalidRequest }
-        DaemonFileLog.log("peer \(peerID) injectInput \(input.count) byte(s) into session \(id)")
-        let paste = xpc_dictionary_get_uint64(message, iGhostVTWireKey.paste)
-        guard session.write(input, paste: paste) else { return .inputBacklog }
-        return .success
-    }
-
-    /// An attach reply without the attach: the CLI's `capture`. Whoever
-    /// holds the session keeps holding it.
     private func snapshotSession(_ message: xpc_object_t, reply: xpc_object_t?) -> iGhostVTReplyCode {
         let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
         guard let session = registry.session(id) else { return .unknownSession }
@@ -430,9 +363,6 @@ final class PeerSession {
         return .success
     }
 
-    /// The size, the foreground process, the directory, the attributes,
-    /// and the replay — what an attach and a snapshot both answer with.
-    /// Returns which replay it was, for the log.
     private static func describe(_ session: PTYSession, into reply: xpc_object_t, resumingFrom offset: UInt64?) -> String {
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.columns, UInt64(session.columns))
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.rows, UInt64(session.rows))
@@ -441,8 +371,6 @@ final class PeerSession {
             isShell: session.isForegroundShell,
             in: reply,
         )
-        // Read live rather than from the last poll: an attach is rare, and
-        // the tab it answers wants the directory the shell is in now.
         setDirectory(session.currentDirectory, in: reply)
         setAttributes(session.attributes, in: reply)
         let replay: Data
@@ -469,12 +397,7 @@ final class PeerSession {
         return note
     }
 
-    /// Replaces what clients keep on a session, all or nothing. Not gated
-    /// on attachment, like `closeSession`: the CLI may label a session it
-    /// does not hold, and a tab whose link dropped is still the session's
-    /// owner in every way that matters. The session has to exist — a
-    /// request for one that is gone is `unknownSession`, never a record
-    /// kept for later.
+    /// Deliberately not gated on attachment so CLI/detached tabs can still update attributes.
     private func setSessionAttributes(_ message: xpc_object_t) -> iGhostVTReplyCode {
         let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
         guard let session = registry.session(id) else { return .unknownSession }
@@ -489,8 +412,6 @@ final class PeerSession {
         return .success
     }
 
-    /// Starts what the request asks of the updater, if anything, and states
-    /// where it stands; never waits for it.
     private func hostUpdate(_ message: xpc_object_t, reply: xpc_object_t?) -> iGhostVTReplyCode {
         let snapshot = host.updater.request(
             check: xpc_dictionary_get_bool(message, iGhostVTWireKey.updateCheck),
@@ -513,9 +434,6 @@ final class PeerSession {
         return .success
     }
 
-    /// One of `uploadFile`'s three shapes (see the operation). Every reply
-    /// about a known upload carries `offset`, so a client that sent a part
-    /// the host did not take knows where to carry on without another trip.
     private func uploadFile(_ message: xpc_object_t, reply: xpc_object_t?) -> iGhostVTReplyCode {
         let uploads = host.uploads
         let requestedID = optionalUInt64(message, key: iGhostVTWireKey.upload)
@@ -566,11 +484,6 @@ final class PeerSession {
         }
     }
 
-    /// The `attributes` of a `setSessionAttributes`, or `nil` when the key
-    /// is missing, a value is not a string, or the whole is past
-    /// `maximumSessionAttributeCount` keys or
-    /// `maximumSessionAttributeByteCount` bytes — counted as it is read, so
-    /// an oversized request costs no more than the limit to refuse.
     private static func sessionAttributes(in message: xpc_object_t) -> [String: String]? {
         guard let dictionary = xpc_dictionary_get_value(message, iGhostVTWireKey.attributes),
               xpc_get_type(dictionary) == iGhostVTXPC.typeDictionary
@@ -598,9 +511,7 @@ final class PeerSession {
         return isValid ? values : nil
     }
 
-    /// A session's attributes as every reply and row states them: always
-    /// present, empty when nothing was set — so a client can tell a daemon
-    /// that keeps none from one that predates them, which sends no key.
+    /// Always emitted (empty when unset) so clients can distinguish daemons supporting attributes from older ones.
     private static func setAttributes(_ attributes: [String: String], in message: xpc_object_t) {
         let dictionary = xpc_dictionary_create(nil, nil, 0)
         for (key, value) in attributes {
@@ -609,8 +520,6 @@ final class PeerSession {
         xpc_dictionary_set_value(message, iGhostVTWireKey.attributes, dictionary)
     }
 
-    /// The `data` a `write` or `injectInput` carries, `nil` when absent or
-    /// over the per-message cap.
     private static func inputData(in message: xpc_object_t) -> Data? {
         var count = 0
         guard let bytes = xpc_dictionary_get_data(message, iGhostVTWireKey.data, &count),
@@ -637,14 +546,8 @@ final class PeerSession {
         return .success
     }
 
+    /// Deliberately not gated on attachment so tabs whose link dropped can still close their shells.
     private func closeSession(_ message: xpc_object_t) -> iGhostVTReplyCode {
-        // Deliberately not gated on being attached. A tab whose connection
-        // dropped still has to be closable, and requiring an attach first
-        // meant the app silently skipped the kill for exactly those tabs —
-        // the shell then lived on with nothing left to reach it. Every peer
-        // here already passed audit-token authentication and can see every
-        // session through `listSessions`, so closing one it did not open is
-        // no more privilege than it already had.
         let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
         DaemonFileLog.log("peer \(peerID) closeSession \(id)")
         do {
@@ -658,8 +561,6 @@ final class PeerSession {
         }
     }
 
-    /// The connection behind this peer is gone. Sessions survive: the
-    /// client going away is a detach, not a kill.
     func invalidate() {
         guard isValid else { return }
         isValid = false
@@ -670,16 +571,13 @@ final class PeerSession {
 
     // MARK: - Wire helpers
 
-    /// The `holder` a request names, capped like a device name; empty is
-    /// none.
     private static func holder(in message: xpc_object_t) -> String? {
         guard let value = xpc_dictionary_get_string(message, iGhostVTWireKey.holder) else { return nil }
         let holder = String(String(cString: value).prefix(64))
         return holder.isEmpty ? nil : holder
     }
 
-    /// Absent and zero are different things for a session id, so this
-    /// distinguishes them where `xpc_dictionary_get_uint64` would not.
+    /// Distinguishes an absent key from an explicit 0.
     private func optionalUInt64(_ message: xpc_object_t, key: String) -> UInt64? {
         guard let value = xpc_dictionary_get_value(message, key),
               xpc_get_type(value) == iGhostVTXPC.typeUInt64 else { return nil }
@@ -689,8 +587,7 @@ final class PeerSession {
     private func stringArray(_ message: xpc_object_t, key: String) -> [String] {
         guard let array = xpc_dictionary_get_value(message, key),
               xpc_get_type(array) == iGhostVTXPC.typeArray else { return [] }
-        // Read every element: the length limit is `ShellLaunch.validate`'s to
-        // refuse. Trimming here would run a different command than was asked.
+        // Keep all elements intact so `ShellLaunch.validate` rejects oversized commands instead of truncating.
         var values: [String] = []
         for index in 0 ..< xpc_array_get_count(array) {
             guard let value = xpc_array_get_string(array, index) else { continue }

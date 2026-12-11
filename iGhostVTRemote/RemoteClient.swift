@@ -1,18 +1,10 @@
-import Darwin
 import Dispatch
 import Foundation
 import Network
 import XPC
 
-/// One network connection. Its first frame decides what it is (see
-/// `RemoteAccess`): a paired device proving which one it is, or a pairing.
-/// A device then gets a daemon connection of its own, so the daemon sees
-/// each device as a separate peer — an attach is exclusive per peer, and a
-/// device's tabs must not share one with another device's.
-///
-/// Only the session operations reach the daemon. Shutdown and remote-access
-/// management are refused here, and the proxy refuses them from this
-/// process as well.
+/// One remote TLS client connection: authenticates via device proof or SPAKE2+ pairing,
+/// then bridges session operations onto a dedicated daemon XPC connection per device.
 final class RemoteClient {
     let address: String
     /// Came in through the relay (`RelayLink`), not from the local network.
@@ -48,29 +40,14 @@ final class RemoteClient {
     /// `RemoteAccess.deviceSilenceLimit` is dropped.
     private var lastHeard = Date()
 
-    /// The device output toward which may be held in the daemon instead of
-    /// here: past this much not yet taken by the network, the daemon
-    /// connection is suspended, which the proxy feels as a slow peer.
-    /// The band is narrow on purpose: the proxy cuts a peer that takes
-    /// nothing for `IOSupervisor.peerCongestionGrace`, and while suspended
-    /// this connection takes nothing — draining 768 KiB before resuming
-    /// was more than ten seconds over a slow relay, and an `sz` died there.
+    /// Narrow daemon-suspend band so slow links drain without hitting the proxy's congestion cut.
     private static let pauseAboveByteCount = 512 * 1024
     private static let resumeBelowByteCount = 384 * 1024
-    /// While paused, the connection is let go for one message this often,
-    /// so a link that is slow but draining — a relay at a few dozen KiB/s,
-    /// a stall of ten seconds or twenty — never reads to the proxy as a
-    /// peer that took nothing for its grace: it cut such a device with a
-    /// megabyte in flight, and an `sz` or a flood's tail went with it. The
-    /// buffer can only grow by a message per interval, and not past
-    /// `trickleCeilingByteCount`; a device that drains nothing at all is
-    /// still cut.
+    /// While paused, briefly resume every 3 s (up to 8 MiB buffered) so slow-but-draining relays are not cut by the proxy.
     private static let trickleInterval: DispatchTimeInterval = .seconds(3)
     private static let trickleCeilingByteCount = 8 << 20
     private var trickleGeneration = 0
-    /// What the device last said it received (`iGhostVTWireKey.received`);
-    /// `nil` until it says, as an app before the link window never does,
-    /// and then only `pending` paces it.
+    /// Cumulative bytes acknowledged by the device (`iGhostVTWireKey.received`); nil when unsupported.
     private var deviceReceivedByteCount: UInt64?
 
     /// The operations a paired device may send, all of them the app's own.
@@ -166,12 +143,7 @@ final class RemoteClient {
         service.clientClosed(self)
     }
 
-    /// Keeps the daemon peer, and with it every terminal this connection
-    /// held, for a grace period: a reconnect of the same device attaches
-    /// them again (`stamped` takes them from this connection) and the host
-    /// never notices. Output meanwhile is dropped — the reattach replays
-    /// the screen — so the proxy sees a peer that keeps up. When the grace
-    /// ends the peer goes, and the host takes back what is left.
+    /// Keeps the daemon peer alive during `reconnectGraceSeconds` while dropping output (reattach replays).
     private func linger() {
         isLingering = true
         RemoteLog.log("keeping \(heldSessions.count) terminal(s) of \(address) for \(Int(RemoteAccess.reconnectGraceSeconds)) s")
@@ -242,7 +214,7 @@ final class RemoteClient {
             }
         case let .pairing(deviceID, deviceName, exchange):
             guard operation == .pairFinish,
-                  let confirmation = RemoteService.data(iGhostVTWireKey.confirmation, in: object)
+                  let confirmation = RemoteXPC.data(iGhostVTWireKey.confirmation, in: object)
             else { return close(reason: "unexpected frame while pairing") }
             let paired = service.finishPairing(
                 client: self,
@@ -278,25 +250,17 @@ final class RemoteClient {
         }
     }
 
-    /// Two devices talk only on the same release line (`isCompatible`):
-    /// the other side is told which version this one runs, so it can say
-    /// which of the two needs updating. A device that sends no version is
-    /// older than the rule, and different by definition.
+    /// Enforces matching release lines (`RemoteAccess.isCompatible`) on `hello` and `pairStart`.
     private func isSameVersion(_ message: xpc_object_t, tag: UInt64) -> Bool {
-        let theirs = xpc_dictionary_get_string(message, iGhostVTWireKey.appVersion).map { String(cString: $0) }
+        let theirs = RemoteXPC.string(iGhostVTWireKey.appVersion, in: message)
         guard !RemoteAccess.isCompatible(theirs) else { return true }
         RemoteLog.log("refused \(address): it runs iGhostVT \(theirs ?? "older than 1.4"), this host \(RemoteAccess.appVersion)")
-        if tag != 0 {
-            let reply = xpc_dictionary_create(nil, nil, 0)
-            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
-            xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.unsupportedVersion.rawValue)
-            xpc_dictionary_set_string(reply, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
-            xpc_dictionary_set_string(
-                reply,
-                iGhostVTWireKey.errorMessage,
-                "The other device runs iGhostVT \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both devices to the same version to connect.",
-            )
-            frames.send(.reply, tag: tag, object: reply)
+        reply(
+            .unsupportedVersion,
+            tag: tag,
+            message: "The other device runs iGhostVT \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both devices to the same version to connect.",
+        ) {
+            xpc_dictionary_set_string($0, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
         }
         close(reason: "different iGhostVT version")
         return false
@@ -304,12 +268,10 @@ final class RemoteClient {
 
     // MARK: - A paired device
 
-    /// `hello` with `deviceID` and its proof. The proof is checked against
-    /// this TLS session's exporter secret, so it names the device whose key
-    /// the handshake used and cannot have been lifted from another session.
+    /// Verifies `deviceID` and HMAC proof bound to this TLS session's exporter secret.
     private func authenticate(_ hello: xpc_object_t, tag: UInt64) {
-        guard let deviceID = xpc_dictionary_get_string(hello, iGhostVTWireKey.deviceID).map({ String(cString: $0) }),
-              let proof = RemoteService.data(iGhostVTWireKey.confirmation, in: hello),
+        guard let deviceID = RemoteXPC.string(iGhostVTWireKey.deviceID, in: hello),
+              let proof = RemoteXPC.data(iGhostVTWireKey.confirmation, in: hello),
               let device = service.device(id: deviceID),
               let exporter = RemoteTLS.exporterSecret(of: frames.connection),
               RemoteDeviceProof.verify(proof, key: device.key, exporterSecret: exporter, deviceID: deviceID)
@@ -325,44 +287,33 @@ final class RemoteClient {
             return
         }
         mode = .session(deviceID: deviceID)
-        // A device that will report what it receives says so in its hello,
-        // so the window holds from the first byte: waiting for its first
-        // receipt let the network stack take 9 MB before the window began.
+        // Arm the link window from byte 0 when the client advertises receipt support.
         if xpc_dictionary_get_value(hello, iGhostVTWireKey.received) != nil {
             deviceReceivedByteCount = 0
         }
         frames.maximumPayloadByteCount = IOWire.maximumPayloadByteCount
-        // Only past the proof: nothing is compressed for a peer that has
-        // not shown it holds a key.
+        // Enable output compression only after device authentication.
         frames.compressesOutput = RemoteFrameCompression.isOffered(in: hello)
         self.daemon = daemon
         service.noteSeen(
             deviceID: deviceID,
-            name: xpc_dictionary_get_string(hello, iGhostVTWireKey.deviceName).map { String(cString: $0) },
+            name: RemoteXPC.string(iGhostVTWireKey.deviceName, in: hello),
         )
         RemoteLog.log("device \(device.name) (\(deviceID)) connected from \(address)")
-        // Direct and relayed alike: every app on this line pings a quiet
-        // link, and a phone that slept on the local network leaves a
-        // connection no FIN ever ends.
         watchSilence()
         xpc_connection_set_event_handler(daemon) { [weak self] event in
             self?.daemonEvent(event)
         }
         xpc_connection_activate(daemon)
-        // The daemon's own hello, without the device's keys in it.
+        // Forward a clean `hello` to the daemon without device auth fields.
         let message = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, xpc_dictionary_get_uint64(hello, iGhostVTWireKey.version))
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, iGhostVTOperation.hello.rawValue)
         forward(message, tag: tag, operation: .hello)
     }
 
-    /// What the daemon is told about the device on its behalf, never taken
-    /// from the device: the name a session is opened or held for — the tab
-    /// the host shows for it says where it is. `takeover` stays the
-    /// device's to ask (the user picked the terminal, or chose Use Here);
-    /// a reconnect does not, so a device coming back cannot take a
-    /// terminal the host picked up meanwhile. The session events are the
-    /// host app's, not a device's to ask for.
+    /// Strips untrusted `holder`/`watchSessions` keys, stamps the authenticated device name,
+    /// and quietly sets `takeover` when reattaching a session still held by this same device's prior connection.
     private func stamped(_ message: xpc_object_t, operation: iGhostVTOperation) -> xpc_object_t {
         let copy = xpc_copy(message) ?? message
         xpc_dictionary_set_value(copy, iGhostVTWireKey.holder, nil)
@@ -426,11 +377,7 @@ final class RemoteClient {
         }
     }
 
-    /// The daemon's answer to the device's hello, with the release this
-    /// host runs, build and all (`installedVersion`, `1.6.43-456`): what the
-    /// device's list shows, and what an update would replace. A routine
-    /// release raises only the build, so without it two releases would
-    /// read the same.
+    /// Stamps this host's full release id (`installedVersion`) onto the daemon's `hello` reply.
     private static func statingVersion(_ reply: xpc_object_t) -> xpc_object_t {
         guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
               xpc_dictionary_get_int64(reply, iGhostVTWireKey.code) == iGhostVTReplyCode.success.rawValue,
@@ -441,21 +388,8 @@ final class RemoteClient {
         return copy
     }
 
-    /// This host's release id, read where `RemoteAccess.appVersion` reads
-    /// the version: the bundle on the Mac, the app it was installed with
-    /// on the device. Nil for a build with neither.
-    private static let installedRelease: String? = {
-        if let release = ReleaseVersion.installed {
-            return release.id
-        }
-        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
-        let plist = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Applications/iGhostVT.app/Info.plist")
-        guard let data = try? Data(contentsOf: plist),
-              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return nil }
-        return ReleaseVersion(info: info)?.id
-    }()
+    private static let installedRelease: String? = (ReleaseVersion.installed
+        ?? ReleaseVersion(info: RemoteAccess.siblingAppInfoDictionary()))?.id
 
     private func daemonEvent(_ event: xpc_object_t) {
         if xpc_get_type(event) == iGhostVTXPC.typeError {
@@ -494,10 +428,7 @@ final class RemoteClient {
     }
 
     private func updateDaemonPause(pending: Int) {
-        // Sends still complete after the link closed, and with no receipt
-        // coming any more the window would suspend a lingering peer again
-        // — which then drains nothing, and the proxy cuts it before its
-        // device can come back. `closed` already resumed it.
+        // Never re-suspend a closed/lingering peer: `closed` already resumed it so it keeps draining.
         guard !isClosed, let daemon else { return }
         let inFlight = inFlightByteCount
         if !isDaemonSuspended,
@@ -531,10 +462,10 @@ final class RemoteClient {
     // MARK: - Pairing
 
     private func startPairing(_ message: xpc_object_t, tag: UInt64) {
-        guard let deviceID = xpc_dictionary_get_string(message, iGhostVTWireKey.deviceID).map({ String(cString: $0) }),
-              Self.isValidDeviceID(deviceID),
-              let rawName = xpc_dictionary_get_string(message, iGhostVTWireKey.deviceName).map({ String(cString: $0) }),
-              let share = RemoteService.data(iGhostVTWireKey.share, in: message)
+        guard let deviceID = RemoteXPC.string(iGhostVTWireKey.deviceID, in: message),
+              RemoteAccess.isValidIdentifier(deviceID),
+              let rawName = RemoteXPC.string(iGhostVTWireKey.deviceName, in: message),
+              let share = RemoteXPC.data(iGhostVTWireKey.share, in: message)
         else {
             reply(.invalidRequest, tag: tag)
             return close(reason: "malformed pairStart")
@@ -546,9 +477,7 @@ final class RemoteClient {
                 deviceName: RemoteAccess.sanitizedName(rawName),
                 exchange: exchange,
             )
-            xpc_dictionary_set_uint64(answer, iGhostVTWireKey.version, iGhostVTProtocol.version)
-            xpc_dictionary_set_int64(answer, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
-            frames.send(.reply, tag: tag, object: answer)
+            reply(.success, tag: tag, body: answer)
             // A pairing that is never finished is over in half a minute.
             service.queue.asyncAfter(deadline: .now() + 30) { [weak self] in
                 guard let self, isPairing else { return }
@@ -560,20 +489,21 @@ final class RemoteClient {
         }
     }
 
-    private static func isValidDeviceID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy {
-            CharacterSet.alphanumerics.contains($0) || $0 == "-"
-        }
-    }
-
-    private func reply(_ code: iGhostVTReplyCode, tag: UInt64, message: String? = nil) {
+    private func reply(
+        _ code: iGhostVTReplyCode,
+        tag: UInt64,
+        message: String? = nil,
+        body: xpc_object_t? = nil,
+        configure: ((xpc_object_t) -> Void)? = nil,
+    ) {
         guard tag != 0 else { return }
-        let reply = xpc_dictionary_create(nil, nil, 0)
+        let reply = body ?? xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
         xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
         if let message {
             xpc_dictionary_set_string(reply, iGhostVTWireKey.errorMessage, message)
         }
+        configure?(reply)
         frames.send(.reply, tag: tag, object: reply)
     }
 }

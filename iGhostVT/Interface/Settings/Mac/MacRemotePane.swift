@@ -7,11 +7,7 @@ import SwiftUI
 
 #if targetEnvironment(macCatalyst)
 
-    /// Settings ▸ Remote on the Mac: the same settings as the iPhone and
-    /// iPad page (`RemoteAccessView`), read from the same model and
-    /// directory, laid out as a Mac pane — a checkbox, the relay and a name
-    /// field in the label column, then a count for each list of devices
-    /// whose button opens that list in a sheet.
+    /// Settings ▸ Remote pane on Mac, backed by `RemoteAccessModel` and `RemoteHostDirectory`.
     struct MacRemotePane: View {
         @StateObject private var model = RemoteAccessModel()
         @ObservedObject private var directory = RemoteHostDirectory.shared
@@ -118,9 +114,6 @@ import SwiftUI
 
         // MARK: - Relay
 
-        /// The relay's name with a small remove button after it, one line for
-        /// the label to centre on; its address and how it is doing go under
-        /// it.
         private func relayRow(_ relay: RelayConfiguration) -> some View {
             MacSettingsRow("Relay") {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Padding.s) {
@@ -148,8 +141,6 @@ import SwiftUI
 
         // MARK: - This Mac as a host
 
-        /// The devices that may open terminals here: + under the table pairs
-        /// one more, a row's trash takes one away.
         private var allowedDevices: some View {
             MacTableFrame {
                 VStack(spacing: 0) {
@@ -221,8 +212,6 @@ import SwiftUI
             }
         }
 
-        /// Asks the helper for its devices again, and looks for the other
-        /// devices again while at it.
         private func refresh() {
             isRefreshing = true
             Task {
@@ -235,10 +224,6 @@ import SwiftUI
 
         // MARK: - The other devices
 
-        /// The devices this Mac is paired with, then the ones nearby it
-        /// could pair with. Every row carries its actions, selected or not, so
-        /// the trailing details line up — rename, update and forget for a
-        /// paired device, Pair for one nearby.
         private var yourDevices: some View {
             let entries = accessibleEntries
             let order = entries.compactMap { entry -> String? in
@@ -247,9 +232,7 @@ import SwiftUI
             return MacTableFrame {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        // One list, keyed by device: a device keeps its
-                        // row as it pairs, and the row moves up into the
-                        // paired ones with Pair turned into Forget.
+                        // Single list keyed by host ID so a device keeps its row when transitioning from Pair to Forget.
                         ForEach(entries) { entry in
                             switch entry {
                             case .otherDevicesTitle:
@@ -262,24 +245,16 @@ import SwiftUI
                 }
                 .overlay {
                     if entries.isEmpty {
-                        Group {
-                            if directory.relay == nil {
-                                Text("Devices on this network with remote access on appear here.")
-                            } else {
-                                Text("Devices on this network or at the relay with remote access on appear here.")
-                            }
-                        }
-                        .font(DS.Font.detail)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(DS.Padding.m)
+                        Text(RemoteAccessView.emptyDirectoryMessage(hasRelay: directory.relay != nil))
+                            .font(DS.Font.detail)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(DS.Padding.m)
                     }
                 }
             }
         }
 
-        /// The paired devices, then — under a title of their own, as
-        /// Bluetooth settings list them — the ones not paired yet.
         private var accessibleEntries: [AccessibleEntry] {
             var entries = directory.paired.enumerated().map { index, host in
                 AccessibleEntry.device(AccessibleDevice(
@@ -319,23 +294,20 @@ import SwiftUI
                 isSelected: isSelected,
                 select: { select(device.id, in: order) },
             ) {
-                // What an update is doing replaces where the device is; the
-                // version keeps its own column either way.
-                HStack(spacing: MacDeviceRowMetrics.spacing) {
+                // Update status replaces whereabouts; version stays in its fixed column.
+                HStack(spacing: DS.Padding.s) {
                     if let phase {
                         MacUpdatePhaseView(phase: phase, hostName: device.name, isSelected: isSelected, window: window)
                     } else {
                         Text(verbatim: device.detail)
                     }
-                    // On every row, blank where nothing is known, so the
-                    // details line up down the whole table.
                     MacHostVersionText(entry: versions.entries[device.id], isSelected: isSelected)
                 }
             } accessory: {
                 Group {
                     switch device.action {
                     case let .forget(host):
-                        HStack(spacing: MacDeviceRowMetrics.spacing) {
+                        HStack(spacing: DS.Padding.s) {
                             MacRowIconButton(symbol: "pencil", label: "Rename", isSelected: isSelected) {
                                 renamingHostID = host.id
                             }
@@ -354,7 +326,9 @@ import SwiftUI
                             }
                             .disabled(phase?.isBusy == true || updates.isAsking)
                             MacRowIconButton(symbol: "trash", label: "Forget", isSelected: isSelected) {
-                                confirmForget(host)
+                                RemoteAccessView.confirmForget(host, in: window) {
+                                    selectedHostIDs.remove(host.id)
+                                }
                             }
                         }
                     case let .pair(host):
@@ -368,13 +342,10 @@ import SwiftUI
                         .buttonStyle(.borderless)
                     }
                 }
-                // As wide as a paired row's three buttons, so a nearby
-                // device's detail lines up with the paired ones above it.
-                .frame(minWidth: MacRowIconButton.width * 3 + MacDeviceRowMetrics.spacing * 2, alignment: .trailing)
+                // Match paired row's 3-button width so trailing details align across sections.
+                .frame(minWidth: MacRowIconButton.width * 3 + DS.Padding.s * 2, alignment: .trailing)
             }
-            // On the row rather than its Pair button, which pairing takes
-            // away: the popover stays to say how it went, still pointing at
-            // the row's trailing end, where Forget has taken Pair's place.
+            // Attached to the row rather than Pair, which disappears once pairing completes.
             .popover(
                 item: Binding(
                     get: { pairingHost?.id == device.id ? pairingHost : nil },
@@ -388,15 +359,11 @@ import SwiftUI
             }
         }
 
-        /// A table's selection, the Finder's way: a click picks the row, ⌘
-        /// adds or takes it away, ⇧ selects from the last row clicked to
-        /// this one.
+        /// Finder-style selection: click selects one, ⌘ toggles, ⇧ selects range from anchor.
         private func select(_ id: String, in order: [String]) {
             let modifiers = MacEventModifiers.current
             if modifiers.contains(.command) {
-                if selectedHostIDs.contains(id) {
-                    selectedHostIDs.remove(id)
-                } else {
+                if selectedHostIDs.remove(id) == nil {
                     selectedHostIDs.insert(id)
                 }
                 selectionAnchor = id
@@ -412,16 +379,12 @@ import SwiftUI
             }
         }
 
-        /// The selected devices an update can be asked of: paired, and not
-        /// already updating.
         private var updatableSelection: [String] {
             directory.paired.map(\.id).filter { id in
                 selectedHostIDs.contains(id) && updates.phases[id]?.isBusy != true
             }
         }
 
-        /// Under the table: the multi-select hint, and the button that updates
-        /// every selected device when one can be checked.
         private var updateBar: some View {
             HStack(spacing: DS.Padding.m) {
                 if directory.paired.count > 1 {
@@ -437,20 +400,6 @@ import SwiftUI
                     }
                 }
             }
-        }
-
-        private func confirmForget(_ host: PairedRemoteHost) {
-            AlertViewController(
-                title: "Forget “\(host.displayName)”?",
-                message: "To connect again, pair it again.",
-                actions: [
-                    AlertAction("Cancel") {},
-                    AlertAction("Forget", kind: .highlighted) {
-                        PairedRemoteHostStore.remove(id: host.id)
-                        selectedHostIDs.remove(host.id)
-                    },
-                ],
-            ).present(in: window)
         }
     }
 
@@ -485,18 +434,7 @@ import SwiftUI
         let action: Action
     }
 
-    private enum MacDeviceRowMetrics {
-        /// Between the detail and the first button, and between buttons:
-        /// one gap, so the trailing end reads as one evenly spaced run.
-        static var spacing: CGFloat {
-            DS.Padding.s
-        }
-    }
-
-    /// One row of a device table: the name with its address dim after it,
-    /// a dim trailing detail, then the row's actions — there on every row,
-    /// selected or not, so the details line up — striped, the selection in
-    /// the accent.
+    /// Striped device table row with name/address, trailing detail, and always-visible actions.
     private struct MacDeviceRow<Detail: View, Accessory: View>: View {
         let name: String
         let address: String?
@@ -507,15 +445,12 @@ import SwiftUI
         @ViewBuilder let accessory: () -> Accessory
 
         var body: some View {
-            HStack(spacing: MacDeviceRowMetrics.spacing) {
-                Group {
-                    if let address {
-                        Text(verbatim: name)
-                            + Text(verbatim: " @\(address)").foregroundColor(isSelected ? .white.opacity(0.75) : .secondary)
-                    } else {
-                        Text(verbatim: name)
-                    }
-                }
+            HStack(spacing: DS.Padding.s) {
+                DeviceNameText(
+                    name: name,
+                    address: address,
+                    addressColor: isSelected ? .white.opacity(0.75) : .secondary,
+                )
                 .lineLimit(1)
                 Spacer(minLength: DS.Padding.m)
                 detail()
@@ -526,7 +461,7 @@ import SwiftUI
             }
             .foregroundColor(isSelected ? .white : .primary)
             .padding(.horizontal, DS.Padding.m)
-            // The accessory never makes a row taller than one without.
+            // Keep row height constant regardless of accessory content.
             .frame(height: 30)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? Color.accentColor : MacTableStripe.color(index))
@@ -537,10 +472,7 @@ import SwiftUI
         }
     }
 
-    /// The version a paired device runs, in a column of its own: dim, or in
-    /// the accent with an arrow when it is a Mac that updates itself and
-    /// runs an older iGhostVT than this one. Blank until the device has
-    /// said.
+    /// Fixed-width version column; highlights self-updating hosts running an older release.
     private struct MacHostVersionText: View {
         let entry: RemoteHostVersions.Entry?
         let isSelected: Bool
@@ -576,20 +508,14 @@ import SwiftUI
             return isBehind(entry) ? .accentColor : .secondary
         }
 
-        /// A Mac that may update itself — one from before 1.6.30 does not
-        /// say, and counts — on an older release than this one: by
-        /// marketing version and then build, since a routine release raises
-        /// only the build (a host that states no build counts as build 0).
+        /// True when a self-updating host (`updatesItself != false` treats nil as true) runs an older release.
         private func isBehind(_ entry: RemoteHostVersions.Entry) -> Bool {
             guard entry.updatesItself != false, let installed = ReleaseVersion.installed else { return false }
             return ReleaseVersion.isVersion(installed.id, newerThan: entry.version)
         }
     }
 
-    /// How a device's update is going, where its whereabouts were: a
-    /// spinner or a bar while it moves, the outcome once it stopped. An
-    /// outcome with more to say (why it failed, why it cannot update)
-    /// opens it in an alert.
+    /// Renders in-progress update status or a tappable outcome that opens details in an alert.
     private struct MacUpdatePhaseView: View {
         let phase: HostUpdateBatch.Phase
         let hostName: String
@@ -784,10 +710,6 @@ import SwiftUI
         }
     }
 
-    /// A list of devices on a sheet of its own: the title, the table filling
-    /// the sheet, then whatever the list adds before Done. Wide enough for a
-    /// row's name, its whereabouts or an update's progress, its version and
-    /// its buttons side by side, and tall enough for a dozen devices.
     private struct MacDeviceSheet<Content: View, Footer: View>: View {
         let title: LocalizedStringKey
         @ViewBuilder let content: () -> Content
@@ -855,10 +777,7 @@ import SwiftUI
         }
     }
 
-    /// The strip under a table that holds its + button, as AppKit's
-    /// gradient-button bar does.
-    private let macTableBarHeight: CGFloat = 28
-
+    /// Bottom action bar under a Mac table (holds `+`, refresh, etc.).
     private struct MacTableBar<Content: View>: View {
         @ViewBuilder let content: () -> Content
 
@@ -870,7 +789,7 @@ import SwiftUI
                 Spacer()
             }
             .padding(.horizontal, DS.Padding.xs)
-            .frame(height: macTableBarHeight)
+            .frame(height: 28)
             .background(Color(.secondarySystemBackground).opacity(0.5))
         }
     }

@@ -6,12 +6,8 @@
 import GhosttyTerminal
 import SwiftUI
 
-/// The window's whole interface. The `TabManager` is owned by the scene
-/// delegate; this view (and everything under it) only borrows it, so each
-/// window carries independent tabs.
 struct RootView: View {
     @ObservedObject var tabManager: TabManager
-    /// The presentations the window's menu commands can open.
     @ObservedObject var interface: WindowInterfaceState
     @ObservedObject private var theme = AppTheme.shared
     @ObservedObject private var agent = MacLaunchAgent.shared
@@ -20,38 +16,19 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focusedTabID: UUID?
-    /// Snapshot of the software keyboard as the tab switcher opened. The
-    /// cover resigns the terminal, so `keyboard.isVisible` is already false
-    /// by the time a card is picked; without this, leaving the overview
-    /// would always look like "keyboard was down".
+    /// Snapshot before the switcher cover resigns the terminal so dismissal knows whether to raise the keyboard.
     @State private var keyboardVisibleBeforeSwitcher = false
-    /// The strip an iPadOS window's own controls take at its top edge
-    /// (`WindowControlsInsetReader`); zero everywhere else.
     @State private var windowControls = WindowControlsInset()
-    /// Where the bottom content ends, and the bottom safe area an open
-    /// iPhone Duo held sideways keeps with no Home indicator in it
-    /// (`BottomEdgeInset`).
     @State private var bottomEdge = BottomEdgeInset()
     @State private var window: UIWindow?
     @Environment(\.layoutDirection) private var layoutDirection
-    /// Whether this window shows the regular presentation — sidebar, top
-    /// strip — as opposed to the phone's bottom bar. Hard-true on the Mac:
-    /// a narrow Catalyst window reports a compact width class, and the
-    /// phone layout there meant no top bar at all, the prompt under the
-    /// traffic lights, and a pill bar at the window's foot.
+
     private var isRegularWidth: Bool {
-        #if targetEnvironment(macCatalyst)
-            true
-        #else
-            horizontalSizeClass == .regular
-        #endif
+        horizontalSizeClass.usesRegularChrome
     }
 
     var body: some View {
         ZStack {
-            // The theme's background under everything: this is what the
-            // sidebar shows, the same colour as the terminal beside it (the
-            // sidebar paints nothing of its own, on the Mac or the iPad).
             theme.background(for: colorScheme)
                 .opacity(WindowTranslucency.opacity)
                 .ignoresSafeArea()
@@ -71,17 +48,9 @@ struct RootView: View {
                     .overlay(alignment: .trailing) {
                         SidebarResizeHandle(width: $interface.sidebarWidth)
                     }
-                    // The keyboard is the terminal's: the sidebar keeps its
-                    // full height, settings button at the bottom, under it.
                     .ignoresSafeArea(.keyboard, edges: .bottom)
-                    // Down to the bottom edge where the bottom safe area
-                    // goes unused: the gear then sits as far above it as
-                    // the title sits below the top.
                     .ignoresSafeArea(.container, edges: bottomEdge.unusedSafeArea > 0 ? .bottom : [])
-                    // Out past the safe area as well: `move` slides it by its
-                    // own width from where it stands, the safe area's edge,
-                    // and on a landscape iPhone its last stretch then sat in
-                    // the notch's inset until the spring settled.
+                    // Offset past the leading safe area so the slide clears a landscape notch.
                     .transition(
                         .move(edge: .leading)
                             .combined(with: .offset(
@@ -91,50 +60,32 @@ struct RootView: View {
                 }
                 terminalColumn
             }
-            // The animation hangs off the container, keyed on the per-window
-            // value so toggles from both SwiftUI controls and UIKit's
-            // `TerminalWindow.toggleTabSidebar` animate consistently.
             .animation(DS.Motion.smooth, value: interface.showsSidebar)
-            // A windowed iPad's red, yellow and green buttons, which the
-            // safe area does not keep clear: the phone layout starts under
-            // them; the sidebar layout's top row moves past them instead.
             .padding(.top, isRegularWidth ? 0 : windowControls.top)
             .environment(\.windowControlsLeading, isRegularWidth ? windowControls.leading : 0)
-            // The title bar is hidden and its strip is ours: the top bar
-            // rides the window's edge, the sidebar clears the traffic lights
-            // itself.
             .catalystIgnoresTitleBar()
         }
-        .onAppear(perform: refocus)
-        .onChange(of: window) { keyboard.window = $0 }
-        .onChange(of: tabManager.activeTabID) { _ in
-            refocusAfterTabSwitch(softwareKeyboardWasVisible: keyboardVisibleForTabSwitch)
-        }
-        // Backgrounding resigns the surface's first responder (which clears
-        // the FocusState through the bridge), so coming back needs the focus
-        // handed out again — typing should work the moment the app does.
-        .onChange(of: scenePhase) { phase in
-            guard phase == .active else { return }
-            refocus()
-        }
-        // The Mac's windows: only the key one's terminal may take the
-        // keyboard, so a window gets it as it comes to the front.
-        .onReceive(interface.didBecomeKey) { refocus() }
         .onAppear {
             interface.focusActiveTerminal = focusActiveTerminalForKeyPress
-            // The overview is a panel this view does not present: it takes
-            // the pictures and the keyboard on its way in, and gives the
-            // keyboard back on its way out (`WindowInterfaceState`).
             interface.willShowSwitcher = {
                 keyboardVisibleBeforeSwitcher = keyboard.isVisible
                 tabManager.capturePreviews()
             }
             interface.didHideSwitcher = {
-                refocusAfterTabSwitch(
-                    softwareKeyboardWasVisible: keyboardVisibleBeforeSwitcher,
-                )
+                refocusAfterTabSwitch(softwareKeyboardWasVisible: keyboardVisibleBeforeSwitcher)
             }
+            refocus()
         }
+        .onChange(of: window) { keyboard.window = $0 }
+        .onChange(of: tabManager.activeTabID) { _ in
+            refocusAfterTabSwitch(softwareKeyboardWasVisible: keyboardVisibleForTabSwitch)
+        }
+        // Backgrounding resigns first responder; re-acquire focus on return.
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            refocus()
+        }
+        .onReceive(interface.didBecomeKey) { refocus() }
         .onChange(of: agent.status) { _ in refocus() }
         .onChange(of: tabManager.closeRequest != nil) { _ in refocus() }
         .onChange(of: tabManager.clipboardRequests.isEmpty) { _ in refocus() }
@@ -151,9 +102,6 @@ struct RootView: View {
             }
         }
         .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)
-        // One copy for the whole window: each confirmation presents as an
-        // `AlertViewController` on the front-most context, so it lands above
-        // the switcher's panel too.
         .closeTabConfirmation(tabManager)
         .clipboardConfirmation(tabManager)
         .relocationPrompt(MacLaunchAgent.shared)
@@ -185,38 +133,19 @@ struct RootView: View {
                 }
             }
             .padding(.bottom, isRegularWidth && keyboard.isUndocked ? keyboard.overlap : 0)
-            // Past an unused bottom safe area, to
-            // `BottomEdgeInset.terminalMargin` above the edge. Only
-            // while no keyboard is up: the keys, the accessory bar and the
-            // undocked overlap above are all measured against the safe area.
             .padding(.bottom, trimsBottomSafeArea ? BottomEdgeInset.terminalMargin : 0)
             .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
-            // The phone keeps the terminal above the keyboard itself, in
-            // `bottomInset`, and so does regular width under a floating or
-            // split keyboard, in the padding: SwiftUI's own avoidance stacked
-            // the keyboard on top of the bar's inset, and takes a floating
-            // keyboard's height off the bottom. A docked keyboard at regular
-            // width is still SwiftUI's (`KeyboardState.isUndocked`).
+            // Compact and undocked-keyboard regular layouts avoid the keyboard manually; docked regular uses SwiftUI's avoidance.
             .ignoresSafeArea(.keyboard, edges: isRegularWidth && !keyboard.isUndocked ? [] : .bottom)
             .catalystColumnBackground(WindowTranslucency.isEnabled ? .clear : theme.background(for: colorScheme))
     }
 
-    /// Whether the terminal column runs past the unused bottom safe area:
-    /// the sidebar layout, with no keyboard and no accessory bar up.
     private var trimsBottomSafeArea: Bool {
         isRegularWidth && bottomEdge.unusedSafeArea > 0 && !keyboard.isVisible && keyboard.overlap == 0
     }
 
-    /// `BottomEdgeInset.contentGap` while no keyboard and no accessory bar
-    /// is up; nil under them, whose layout is the safe area's as before.
-    private var contentGap: CGFloat? {
-        keyboard.isVisible || keyboard.overlap > 0 ? nil : bottomEdge.contentGap
-    }
-
-    /// How far above the column's bottom the terminal's last row ends: the
-    /// gap in the sidebar layout; on the phone the bar below keeps it.
     private var terminalBottomGap: CGFloat? {
-        isRegularWidth ? contentGap : nil
+        isRegularWidth && !keyboard.isVisible && keyboard.overlap == 0 ? bottomEdge.contentGap : nil
     }
 
     private var bottomInset: some View {
@@ -230,15 +159,7 @@ struct RootView: View {
         }
     }
 
-    /// What the phone keeps below the terminal: the bar, and the keyboard.
-    /// The bar stays up with no tabs: `+` and settings. With a tab it is
-    /// the title, the ⋯ menu, and the switcher.
-    ///
-    /// Under the software keyboard the inset is the taller of the two, not
-    /// their sum, and the bar stays where it is: the keys rise over it and
-    /// it fades out beneath them, while the terminal's bottom edge follows
-    /// the keyboard alone. With only the accessory bar up (a hardware
-    /// keyboard) the bar sits on top of it, as before.
+    /// Software keyboard overlaps and hides the bottom bar; a hardware accessory bar lifts it above the overlap.
     private var toolbarInset: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
@@ -248,10 +169,6 @@ struct RootView: View {
                     tabManager: tabManager,
                     onShowSettings: { interface.showsSettingsSheet = true },
                     onShowSwitcher: { interface.openSwitcher() },
-                    // On an accessory bar it keeps 4 pt above it; with
-                    // nothing under it, it ends 8 pt above the Home
-                    // indicator, in the safe area, and the terminal above
-                    // it gets the difference.
                     endsAboveHomeIndicator: !keyboard.showsAccessoryBarOnly,
                 )
                 .opacity(keyboard.isVisible ? 0 : 1)
@@ -263,10 +180,7 @@ struct RootView: View {
         }
     }
 
-    /// Every tab's surface stays mounted so background sessions keep their
-    /// grid and connection; only the active one is visible and hit-testable.
-    /// Insertions and removals ride the `TabManager.tabTransition` animation;
-    /// switching tabs stays an instant opacity flip.
+    /// Keep every tab's surface mounted so background sessions preserve their grid; toggle visibility only.
     private var panes: some View {
         ZStack {
             if tabManager.tabs.isEmpty {
@@ -283,7 +197,7 @@ struct RootView: View {
                     onCloseTab: { tabManager.requestClose(tab, from: .statusCard) },
                     onLockChange: refocus,
                     onStatusChange: refocusForStatus,
-                    onFindDismiss: refocusAfterFind,
+                    onFindDismiss: { if $0 { refocus() } },
                     bottomGap: terminalBottomGap,
                 )
                 .transition(.asymmetric(
@@ -294,40 +208,28 @@ struct RootView: View {
         }
     }
 
-    /// Whether the software keyboard was up as this tab switch began. The
-    /// switcher's cover has already dismissed it, so that path uses the
-    /// snapshot taken when the cover opened.
     private var keyboardVisibleForTabSwitch: Bool {
         interface.showsSwitcher ? keyboardVisibleBeforeSwitcher : keyboard.isVisible
     }
 
-    /// Tab switch on iOS: raise the software keyboard only when it was
-    /// already up. `requestFocus` is `becomeFirstResponder`, which pops it;
-    /// the previous surface already resigned when the user tapped it away.
-    /// A tap on the new terminal still toggles it. Catalyst always hands
-    /// focus over — there is no software keyboard.
+    /// On iOS, raise the software keyboard on tab switch only if it was already up (or keyboard-locked); Catalyst always focuses.
     private func refocusAfterTabSwitch(softwareKeyboardWasVisible: Bool) {
         guard !isCoveredByPresentation else { return }
         #if targetEnvironment(macCatalyst)
             refocus()
         #else
-            guard let tab = tabManager.activeTab, !tab.isLocked else {
+            if let tab = tabManager.activeTab, !tab.isLocked,
+               softwareKeyboardWasVisible || tab.isKeyboardLocked
+            {
+                refocus()
+            } else {
                 focusedTabID = nil
                 resignInactiveTerminals()
-                return
             }
-            if softwareKeyboardWasVisible || tab.isKeyboardLocked {
-                refocus()
-                return
-            }
-            focusedTabID = nil
-            resignInactiveTerminals()
         #endif
     }
 
-    /// A hidden tab that still holds first responder (keyboard lock, or a
-    /// hardware accessory that is not a software keyboard) would eat keys
-    /// after a switch that did not acquire the new surface.
+    /// Prevent hidden tabs from still eating hardware keys after a switch that didn't focus the new surface.
     private func resignInactiveTerminals() {
         let active = tabManager.activeTabID
         for tab in tabManager.tabs where tab.id != active {
@@ -338,12 +240,7 @@ struct RootView: View {
         }
     }
 
-    /// The active tab's session changed state. Into `.failed`, focus is
-    /// given up outright (`refocus` sees `isCoveredByStatusAlert`) so the
-    /// card can own first responder. Every other change is treated like a
-    /// tab switch: a new tab's `.connecting` and `.connected` arrive right
-    /// after the switch decided against the software keyboard, and a plain
-    /// `refocus()` there was `becomeFirstResponder` raising it uninvited.
+    /// Drop focus on `.failed` so the error card can claim it; other status transitions avoid popping the software keyboard uninvited.
     private func refocusForStatus(_ status: TerminalSessionStore.Status) {
         if case .failed = status {
             refocus()
@@ -352,21 +249,12 @@ struct RootView: View {
         }
     }
 
-    /// The settings sheet or the switcher is up, and focus is theirs: a
-    /// remote tab reconnecting behind the sheet changes its status, and
-    /// handing the terminal first responder then took the keyboard away
-    /// from the field being typed in — a device name could not be edited.
-    /// Each presentation hands focus back as it is dismissed.
+    /// Don't steal keyboard focus from Settings or the switcher when background status changes arrive.
     private var isCoveredByPresentation: Bool {
         interface.showsSettingsSheet || interface.isSwitcherShowing
     }
 
     private var focusableActiveTab: TerminalTab? {
-        // A locked tab must not hold keyboard focus: its surface ignores
-        // touches, and hardware keys reaching it anyway would defeat the
-        // lock. An overlay or modal alert owns first responder instead;
-        // handing it to the terminal would leave the accessory bar up
-        // under the card.
         guard !isCoveredByPresentation,
               let tab = tabManager.activeTab,
               !tab.isLocked,
@@ -378,10 +266,7 @@ struct RootView: View {
         return tab
     }
 
-    /// A typed key arrived with no terminal focused (`TerminalWindow`): the
-    /// active one takes it now, under `refocus`'s conditions, and
-    /// synchronously — `requestFocus` hops the run loop and the key would
-    /// arrive before it.
+    /// Synchronously focuses the active terminal when a key press arrives unfocused (async `requestFocus` would miss the key).
     private func focusActiveTerminalForKeyPress() -> UIResponder? {
         guard let tab = focusableActiveTab,
               let view = tab.terminal.attachedPlatformView
@@ -391,12 +276,6 @@ struct RootView: View {
         return view
     }
 
-    private func refocusAfterFind(_ terminalTakesFocus: Bool) {
-        if terminalTakesFocus {
-            refocus()
-        }
-    }
-
     private func refocus() {
         guard !isCoveredByPresentation else { return }
         guard let tab = focusableActiveTab else {
@@ -404,67 +283,45 @@ struct RootView: View {
             return
         }
         focusedTabID = tab.id
-        // FocusState alone is best-effort — SwiftUI can reset it to nil
-        // before the bridge acts, leaving the previous tab's surface holding
-        // first responder and eating every hardware key. Hand focus over
-        // imperatively so a tab switch always lands on the active terminal.
+        // Imperatively hand over first responder because SwiftUI `FocusState` can reset before the bridge acts.
         tab.terminal.requestFocus()
     }
 }
 
-/// One tab's surface with its per-tab chrome. A separate view so the lock
-/// state is actually observed: the `ForEach` in `RootView` does not watch
-/// individual tabs, and a lock toggled from a context menu would otherwise
-/// change nothing until an unrelated redraw. It observes the tab's
-/// attributes, not the tab, which republishes on every retitle and would
-/// re-evaluate the surface's whole chrome with it.
+/// Observes `TabAttributes`, not `TerminalTab`, so context-menu lock toggles redraw immediately
+/// while retitles don't re-evaluate the pane chrome.
 private struct TerminalPane: View {
     let tab: TerminalTab
     @ObservedObject var attributes: TabAttributes
     let isActive: Bool
     let focusedTabID: FocusState<UUID?>.Binding
-    /// The close alert for this tab is up; its status card steps aside.
     let isAwaitingClose: Bool
     let onCloseTab: () -> Void
     let onLockChange: () -> Void
     let onStatusChange: (TerminalSessionStore.Status) -> Void
     let onFindDismiss: (Bool) -> Void
-    /// How far above the pane's bottom the last row ends, the grid's
-    /// leftover above its first row (`BottomEdgeInset.gridInsets`); nil
-    /// for Ghostty's own layout.
     let bottomGap: CGFloat?
 
-    /// The surface's cell height in pixels, as it last reported it; zero
-    /// before it has.
     @State private var cellHeightPixels: UInt32 = 0
     @Environment(\.displayScale) private var displayScale
-
-    /// The lock the caption is naming right now; nil once it has faded.
     @State private var announcedLock: TabLock?
-    /// Bumped per announcement, so only the newest one's timer clears it.
     @State private var announcement = 0
 
     var body: some View {
         surface
             .opacity(isActive ? 1 : 0)
-            // The lock itself is not modeled here: `LockableTerminalView`
-            // refuses hit testing and first responder at the view, so every
-            // input path closes in one place while output keeps rendering.
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)
             .onChange(of: attributes.lock) { lock in
                 announce(lock)
                 onLockChange()
             }
-            // A touch the lock swallowed says why it did nothing.
             .onReceive(tab.lockedTouches) {
                 if isActive, let lock = attributes.lock {
                     announce(lock)
                 }
             }
-            // The active pane's only: a background tab's shell exiting
-            // would otherwise hand the front tab's terminal first responder
-            // — and the software keyboard with it — for nothing the user did.
+            // Only forward active tab status so background exits don't steal focus or pop the keyboard.
             .onReceive(tab.store.$status) { status in
                 switch status {
                 case .failed, .elsewhere: tab.search.dismiss()
@@ -493,11 +350,6 @@ private struct TerminalPane: View {
                     onCloseTab: onCloseTab,
                 )
             }
-            // Said as the lock changes, and again when a touch lands on the
-            // locked surface (`lockedTouches`): the padlock on the tab's own
-            // label (strip chip, title capsule, sidebar row) is what stays.
-            // A caption left over the surface covered the terminal's first
-            // rows for as long as the tab was locked.
             .overlay(alignment: .topTrailing) {
                 if let lock = announcedLock {
                     HStack(spacing: DS.Padding.xs) {
@@ -510,8 +362,6 @@ private struct TerminalPane: View {
                     .padding(.vertical, DS.Padding.xs)
                     .background(.thinMaterial, in: Capsule())
                     .padding(DS.Padding.m)
-                    // Badge and caption carry the same word, so the capsule
-                    // is one element that says it once.
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(lock.badgeTitle)
                     .transition(.opacity)
@@ -519,8 +369,6 @@ private struct TerminalPane: View {
             }
     }
 
-    /// The surface, placed so its last row ends `bottomGap` above the
-    /// pane's bottom.
     private var placedSurface: some View {
         GeometryReader { proxy in
             let insets = gridInsets(height: proxy.size.height)
@@ -529,8 +377,7 @@ private struct TerminalPane: View {
                 .padding(.top, insets.top)
                 .padding(.bottom, insets.bottom)
         }
-        // Read off the report rather than by observing the terminal, which
-        // republishes on every retitle (see the type's note).
+        // Reads `$surfaceSize` directly rather than observing the terminal to avoid re-renders on retitle.
         .onReceive(tab.terminal.$surfaceSize) { size in
             let pixels = size?.cellHeightPixels ?? 0
             if pixels != cellHeightPixels {
@@ -550,8 +397,6 @@ private struct TerminalPane: View {
         )
     }
 
-    /// Shows the caption for a newly set lock and fades it after a moment;
-    /// an unlock takes it down at once.
     private func announce(_ lock: TabLock?) {
         announcement += 1
         let current = announcement
@@ -574,8 +419,7 @@ private extension View {
         #endif
     }
 
-    /// The Mac paints the theme under the terminal column only — the
-    /// sidebar beside it shows the window's blur.
+    /// Catalyst paints the theme under the terminal column only so the sidebar shows window blur.
     @ViewBuilder
     func catalystColumnBackground(_ color: Color) -> some View {
         #if targetEnvironment(macCatalyst)
