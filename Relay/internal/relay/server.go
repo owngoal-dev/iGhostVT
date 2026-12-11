@@ -186,10 +186,7 @@ func (s *Server) Close() {
 	s.closed = true
 	close(s.stop)
 	listeners := s.listeners
-	hosts := make([]*hostConn, 0, len(s.hosts))
-	for _, h := range s.hosts {
-		hosts = append(hosts, h)
-	}
+	hosts := s.snapshotHostsLocked()
 	s.mu.Unlock()
 	for _, ln := range listeners {
 		ln.Close()
@@ -200,6 +197,14 @@ func (s *Server) Close() {
 	if s.drop != nil {
 		s.drop.close()
 	}
+}
+
+func (s *Server) snapshotHostsLocked() []*hostConn {
+	hosts := make([]*hostConn, 0, len(s.hosts))
+	for _, h := range s.hosts {
+		hosts = append(hosts, h)
+	}
+	return hosts
 }
 
 func (s *Server) track(ln net.Listener) bool {

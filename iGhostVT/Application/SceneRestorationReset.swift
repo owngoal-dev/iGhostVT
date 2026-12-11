@@ -1,16 +1,7 @@
 import Foundation
 
-/// Drops this process's UIKit scene-restoration archive.
-///
-/// UIKit reads `Library/Saved Application State/<bundleID>.savedState` before
-/// any scene delegate runs. A leftover archive from a previous UI framework,
-/// a previous `Info.plist` scene configuration, or an old `delegateClass`
-/// restores that old delegate and never reaches the current one. Cold launch
-/// is the only chance to delete it: `main` does not run on a background
-/// resume, which is what keeps a live scene intact.
-///
-/// Only this bundle's `.savedState` directory is removed. Preferences and
-/// other bundles under the same Saved Application State folder stay.
+/// Removes this bundle's `.savedState` archive on cold launch before UIKit can
+/// restore a stale scene configuration or delegate class.
 enum SceneRestorationReset {
     static func removeSavedState(in library: URL, bundleIdentifier: String) throws {
         let savedState = library

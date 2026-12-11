@@ -5,9 +5,7 @@
 
 import SwiftUI
 
-/// One license the app ships under: the app's own, Ghostty's, and one per
-/// package the build linked — a row in `Licenses.json`, which
-/// `Scripts/collect-licenses.py` writes into the bundle at build time.
+/// One bundled license row from `Licenses.json` (`Scripts/collect-licenses.py`).
 struct LicenseEntry: Decodable, Identifiable {
     let name: String
     let version: String?
@@ -38,10 +36,7 @@ struct LicenseEntry: Decodable, Identifiable {
         [license, version].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// `summary` for a list row: a commit pin (Ghostty is versioned by
-    /// one) shortened to the seven characters git itself abbreviates to, so
-    /// one row's forty hex digits do not set it apart from the rest. The
-    /// license's own page keeps the full commit.
+    /// Shortens 40-char commit hashes to 7 chars for list rows; detail view keeps full commit.
     var shortSummary: String {
         guard let version,
               version.count == 40,
@@ -52,9 +47,7 @@ struct LicenseEntry: Decodable, Identifiable {
 }
 
 enum LicenseCatalog {
-    /// The bundled list, in the collector's order: the app first, then the
-    /// vendored notices, then the packages. Empty only for a build made
-    /// without the Collect Licenses phase.
+    /// Bundled licenses in collector order; empty if the Collect Licenses phase did not run.
     static let entries: [LicenseEntry] = {
         guard let url = Bundle.main.url(forResource: "Licenses", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -64,71 +57,68 @@ enum LicenseCatalog {
     }()
 }
 
-/// Settings ▸ About ▸ Licenses: every component, one row each, the full text
-/// a push away.
-struct LicensesView: View {
-    @State private var sectionInset = DS.Padding.l
+#if !targetEnvironment(macCatalyst)
+    struct LicensesView: View {
+        @State private var sectionInset = DS.Padding.l
 
-    var body: some View {
-        GeometryReader { listGeometry in
-            Form {
-                Section {
-                    if LicenseCatalog.entries.isEmpty {
-                        Text("No license information is available.")
-                            .font(DS.Font.detail)
-                            .foregroundColor(.secondary)
-                    } else {
-                        ForEach(LicenseCatalog.entries) { entry in
-                            NavigationLink {
-                                LicenseTextView(entry: entry)
-                            } label: {
-                                LicenseRow(entry: entry)
+        var body: some View {
+            GeometryReader { listGeometry in
+                Form {
+                    Section {
+                        if LicenseCatalog.entries.isEmpty {
+                            Text("No license information is available.")
+                                .font(DS.Font.detail)
+                                .foregroundColor(.secondary)
+                        } else {
+                            ForEach(LicenseCatalog.entries) { entry in
+                                NavigationLink {
+                                    LicenseTextView(entry: entry)
+                                } label: {
+                                    LicenseRow(entry: entry)
+                                }
+                                // Component names are catalog data, spoken verbatim.
+                                .accessibilityLabel(Text(verbatim: entry.name))
+                                .accessibilityValue(entry.licenseName)
                             }
-                            // Component names are catalog data, spoken verbatim.
-                            .accessibilityLabel(Text(verbatim: entry.name))
-                            .accessibilityValue(entry.licenseName)
                         }
-                    }
-                } header: {
-                    // Widths preserve the side inset during a navigation transition;
-                    // a frame's origin also includes the page's animated movement.
-                    GeometryReader { geometry in
-                        let inset = (listGeometry.size.width - geometry.size.width) / 2
-                        Color.clear
-                            .onAppear { sectionInset = inset }
-                            .onChange(of: inset) { sectionInset = $0 }
-                    }
-                    .frame(height: sectionInset)
-                    .listRowInsets(EdgeInsets())
-                } footer: {
-                    Color.clear
+                    } header: {
+                        // Widths preserve the side inset during a navigation transition;
+                        // a frame's origin also includes the page's animated movement.
+                        GeometryReader { geometry in
+                            let inset = (listGeometry.size.width - geometry.size.width) / 2
+                            Color.clear
+                                .onAppear { sectionInset = inset }
+                                .onChange(of: inset) { sectionInset = $0 }
+                        }
                         .frame(height: sectionInset)
                         .listRowInsets(EdgeInsets())
+                    } footer: {
+                        Color.clear
+                            .frame(height: sectionInset)
+                            .listRowInsets(EdgeInsets())
+                    }
                 }
             }
-        }
-        .environment(\.defaultMinListHeaderHeight, 0)
-        .navigationTitle("Licenses")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct LicenseRow: View {
-    let entry: LicenseEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Padding.xs) {
-            Text(verbatim: entry.name)
-            Text(verbatim: entry.licenseName)
-                .foregroundColor(.secondary)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .navigationTitle("Licenses")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
-}
 
-/// The license as its file reads: a heading with the name, version, and
-/// homepage, the text beneath in monospace and selectable. Lines wrap at
-/// the screen's edge rather than scrolling sideways — a license is quoted
-/// whole, and a phone is narrower than the 80 columns most are wrapped at.
+    private struct LicenseRow: View {
+        let entry: LicenseEntry
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: DS.Padding.xs) {
+                Text(verbatim: entry.name)
+                Text(verbatim: entry.licenseName)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+#endif
+
+/// Full selectable license text wrapped to the container width.
 struct LicenseTextView: View {
     let entry: LicenseEntry
 

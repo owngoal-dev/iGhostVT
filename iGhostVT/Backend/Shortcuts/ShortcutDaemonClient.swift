@@ -3,20 +3,11 @@
 //  iGhostVT
 //
 
-import Darwin
 import Dispatch
 import Foundation
 @preconcurrency import XPC
 
-@_silgen_name("xpc_connection_create_mach_service")
-private func ighostvtCreateMachServiceConnection(
-    _ name: UnsafePointer<CChar>,
-    _ queue: DispatchQueue?,
-    _ flags: UInt64,
-) -> xpc_connection_t?
-
-/// Why an intent could not do what it was asked. Every case reads as a
-/// sentence in the Shortcuts editor, so each carries its own wording.
+/// Errors surfaced to Shortcuts when a terminal intent fails.
 enum ShortcutError: Error {
     case daemonUnreachable
     case timedOut
@@ -110,66 +101,44 @@ struct ShortcutSnapshot: Sendable {
     }
 }
 
-/// The intents' connection to `ighostvtd`: one per intent run, opened for
-/// the few requests the intent makes and closed with it. It is the CLI's
-/// client with `async` in place of the semaphore — every request is a
-/// one-shot XPC message with a reply, decoded on the connection's queue
-/// into a value that can cross to the intent's task.
-///
-/// It attaches to nothing on purpose (`snapshotSession` and `injectInput`
-/// are the whole vocabulary beside list, open, and close), so an intent
-/// never takes a session from the tab showing it. The one exception is a
-/// session this client *opened*: the daemon attaches a new session to the
-/// peer that opened it, and a tab can take it only once that attachment is
-/// gone — `detachSession` releases it for certain; `cancel()` does too, but
-/// asynchronously, and nothing orders it before the tab's attach.
+/// One-per-intent async client to `ighostvtd` (`list`, `open`, `snapshot`, `inject`, `close`, `detach`).
+/// Uses non-attaching operations so open tabs are not displaced; newly opened sessions must call `detachSession` before a tab attaches.
 final class ShortcutDaemonClient: @unchecked Sendable {
     private static let requestTimeout: TimeInterval = 6
 
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.shortcuts.xpc", qos: .userInitiated)
     private let lock = NSLock()
-    private var connection: xpc_connection_t?
+    private var link: XPCDaemonLink?
 
-    /// Runs `body` against a connected client and closes the connection
-    /// afterwards, whatever `body` did.
     static func withConnection<T: Sendable>(
         _ body: @Sendable (ShortcutDaemonClient) async throws -> T,
     ) async throws -> T {
         let client = ShortcutDaemonClient()
-        // Before `connect()`: a hello that is refused or times out throws
-        // with the connection already activated, and an activated XPC
-        // connection has to be cancelled or it lives on.
+        // Cancel even if `connect()` throws after activating the link.
         defer { client.cancel() }
         try await client.connect()
         return try await body(client)
     }
 
     func connect() async throws {
-        guard let connection = iGhostVTProtocol.serviceName.withCString({
-            ighostvtCreateMachServiceConnection($0, queue, 0)
-        }) else {
+        guard let link = XPCDaemonLink(queue: queue) else {
             throw ShortcutError.daemonUnreachable
         }
-        xpc_connection_set_event_handler(connection) { _ in }
-        xpc_connection_activate(connection)
-        lock.locked { self.connection = connection }
+        link.activate { _ in }
+        lock.withLock { self.link = link }
         do {
             try await request(.hello) { _ in }
         } catch ShortcutError.refused, ShortcutError.timedOut {
-            // No daemon and a daemon that denied this binary look the same
-            // from here; say the thing the user can act on.
             throw ShortcutError.daemonUnreachable
         }
     }
 
     func cancel() {
-        let connection = lock.locked { () -> xpc_connection_t? in
-            defer { self.connection = nil }
-            return self.connection
+        let link = lock.withLock { () -> XPCDaemonLink? in
+            defer { self.link = nil }
+            return self.link
         }
-        if let connection {
-            xpc_connection_cancel(connection)
-        }
+        link?.cancel()
     }
 
     // MARK: - Operations
@@ -192,16 +161,11 @@ final class ShortcutDaemonClient: @unchecked Sendable {
             ShortcutSnapshot(
                 columns: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns)),
                 rows: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows)),
-                replay: Self.data(reply, iGhostVTWireKey.data) ?? Data(),
+                replay: XPCWire.data(iGhostVTWireKey.data, in: reply) ?? Data(),
             )
         })
     }
 
-    /// Writes `bytes` to the session's PTY as if typed, in order. Chunked
-    /// like every other input path; nothing an intent parameter carries
-    /// comes near one chunk. Nothing to write is a no-op, as in the app's
-    /// transport — the daemon reads a zero-length `data` as absent and
-    /// refuses the request.
     func inject(_ bytes: [UInt8], into id: UInt64) async throws {
         guard !bytes.isEmpty else { return }
         var offset = 0
@@ -210,19 +174,12 @@ final class ShortcutDaemonClient: @unchecked Sendable {
             let chunk = Array(bytes[offset ..< end])
             try await request(.injectInput) { message in
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, id)
-                chunk.withUnsafeBytes {
-                    xpc_dictionary_set_data(message, iGhostVTWireKey.data, $0.baseAddress!, $0.count)
-                }
+                XPCWire.setData(chunk, iGhostVTWireKey.data, in: message)
             }
             offset = end
         } while offset < bytes.count
     }
 
-    /// Opens a session at a nominal grid — whoever attaches sets the real
-    /// one. `command` empty means the daemon's default shell. The session
-    /// stays attached to this client until `detachSession` or `cancel()`.
-    /// A command with more arguments than the daemon takes is refused
-    /// whole, never sent shortened: a trimmed argv is a different command.
     func openSession(command: [String], inheritDirectoryFrom: UInt64?) async throws -> UInt64 {
         guard command.count <= iGhostVTProtocol.maximumCommandArgumentCount else {
             throw ShortcutError.refused(
@@ -247,19 +204,14 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         })
     }
 
-    /// Releases this client's attachment to a session it opened. The daemon
-    /// detaches before it replies, so once this returns a tab's attach
-    /// cannot find the session busy — which `cancel()` alone, asynchronous
-    /// and unordered against that attach, does not promise.
+    /// Synchronously detaches before returning so an immediately following tab attach won't race `cancel()` and hit `sessionBusy`.
     func detachSession(_ id: UInt64) async throws {
         try await request(.detachSession) {
             xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, id)
         }
     }
 
-    /// Kills the session and waits for the daemon to report it gone: the
-    /// close reply only says the SIGHUP went out, and the shell has the
-    /// daemon's grace period to run its exit hooks.
+    /// Closes the session and polls until it leaves `listSessions` (SIGHUP reply arrives before exit completes).
     func closeSession(_ id: UInt64, timeout: TimeInterval = 5) async throws {
         AppLog.info(.tabs, "shortcut ends session \(id)")
         try await request(.closeSession) {
@@ -275,10 +227,6 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         throw ShortcutError.sessionLingered
     }
 
-    /// Polls until the session's shell is back at its prompt, or the
-    /// deadline passes. The daemon rereads the foreground process group as
-    /// output drains and on a timer, so a short poll interval buys nothing.
-    /// Returns the session's last row; `nil` when the deadline passed first.
     func waitForPrompt(_ id: UInt64, timeout: TimeInterval) async throws -> ShortcutSession? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
@@ -303,31 +251,25 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         try await request(operation, fill: fill, decode: { _ in true })
     }
 
-    /// Sends one request and hands its reply to `decode` on the connection's
-    /// queue; only the decoded value crosses to the caller. Bounded: a
-    /// wedged daemon must not hang the Shortcuts run past its own limit.
     private func request<T: Sendable>(
         _ operation: iGhostVTOperation,
         fill: (xpc_object_t) -> Void = { _ in },
         decode: @escaping @Sendable (xpc_object_t) -> T,
     ) async throws -> T {
-        guard let connection = lock.locked({ self.connection }) else {
+        guard let link = lock.withLock({ self.link }) else {
             throw ShortcutError.daemonUnreachable
         }
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, operation.rawValue)
+        let message = XPCWire.message(operation)
         fill(message)
 
         let outcome = FinishOnce()
         return try await withCheckedThrowingContinuation { continuation in
-            let queue = self.queue
             queue.asyncAfter(deadline: .now() + Self.requestTimeout) {
                 if outcome.finish() {
                     continuation.resume(throwing: ShortcutError.timedOut)
                 }
             }
-            xpc_connection_send_message_with_reply(connection, message, queue) { reply in
+            link.send(message) { reply in
                 let result = Self.decodeReply(reply, decode: decode)
                 guard outcome.finish() else { return }
                 continuation.resume(with: result)
@@ -339,10 +281,7 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         _ reply: xpc_object_t,
         decode: (xpc_object_t) -> T,
     ) -> Result<T, ShortcutError> {
-        guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
-              xpc_dictionary_get_uint64(reply, iGhostVTWireKey.version) == iGhostVTProtocol.version,
-              let code = iGhostVTReplyCode(rawValue: xpc_dictionary_get_int64(reply, iGhostVTWireKey.code))
-        else {
+        guard let code = XPCWire.validReplyCode(of: reply) else {
             return .failure(.daemonUnreachable)
         }
         switch code {
@@ -357,14 +296,14 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         case .inputBacklog:
             return .failure(.inputBacklog)
         case .spawnFailed:
-            if let detail = string(reply, iGhostVTWireKey.errorMessage), !detail.isEmpty {
+            if let detail = XPCWire.string(iGhostVTWireKey.errorMessage, in: reply), !detail.isEmpty {
                 return .failure(.refused(detail))
             }
             return .failure(.spawnFailed)
         case .handshakeRequired, .unsupportedVersion:
             return .failure(.daemonUnreachable)
         case .invalidRequest, .operationFailed:
-            if let detail = string(reply, iGhostVTWireKey.errorMessage), !detail.isEmpty {
+            if let detail = XPCWire.string(iGhostVTWireKey.errorMessage, in: reply), !detail.isEmpty {
                 return .failure(.refused(detail))
             }
             return .failure(.timedOut)
@@ -372,22 +311,6 @@ final class ShortcutDaemonClient: @unchecked Sendable {
     }
 
     // MARK: - Reply decoding
-
-    private static func string(_ object: xpc_object_t, _ key: String) -> String? {
-        withExtendedLifetime(object) {
-            xpc_dictionary_get_string(object, key).map { String(cString: $0) }
-        }
-    }
-
-    private static func data(_ object: xpc_object_t, _ key: String) -> Data? {
-        withExtendedLifetime(object) {
-            var count = 0
-            guard let bytes = xpc_dictionary_get_data(object, key, &count),
-                  count > 0, count <= iGhostVTProtocol.maximumMessageDataByteCount
-            else { return nil }
-            return Data(bytes: bytes, count: count)
-        }
-    }
 
     private static func bool(_ object: xpc_object_t, _ key: String) -> Bool? {
         guard let value = xpc_dictionary_get_value(object, key),
@@ -405,40 +328,28 @@ final class ShortcutDaemonClient: @unchecked Sendable {
             guard xpc_get_type(row) == iGhostVTXPC.typeDictionary else { continue }
             rows.append(ShortcutSession(
                 id: xpc_dictionary_get_uint64(row, iGhostVTWireKey.sessionID),
-                title: string(row, iGhostVTWireKey.title) ?? "shell",
+                title: XPCWire.string(iGhostVTWireKey.title, in: row) ?? "shell",
                 columns: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(row, iGhostVTWireKey.columns)),
                 rows: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(row, iGhostVTWireKey.rows)),
                 isAttached: xpc_dictionary_get_bool(row, iGhostVTWireKey.isAttached),
-                processName: string(row, iGhostVTWireKey.processName),
+                processName: XPCWire.string(iGhostVTWireKey.processName, in: row),
                 foregroundIsShell: bool(row, iGhostVTWireKey.foregroundIsShell),
-                currentDirectory: string(row, iGhostVTWireKey.currentDirectory),
+                currentDirectory: XPCWire.string(iGhostVTWireKey.currentDirectory, in: row),
             ))
         }
         return rows
     }
 }
 
-/// A one-shot gate: the reply and the timeout race, and only the first
-/// caller through it resumes the continuation.
 private final class FinishOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var isFinished = false
 
     func finish() -> Bool {
-        lock.locked {
+        lock.withLock {
             guard !isFinished else { return false }
             isFinished = true
             return true
         }
-    }
-}
-
-/// `NSLock.withLock` is iOS 16; this file compiles for the app's iOS 15
-/// floor even though only iOS 16 code ever calls it.
-private extension NSLock {
-    func locked<T>(_ body: () -> T) -> T {
-        lock()
-        defer { unlock() }
-        return body()
     }
 }

@@ -66,11 +66,7 @@ struct OpenNewTabIntent: AppIntent {
         let inherit = ShortcutBridge.activeSessionID()
         let session = try await ShortcutDaemonClient.withConnection { client in
             let id = try await client.openSession(command: arguments, inheritDirectoryFrom: inherit)
-            // The daemon attached the new session to this connection. Let
-            // go of it explicitly and wait for the reply: the connection's
-            // cancel is asynchronous, and a tab whose attach reached the
-            // daemon first would be told the session is busy and open a
-            // plain shell instead.
+            // Detach synchronously so `showSession` does not race `cancel()` and hit `sessionBusy`.
             try await client.detachSession(id)
             return try await client.session(id)
         }

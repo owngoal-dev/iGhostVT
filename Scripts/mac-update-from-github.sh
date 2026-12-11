@@ -1,23 +1,6 @@
 #!/bin/bash
 # Replaces /Applications/iGhostVT.app with the macOS zip from a GitHub Release.
-#
-#   mac-update-from-github.sh [tag]
-#
-# Tag defaults to the latest release; one is v<version>-<build>
-# (v1.6.43-456), and its assets are named for the id without the v. The zip CI attaches is ad-hoc, so
-# Gatekeeper quarantine has to come off; a live helper pins Background Task
-# Management to the old cdhash, so the running app has to quit and the old
-# agent has to go *before* the bundle is swapped. When the keychain holds a
-# Developer ID Application identity the downloaded bundle is re-signed with
-# it first: BTM keys a Team-ID signature's launch constraint on the team,
-# not the cdhash, so the *next* update signed by the same team replaces the
-# helper without tripping the constraint at all. MAC_UPDATE_IDENTITY
-# overrides the choice; MAC_UPDATE_IDENTITY=- keeps the ad-hoc seal. The harness LaunchAgent
-# (`make mac-run`) shares the label `wiki.qaq.ighostvtd` — leaving it loaded
-# is the usual kSMErrorInvalidSignature after an install.
-#
-# Privileged steps (delete + copy into /Applications) go through sudo, which
-# on this machine is Touch ID. Unprivileged: download, xattr, quit, bootout.
+# Usage: mac-update-from-github.sh [tag]  (defaults to latest; MAC_UPDATE_IDENTITY=- keeps ad-hoc)
 set -euo pipefail
 
 repo="${GITHUB_REPOSITORY:-owngoal-dev/iGhostVT}"
@@ -57,8 +40,7 @@ gh release download "$tag" -R "$repo" -p "$asset" -D "$workdir"
 zip="$workdir/$asset"
 test -f "$zip" || die "release $tag has no $asset"
 
-# Quarantine on the zip would land on the extracted tree. provenance/macl
-# cannot be stripped (SIP); the copy into /Applications below drops xattrs.
+# Clear quarantine before extract; SIP-protected provenance xattrs are stripped by ditto below.
 echo "==> clearing xattrs on the zip"
 xattr -cr "$zip"
 
@@ -72,18 +54,14 @@ test -f "$app/Contents/Library/LaunchAgents/$label.plist" \
     || die "the bundled agent plist is missing"
 xattr -cr "$app"
 
-# CI signs ad-hoc, and an ad-hoc helper's launch constraint is that build's
-# cdhash — every update then leans on the digest repair. A Developer ID
-# signature is keyed on its Team ID instead, which survives updates. The
-# metadata is preserved on purpose: the CLI's identifier is a contract with
-# PeerAuthenticator, and the empty entitlement sets are deliberate.
+# Re-sign with Developer ID when available so BTM keys launch constraints on Team ID instead of ad-hoc cdhash.
+# Preserve metadata: ighostvt-cli's identifier is required by PeerAuthenticator, and empty entitlements are deliberate.
 identity="${MAC_UPDATE_IDENTITY:-}"
 if [[ -z "$identity" ]]; then
     identities="$(security find-identity -v -p codesigning 2>/dev/null \
         | grep -o '"Developer ID Application: [^"]*"' | tr -d '"' || true)"
     if [[ -n "$identities" ]]; then
-        # Prefer the team the installed app already carries, so the
-        # constraint BTM recorded keeps matching across this very update.
+        # Prefer the installed app's team so existing BTM constraints keep matching.
         installed_team="$(codesign -dv "$dest" 2>&1 | sed -n 's/^TeamIdentifier=//p' || true)"
         if [[ -n "$installed_team" && "$installed_team" != "not set" ]]; then
             identity="$(grep -F "($installed_team)" <<<"$identities" | head -n 1 || true)"
@@ -129,6 +107,7 @@ fi
 
 echo "==> unloading $label"
 launchctl bootout "$domain/$label" 2>/dev/null || true
+# Remove any make mac-run harness plist sharing the label (otherwise kSMErrorInvalidSignature).
 rm -f "$harness_plist"
 pkill -x ighostvtd 2>/dev/null || true
 pkill -x ighostvtd-io 2>/dev/null || true
@@ -137,8 +116,7 @@ pkill -x ighostvt-mcp 2>/dev/null || true
 defaults delete "$bundle_id" "$digest_key" 2>/dev/null || true
 
 echo "==> replacing $dest"
-# One sudo so Touch ID fires once more at most. ditto without xattrs is
-# what actually drops SIP-protected provenance the unzip could not.
+# Single sudo call for Touch ID; ditto without xattrs drops SIP-protected provenance.
 sudo /bin/bash -c '
     set -euo pipefail
     dest="$1"
@@ -158,12 +136,8 @@ fi
 echo "==> launching"
 open "$dest"
 
-# The app rebinds the registration itself (MacLaunchAgent.rebind): with the
-# digest gone it unregisters and registers, asks the helper, and when
-# Background Task Management re-enabled its stale item instead — the
-# helper then dies to a launch constraint — waits out launchd's repair of
-# that item and goes again. Two rounds take about fifteen seconds; do not
-# bootout or relaunch in that window, it cancels the repair.
+# Wait for MacLaunchAgent.rebind (~15s across launchd repair rounds);
+# do not bootout or relaunch in this window or it cancels the repair.
 echo "==> waiting for the helper"
 for _ in $(seq 1 20); do
     pgrep -x ighostvtd >/dev/null && break

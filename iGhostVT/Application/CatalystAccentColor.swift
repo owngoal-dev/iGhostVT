@@ -3,38 +3,17 @@
 //  iGhostVT
 //
 
-import Foundation
-
 #if targetEnvironment(macCatalyst)
+    import Foundation
     import ObjectiveC
 
-    /// The theme accent's AppKit half (`InterfaceAccent`). What AppKit draws
-    /// itself — a menu's highlighted item, focus rings — never asks UIKit
-    /// for a tint; it asks `+[NSColor controlAccentColor]`, which answers
-    /// the app's own accent (`NSAccentColorName`). `install()` puts a
-    /// wrapper on that class method that answers the theme's accent
-    /// instead, as a dynamic `NSColor` that resolves light or dark against
-    /// the appearance it is drawn in; until the first `update` it calls
-    /// straight through.
-    ///
-    /// Not everything AppKit tints asks that method: the settings window's
-    /// selected toolbar pane reads the application's own accent
-    /// (`-[NSApplication _effectiveAccentColor]`, which is `_accentColor`
-    /// when one is set and the asset catalog's otherwise), so `update` sets
-    /// that too (`_setAccentColor:`).
-    ///
-    /// AppKit is reached through the ObjC runtime, as in
-    /// `CatalystWindowChrome`: a class or selector that no longer exists
-    /// leaves AppKit's own accent in place.
+    /// Overrides AppKit's `+[NSColor controlAccentColor]` and `NSApp._setAccentColor:`
+    /// with the active theme accent so AppKit chrome matches UIKit tinting.
     enum CatalystAccentColor {
-        /// The `NSColor` answered for the accent; nil is no override.
-        /// AppKit asks from whatever thread it draws on.
+        /// Read from arbitrary AppKit drawing threads; guarded by `lock`.
         private nonisolated(unsafe) static var override: AnyObject?
         private static let lock = NSLock()
-        /// The accent `override` was made from. Main thread only.
         private nonisolated(unsafe) static var overridePair: InterfaceAccent.Pair?
-        /// What `NSApp` was last given; nil until the app is up.
-        /// Main thread only, where `update` is called once the app is up.
         private nonisolated(unsafe) static var applicationAccent: InterfaceAccent.Pair?
 
         @MainActor
@@ -58,18 +37,10 @@ import Foundation
                 imp_implementationWithBlock(block),
                 method_getTypeEncoding(method),
             )
+            // Runs before UIApplicationMain; touching NSApp here would instantiate it too early.
             update(InterfaceAccent.current, includingApplication: false)
         }
 
-        /// Swaps the colour AppKit answers and has every AppKit view redraw
-        /// with it, as a change in System Settings would.
-        /// Every hosting root calls this as it appears, so only an actual
-        /// change tells AppKit to redraw.
-        ///
-        /// The application's own accent is set only once the app is up
-        /// (`install` runs before `UIApplicationMain`, and asking for
-        /// `NSApp` there would make one too early), so the first hosting
-        /// root to appear is what applies it.
         @MainActor
         static func update(_ pair: InterfaceAccent.Pair, includingApplication: Bool = true) {
             let changed = pair != overridePair
@@ -98,9 +69,6 @@ import Foundation
     }
 
     fileprivate extension CatalystAccentColor {
-        /// `+[NSColor colorWithName:dynamicProvider:]` over the two sRGB
-        /// colours, picking by `-[NSAppearance
-        /// bestMatchFromAppearancesWithNames:]`; nil if either is gone.
         static func makeColor(_ pair: InterfaceAccent.Pair) -> AnyObject? {
             guard let colorClass = NSClassFromString("NSColor") as? NSObject.Type else { return nil }
             let srgbSelector = sel_registerName("colorWithSRGBRed:green:blue:alpha:")
@@ -129,11 +97,9 @@ import Foundation
             return dynamic(colorClass, dynamicSelector, nil, provider)
         }
 
-        /// `NSApp._setAccentColor:`; a selector that is gone is left alone.
+        @MainActor
         static func setApplicationAccent(_ color: AnyObject?) {
-            guard let applicationClass = NSClassFromString("NSApplication") as? NSObject.Type,
-                  let application = applicationClass.value(forKey: "sharedApplication") as? NSObject
-            else { return }
+            guard let application = CatalystWindowChrome.nsApplication else { return }
             let setter = sel_registerName("_setAccentColor:")
             guard application.responds(to: setter) else { return }
             application.perform(setter, with: color)

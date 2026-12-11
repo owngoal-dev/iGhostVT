@@ -3,11 +3,7 @@ import Darwin
 import Foundation
 import Security
 
-/// Who decides a consent request. The page this server serves cannot: it is
-/// on a port anything on the device or the local network can reach, and a
-/// process can fetch it and post an approval as easily as a person can. The
-/// daemon's proxy holds the request instead, and only the iGhostVT app —
-/// while its settings page is open — answers it (`MCPSupervisor`).
+/// Delegates consent to the daemon proxy so only the iGhostVT app (not the HTTP form) can approve clients.
 protocol ConsentAuthority: AnyObject {
     /// Throws when no one can be asked: the app's settings page is closed.
     func beginConsent(clientName: String, redirect: String) throws -> (id: UInt64, code: String)
@@ -40,21 +36,16 @@ final class OAuthStore {
     }
 
     private struct PendingConsent {
-        var nonce: String
         var clientID: String
-        var clientName: String
         var redirectURI: String
         var state: String?
         var codeChallenge: String
         var scope: String
         var expiresAt: TimeInterval
-        /// The proxy's request, which the app answers.
         var requestID: UInt64
-        var consentCode: String
     }
 
     private struct AuthCode {
-        var code: String
         var clientID: String
         var redirectURI: String
         var codeChallenge: String
@@ -266,16 +257,13 @@ final class OAuthStore {
         }
         let nonce = Self.randomURLSafeToken(byteCount: 24)
         let pending = PendingConsent(
-            nonce: nonce,
             clientID: clientID,
-            clientName: client.clientName,
             redirectURI: redirectURI,
             state: state,
             codeChallenge: codeChallenge,
             scope: scope,
             expiresAt: Date().timeIntervalSince1970 + Self.consentTTL,
             requestID: consent.id,
-            consentCode: consent.code,
         )
 
         lock.lock()
@@ -299,10 +287,7 @@ final class OAuthStore {
         )
     }
 
-    /// Polled by the consent page: where the app's answer sends the browser.
-    /// Allowed, the authorization code is issued now, once; refused or run
-    /// out, the client is told so. Knowing the nonce gets nobody far — the
-    /// code is worthless without the PKCE verifier only the client holds.
+    /// Polled by the consent page to check the app's decision and claim the one-shot redirect.
     func handleAuthorizeStatus(_ request: HTTPRequest) -> HTTPResponse {
         guard let nonce = request.query["nonce"], !nonce.isEmpty else {
             return oauthError("invalid_request", "Missing authorization nonce")
@@ -334,20 +319,17 @@ final class OAuthStore {
         }
     }
 
-    /// The pending request, gone once read: its redirect with a fresh code,
-    /// or with `access_denied`.
+    /// Consumes a pending consent and returns its redirect URL with a fresh code or `access_denied`.
     private func takeAuthorization(nonce: String, granted: Bool) -> String? {
         lock.lock()
         let pending = pendingConsents.removeValue(forKey: nonce)
         lock.unlock()
         guard let pending else { return nil }
-        var components = URLComponents(string: pending.redirectURI)
-        var items = components?.queryItems ?? []
+        let extraItems: [URLQueryItem]
         if granted {
             let code = Self.randomURLSafeToken(byteCount: 32)
             lock.lock()
             authCodes[code] = AuthCode(
-                code: code,
                 clientID: pending.clientID,
                 redirectURI: pending.redirectURI,
                 codeChallenge: pending.codeChallenge,
@@ -355,16 +337,14 @@ final class OAuthStore {
                 expiresAt: Date().timeIntervalSince1970 + Self.authCodeTTL,
             )
             lock.unlock()
-            items.append(URLQueryItem(name: "code", value: code))
+            extraItems = [URLQueryItem(name: "code", value: code)]
         } else {
-            items.append(URLQueryItem(name: "error", value: "access_denied"))
-            items.append(URLQueryItem(name: "error_description", value: "Not allowed in iGhostVT"))
+            extraItems = [
+                URLQueryItem(name: "error", value: "access_denied"),
+                URLQueryItem(name: "error_description", value: "Not allowed in iGhostVT"),
+            ]
         }
-        if let state = pending.state, !state.isEmpty {
-            items.append(URLQueryItem(name: "state", value: state))
-        }
-        components?.queryItems = items
-        return components?.url?.absoluteString
+        return Self.redirectURL(to: pending.redirectURI, adding: extraItems, state: pending.state)
     }
 
     /// The page's Cancel. There is no approval here: a form any process can
@@ -561,39 +541,44 @@ final class OAuthStore {
         HTTPResponse.json(["error": error, "error_description": description], status: status)
     }
 
-    private func redirectWithError(to redirectURI: String, error: String, description: String, state: String?) -> HTTPResponse {
+    private static func redirectURL(to redirectURI: String, adding extraItems: [URLQueryItem], state: String?) -> String? {
         var components = URLComponents(string: redirectURI)
         var items = components?.queryItems ?? []
-        items.append(URLQueryItem(name: "error", value: error))
-        items.append(URLQueryItem(name: "error_description", value: description))
+        items.append(contentsOf: extraItems)
         if let state, !state.isEmpty {
             items.append(URLQueryItem(name: "state", value: state))
         }
         components?.queryItems = items
-        guard let destination = components?.url?.absoluteString else {
+        return components?.url?.absoluteString
+    }
+
+    private func redirectWithError(to redirectURI: String, error: String, description: String, state: String?) -> HTTPResponse {
+        let extraItems = [
+            URLQueryItem(name: "error", value: error),
+            URLQueryItem(name: "error_description", value: description),
+        ]
+        guard let destination = Self.redirectURL(to: redirectURI, adding: extraItems, state: state) else {
             return oauthError(error, description)
         }
         return HTTPResponse.redirect(to: destination)
     }
 
-    static func verifyPKCE(verifier: String, challenge: String) -> Bool {
-        let digest = SHA256.hash(data: Data(verifier.utf8))
-        let computed = Data(digest)
-            .base64EncodedString()
+    private static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        return constantTimeEqual(computed, challenge)
+    }
+
+    static func verifyPKCE(verifier: String, challenge: String) -> Bool {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return constantTimeEqual(base64URLEncode(Data(digest)), challenge)
     }
 
     static func randomURLSafeToken(byteCount: Int) -> String {
         var bytes = [UInt8](repeating: 0, count: byteCount)
         _ = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
-        return Data(bytes)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
+        return base64URLEncode(Data(bytes))
     }
 
     static func isAllowedRedirectURI(_ uri: String) -> Bool {

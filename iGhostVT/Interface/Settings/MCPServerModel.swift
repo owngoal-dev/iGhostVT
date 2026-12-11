@@ -1,17 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Settings' side of the MCP server: its switch, and — for as long as a
-/// settings page showing it is up — the consent window, with each client
-/// that asks put to the person as an alert.
-///
-/// The window is what keeps consent a person's: the daemon refuses every
-/// request while it is closed, so nothing on the device can raise one
-/// unless someone has this page open, and only the app may answer
-/// (`MCPSupervisor`). It is renewed while the page stays up, lapses on its
-/// own a few minutes after the app stops renewing it — long enough to
-/// switch to the client and back — and is closed as the page goes, which
-/// refuses whatever is still waiting.
+/// Controls the MCP server and holds the daemon's consent window open only while this page is visible.
+/// Unrenewed windows lapse after a few minutes, and closing the page closes the window and refuses pending requests.
 @MainActor
 final class MCPServerModel: ObservableObject {
     @Published private(set) var status = MCPServerStatus()
@@ -124,40 +115,47 @@ final class MCPServerModel: ObservableObject {
     }
 }
 
-/// Settings ▸ Advanced ▸ MCP on iPhone and iPad: the switch, and while
-/// it is on the addresses — this device's, then the local network's, each
-/// copied by a tap — how many apps are authorized, and Forget All — all of
-/// them at once, since nothing tells one client from another.
-struct MCPServerSection: View {
-    @ObservedObject var model: MCPServerModel
+#if !targetEnvironment(macCatalyst)
+    /// Settings ▸ Advanced ▸ MCP section on iPhone and iPad.
+    struct MCPServerSection: View {
+        @ObservedObject var model: MCPServerModel
 
-    var body: some View {
-        Section {
-            Toggle("MCP Server", isOn: Binding(get: { model.status.isEnabled }, set: { model.setEnabled($0) }))
-                .disabled(model.status.isUnavailable)
-            if model.status.isEnabled {
-                ForEach(model.addresses, id: \.self) { address in
-                    MCPAddressText(address: address) { model.copy(address) }
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundColor(.secondary)
+        var body: some View {
+            Section {
+                Toggle("MCP Server", isOn: Binding(get: { model.status.isEnabled }, set: { model.setEnabled($0) }))
+                    .disabled(model.status.isUnavailable)
+                if model.status.isEnabled {
+                    ForEach(model.addresses, id: \.self) { address in
+                        MCPAddressText(address: address) { model.copy(address) }
+                            .font(.system(.footnote, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                    SettingsValueRow(title: "Authorized Apps", value: model.status.authorizedClients.formatted())
+                    if model.status.authorizedClients > 0 {
+                        Button("Forget All", role: .destructive) { model.forgetClients() }
+                    }
                 }
-                HStack {
-                    Text("Authorized Apps")
-                    Spacer()
-                    Text(model.status.authorizedClients.formatted())
-                        .foregroundColor(.secondary)
-                }
-                if model.status.authorizedClients > 0 {
-                    Button("Forget All", role: .destructive) { model.forgetClients() }
-                }
+            } header: {
+                Text("MCP")
+                    .font(DS.Font.caption)
+            } footer: {
+                Text(MCPServerModel.note)
+                    .font(DS.Font.detail)
             }
-        } header: {
-            Text("MCP")
-                .font(DS.Font.caption)
-        } footer: {
-            Text(MCPServerModel.note)
-                .font(DS.Font.detail)
         }
+    }
+#endif
+
+extension View {
+    /// Ties the MCP consent window lifecycle to this view's appearance and hosting window.
+    func mcpConsent(model: MCPServerModel, window: Binding<UIWindow?>) -> some View {
+        background(WindowReader(window: window))
+            .onAppear {
+                model.setWindow(window.wrappedValue)
+                model.pageAppeared()
+            }
+            .onChange(of: window.wrappedValue) { model.setWindow($0) }
+            .onDisappear { model.pageDisappeared() }
     }
 }
 

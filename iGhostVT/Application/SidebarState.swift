@@ -5,23 +5,14 @@
 
 import Foundation
 
-/// Per-window sidebar state: visibility, width, and folded device groups.
-///
-/// Each window starts from the values last written to `UserDefaults`, then
-/// keeps its own copy so toggling, resizing, or folding in one window never
-/// alters any other open window. Writing a change persists it back as the
-/// starting point for future windows.
+/// Per-window sidebar state; initialized from `UserDefaults` and persisted for future windows.
 struct SidebarState {
     static let visibleKey = "Sidebar.visible"
     static let widthKey = "Sidebar.width"
     static let collapsedDevicesKey = "Sidebar.collapsedDevices"
 
-    /// Open by default at regular width, the way Safari shows its sidebar on
-    /// iPad, and remembered for future windows once the user takes a side.
     static let defaultVisible = true
     static let defaultWidth: Double = 300
-    /// Wide enough for tab titles, narrow enough to leave the terminal a
-    /// usable grid in a half-width Split View window.
     static let widthRange: ClosedRange<Double> = 240 ... 420
 
     private let defaults: UserDefaults
@@ -44,7 +35,6 @@ struct SidebarState {
         }
     }
 
-    /// The folded device groups' keys (`TabGrouping.Group.key`).
     private(set) var collapsedDevices: Set<String> {
         didSet {
             guard collapsedDevices != oldValue else { return }
@@ -79,7 +69,6 @@ struct SidebarState {
         }
     }
 
-    /// A terminal opened from a folded group's `+` shows up in it.
     mutating func expandDevice(_ key: String) {
         collapsedDevices.remove(key)
     }

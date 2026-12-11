@@ -1,29 +1,14 @@
 import Combine
 import UIKit
 
-/// The terminals each paired device has open, for the new-tab menu: pick
-/// one and it opens here (`TabManager.openRemoteTab`).
-///
-/// A SwiftUI menu is built from what is known when it opens, so the lists
-/// are asked for ahead of time — as the app comes forward, and every half
-/// minute while it stays there with a device to ask. Each ask is a fresh
-/// connection to the device, so not more often than that. A device that does
-/// not answer keeps its last list until it does, and a device that drops
-/// out of sight for a moment — the relay's list failing once, Bonjour
-/// losing it — keeps its list too; only unpairing takes it.
-///
-/// A menu needs to tell "no terminals" from "not heard from yet": just
-/// after launch the relay and Bonjour have not answered, and an empty list
-/// then read as a device with nothing open. `listing(of:)` says which.
+/// Caches each paired device's open sessions for the new-tab menu, refreshing while active.
 @MainActor
 final class RemoteSessionCatalog: ObservableObject {
     static let shared = RemoteSessionCatalog()
 
     @Published private(set) var sessions: [String: [XPCDaemonTransport.SessionSummary]] = [:]
-    /// How each device's last ask went, and when.
     @Published private(set) var outcomes: [String: Outcome] = [:]
-    /// True for a few seconds after the app comes forward: a paired device
-    /// not found yet is still being looked for, not gone.
+    /// Brief grace window on foregrounding while Bonjour and relay discovery complete.
     @Published private(set) var isSettling = true
 
     struct Outcome: Equatable {
@@ -31,24 +16,16 @@ final class RemoteSessionCatalog: ObservableObject {
         var at: Date
     }
 
-    /// What a menu can say about one device's terminals.
     enum Listing: Equatable {
-        /// It answered; empty when it holds none.
         case listed([XPCDaemonTransport.SessionSummary])
-        /// Not heard from yet, and an ask is out or it is still being
-        /// looked for.
         case loading
-        /// Found, but its last ask got no answer.
         case notResponding
-        /// Neither the browser, the relay nor a remembered address has it.
         case unreachable
     }
 
     func listing(of hostID: String) -> Listing {
         let directory = RemoteHostDirectory.shared
         let reachable = directory.paired.first { $0.id == hostID }.map(directory.isReachable) ?? false
-        // A device that answered and is still there (or may be — looking
-        // has only just begun) shows what it said, even while asked again.
         if outcomes[hostID]?.answered == true, reachable || isSettling {
             return .listed(sessions[hostID] ?? [])
         }
@@ -59,8 +36,6 @@ final class RemoteSessionCatalog: ObservableObject {
         return outcomes[hostID] == nil ? .loading : .notResponding
     }
 
-    /// The greyed line a menu shows in place of a device's terminals, or
-    /// nil for a list.
     static func statusText(_ listing: Listing) -> String? {
         switch listing {
         case .listed:
@@ -74,12 +49,8 @@ final class RemoteSessionCatalog: ObservableObject {
         }
     }
 
-    /// Whether the device has settled since `date`: answered, failed, or
-    /// was found to be out of reach once looking was over.
     func hasSettled(_ hostID: String, since date: Date) -> Bool {
-        // Dates are compared with `<` alone, everywhere: the 27.2 SDK makes
-        // Foundation's `Date >=` and `<=` back-deployed, and a build with it
-        // calls the OS's copy on 27.2, which some 27.2 betas do not have.
+        // Use `<` only: SDK 27.2 back-deploys `Date >=`/`<=` to symbols absent on older betas.
         if let outcome = outcomes[hostID], !(outcome.at < date), asking[hostID] == nil {
             return true
         }
@@ -107,8 +78,7 @@ final class RemoteSessionCatalog: ObservableObject {
                 Task { @MainActor in await RemoteSessionCatalog.shared.refresh() }
             }
             .store(in: &subscriptions)
-        // The Mac's menu bar keeps a deferred menu's first answer; a
-        // rebuild is what makes it ask again (`AppMenus.remoteTabMenu`).
+        // Rebuild Mac menu bar so deferred menus re-query updated sessions.
         $sessions
             .map { _ in () }
             .merge(with: RemoteHostDirectory.shared.$hosts.map { _ in () })
@@ -187,13 +157,9 @@ final class RemoteSessionCatalog: ObservableObject {
         }
     }
 
-    /// The asks out now, by device: a second ask for the same device —
-    /// the poll and an opening menu, say — waits for the first rather
-    /// than opening a connection of its own.
+    /// In-flight refreshes by host ID so concurrent callers coalesce.
     private var asking: [String: Task<Void, Never>] = [:]
 
-    /// Asks one device for its terminals, unless it answered within
-    /// `freshness` seconds.
     func refresh(hostID: String, freshness: TimeInterval = 0) async {
         if let ask = asking[hostID] {
             return await ask.value
@@ -208,8 +174,7 @@ final class RemoteSessionCatalog: ObservableObject {
             if let rows, sessions[hostID] != rows {
                 sessions[hostID] = rows
             }
-            // Done before the outcome is published, so whoever it wakes
-            // reads this ask as over.
+            // Clear before publishing `outcomes` so woken observers see the request as finished.
             asking[hostID] = nil
             outcomes[hostID] = Outcome(answered: rows != nil, at: Date())
         }

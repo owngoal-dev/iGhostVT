@@ -10,10 +10,7 @@ import UIKit
 // off Catalyst.
 #if !targetEnvironment(macCatalyst)
 
-    /// Old-Control-Center-style editor for the keyboard accessory bar: the keys
-    /// on the bar sit in one reorderable list with red remove buttons, everything
-    /// else waits below behind green add buttons, and a live preview mirrors the
-    /// bar's own button styling.
+    /// Control-Center-style editor for the keyboard accessory bar with live preview and drag-to-reorder.
     struct KeyboardBarSettingsView: View {
         @ObservedObject private var store = KeyboardBarStore.shared
         @State private var showsCustomKeySheet = false
@@ -86,7 +83,7 @@ import UIKit
             Section {
                 ForEach(store.entries) { entry in
                     HStack(spacing: DS.Padding.m) {
-                        Button(action: { remove(entry) }) {
+                        Button(action: { withAnimation { store.remove(entry) } }) {
                             Image(systemName: "minus.circle.fill")
                                 .font(DS.Font.symbol)
                                 .foregroundColor(.red)
@@ -248,15 +245,9 @@ import UIKit
             }
         }
 
-        private func remove(_ entry: KeyboardBarStore.Entry) {
-            withAnimation { store.remove(entry) }
-        }
     }
 
-    /// One key rendered the way the accessory bar itself renders it: the same
-    /// circular backdrop — a capsule around a label wider than the circle —
-    /// the same SF Symbol or monospaced label, and the same small dot for a
-    /// divider.
+    /// Mirrors one key's accessory-bar rendering (circle/capsule backdrop, glyph or label, divider dot).
     struct KeyboardBarKeyGlyph: View {
         let key: KeyboardBarKey
         var size: CGFloat = 36
@@ -311,26 +302,18 @@ import UIKit
         }
     }
 
-    /// Entry sheet for a free-form key, new or edited: what it types, and an
-    /// optional nickname the bar shows instead. A sheet rather than an alert
-    /// because alert text fields only exist from iOS 16 and this app
-    /// supports 15.
-    ///
-    /// Hidden for now: an image dropped on the sheet brings up a switch that
-    /// fills the key with it, and a button that throws it away. Nothing on
-    /// the sheet mentions it until then.
+    /// Sheet for creating or editing a custom key (alert text fields require iOS 16+; app supports iOS 15).
+    /// Hidden feature: dropping an image reveals Fill with Image / Delete Image controls.
     private struct CustomKeySheet: View {
         let isEditing: Bool
-        /// A key drawn as an SF Symbol keeps it while no nickname is given;
-        /// the editor itself does not offer symbols.
+        /// Preserves an existing SF Symbol look while no nickname is entered; the editor only edits nicknames.
         private let symbolLook: KeyboardBarKeyLook?
         let onSave: (KeyboardBarKey) -> Void
         @Environment(\.dismiss) private var dismiss
         @State private var text: String
         @State private var nickname: String
-        /// The key's saved picture, until a drop replaces it or it is deleted.
         @State private var pictureName: String?
-        @State private var droppedPicture: UIImage?
+        @State private var droppedPicture: UIImage? = nil
         @State private var fillsWithPicture: Bool
 
         private static let placeholder = "|"
@@ -339,29 +322,22 @@ import UIKit
             isEditing = key != nil
             self.onSave = onSave
             _text = State(initialValue: key?.sentText ?? "")
-            _droppedPicture = State(initialValue: nil)
+            var nickname = ""
+            var pictureName: String?
+            var fillsWithPicture = false
+            var symbolLook: KeyboardBarKeyLook?
             switch key?.look {
-            case let .label(label):
-                _nickname = State(initialValue: label)
-                _pictureName = State(initialValue: nil)
-                _fillsWithPicture = State(initialValue: false)
-                symbolLook = nil
+            case let .label(label): nickname = label
             case let .picture(name):
-                _nickname = State(initialValue: "")
-                _pictureName = State(initialValue: name)
-                _fillsWithPicture = State(initialValue: true)
-                symbolLook = nil
-            case let look?:
-                _nickname = State(initialValue: "")
-                _pictureName = State(initialValue: nil)
-                _fillsWithPicture = State(initialValue: false)
-                symbolLook = look
-            case nil:
-                _nickname = State(initialValue: "")
-                _pictureName = State(initialValue: nil)
-                _fillsWithPicture = State(initialValue: false)
-                symbolLook = nil
+                pictureName = name
+                fillsWithPicture = true
+            case let look?: symbolLook = look
+            case nil: break
             }
+            _nickname = State(initialValue: nickname)
+            _pictureName = State(initialValue: pictureName)
+            _fillsWithPicture = State(initialValue: fillsWithPicture)
+            self.symbolLook = symbolLook
         }
 
         private var trimmed: String {

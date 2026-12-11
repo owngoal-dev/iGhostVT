@@ -3,14 +3,11 @@
 //  iGhostVT
 //
 
-import GhosttyTerminal
 import SwiftUI
 
 #if targetEnvironment(macCatalyst)
 
-    /// The panes of the Mac's settings window, one per toolbar item. The
-    /// settings are the ones the iPhone and iPad sheet holds, read from the
-    /// same stores; only the layout is the Mac's.
+    /// Panes of the Mac settings window, one per toolbar item, backed by the same stores as iOS Settings.
     enum MacSettingsPane: String, CaseIterable {
         case general
         case appearance
@@ -67,20 +64,7 @@ import SwiftUI
         }
     }
 
-    /// The shell, what quitting does to sessions, the background helper,
-    /// and the new-tab menu's recent directories.
     private struct MacGeneralPane: View {
-        @AppStorage("Shell.path") private var shellPath = ""
-        @State private var availableShellPaths: [String]?
-        @State private var isEditingCustomShell = false
-        @FocusState private var shellPathIsFocused: Bool
-
-        /// The path field is the choice: being edited, or holding a path the
-        /// menu does not list.
-        private var isCustomShell: Bool {
-            ShellMenuItems.showsCustomPath(shellPath, available: availableShellPaths, isEditing: isEditingCustomShell)
-        }
-
         @AppStorage(SessionLaunch.key) private var opensNewSession = true
         @AppStorage(SessionKeepAlive.key) private var keepAlive = true
         @AppStorage(SessionKeepAlive.remoteAccessKey) private var heldByRemoteAccess = false
@@ -101,29 +85,13 @@ import SwiftUI
                         the app starts with nothing to resume.
                         """,
                     )
-                    MacCheckbox(String(localized: "Background Activities"), isOn: Binding(
-                        get: { keepAlive || heldByRemoteAccess },
-                        set: { keepAlive = $0 },
-                    ))
+                    MacCheckbox(
+                        String(localized: "Background Activities"),
+                        isOn: SessionKeepAlive.toggleBinding(keepAlive: $keepAlive, heldByRemoteAccess: heldByRemoteAccess),
+                    )
                     .disabled(heldByRemoteAccess)
                     .padding(.top, DS.Padding.s)
-                    if heldByRemoteAccess {
-                        MacSettingsNote(
-                            """
-                            Background Activities keeps your sessions running after \
-                            you quit the app. It stays on while Remote Access is on, \
-                            so paired devices can reach them.
-                            """,
-                        )
-                    } else {
-                        MacSettingsNote(
-                            """
-                            Background Activities keeps your sessions running after \
-                            you quit the app. With it off, shells and the tasks they \
-                            run end when the app quits.
-                            """,
-                        )
-                    }
+                    MacSettingsNote(SessionKeepAlive.note(heldByRemoteAccess: heldByRemoteAccess))
                 }
                 if agent.status != .unsupported {
                     MacSettingsRow("Terminal Helper", alignment: .firstTextBaseline) {
@@ -143,61 +111,30 @@ import SwiftUI
                 Divider()
                 tabsRow
             }
-            .onAppear {
-                ShellMenuItems.loadAvailable { availableShellPaths = $0 }
-            }
         }
 
         private var shellRow: some View {
-            MacSettingsRow("Default Shell") {
-                Menu {
-                    ShellMenuItems(
-                        shellPath: $shellPath,
-                        available: availableShellPaths ?? [],
-                        isCustom: isCustomShell,
-                        onChoose: {
-                            isEditingCustomShell = false
-                            shellPathIsFocused = false
-                        },
-                        onCustom: {
-                            isEditingCustomShell = true
-                            DispatchQueue.main.async {
-                                shellPathIsFocused = true
-                            }
-                        },
+            ShellPicker { title in
+                MacPopupLabel(title: title)
+            } content: { menu, customField in
+                MacSettingsRow("Default Shell") {
+                    menu
+                } details: {
+                    if let customField {
+                        customField
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 300)
+                    }
+                    MacSettingsNote(
+                        """
+                        Choose Automatic to use your login shell. Enter a custom \
+                        executable path when it is not listed above.
+                        """,
                     )
-                } label: {
-                    MacPopupLabel(title: ShellMenuItems.title(of: shellPath, isCustom: isCustomShell))
                 }
-                .accessibilityLabel("Default Shell")
-                .accessibilityValue(ShellMenuItems.title(of: shellPath, isCustom: isCustomShell))
-            } details: {
-                if isCustomShell {
-                    TextField("Custom Path", text: $shellPath)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($shellPathIsFocused)
-                        // Left empty, the field goes and the menu reads Automatic again.
-                        .onChange(of: shellPathIsFocused) { focused in
-                            if !focused, shellPath.isEmpty {
-                                isEditingCustomShell = false
-                            }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .frame(maxWidth: 300)
-                }
-                MacSettingsNote(
-                    """
-                    Choose Automatic to use your login shell. Enter a custom \
-                    executable path when it is not listed above.
-                    """,
-                )
             }
         }
 
-        /// What the tab list and New Tab do: Recent Directories, then Group
-        /// Tabs by Device (the Mac's alone, `TabGrouping`), one row the way
-        /// Sessions holds its two.
         private var tabsRow: some View {
             MacSettingsRow("Tabs") {
                 MacCheckbox(String(localized: "Recent Directories"), isOn: $recents.isEnabled)
@@ -223,17 +160,13 @@ import SwiftUI
         }
     }
 
-    /// Light or dark, the two theme slots and the two text sizes.
     private struct MacAppearancePane: View {
         @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.system.rawValue
         @AppStorage(TerminalFontSize.key) private var terminalFontSize = TerminalFontSize.default
         @AppStorage(InterfaceTextSize.key) private var interfaceTextStep = 0
 
-        private var appearanceTitle: String {
-            (AppearancePreference(rawValue: appearance) ?? .system).title
-        }
-
         var body: some View {
+            let appearanceTitle = AppearancePreference.title(for: appearance)
             MacSettingsForm {
                 MacSettingsRow("Appearance") {
                     Menu {
@@ -257,20 +190,20 @@ import SwiftUI
                 }
                 Divider()
                 MacSettingsRow("Terminal") {
-                    // The value as text and the stepper bare beside it: a
-                    // Stepper's own label sits on a line of its own here.
-                    HStack(spacing: DS.Padding.m) {
-                        SizeValue(text: Self.points(terminalFontSize))
-                        Stepper("Terminal", value: $terminalFontSize, in: TerminalFontSize.range)
-                            .labelsHidden()
-                    }
+                    sizeControl(
+                        "Terminal",
+                        text: TerminalFontSize.formatted(terminalFontSize),
+                        value: $terminalFontSize,
+                        in: TerminalFontSize.range,
+                    )
                 }
                 MacSettingsRow("Interface") {
-                    HStack(spacing: DS.Padding.m) {
-                        SizeValue(text: Self.percent(interfaceTextStep))
-                        Stepper("Interface", value: $interfaceTextStep, in: InterfaceTextSize.steps)
-                            .labelsHidden()
-                    }
+                    sizeControl(
+                        "Interface",
+                        text: Self.percent(interfaceTextStep),
+                        value: $interfaceTextStep,
+                        in: InterfaceTextSize.steps,
+                    )
                 } details: {
                     MacSettingsNote(
                         """
@@ -283,34 +216,34 @@ import SwiftUI
             }
         }
 
-        static func points(_ size: Int) -> String {
-            String.localizedStringWithFormat(
-                NSLocalizedString("%lld pt", comment: "A font size in points"),
-                size,
-            )
+        // Value beside a label-hidden stepper: a Stepper's own label sits on its own line here.
+        private func sizeControl(
+            _ title: LocalizedStringKey,
+            text: String,
+            value: Binding<Int>,
+            in range: ClosedRange<Int>,
+        ) -> some View {
+            HStack(spacing: DS.Padding.m) {
+                SizeValue(text: text)
+                Stepper(title, value: value, in: range)
+                    .labelsHidden()
+            }
         }
 
         static func percent(_ step: Int) -> String {
             "\(Int((InterfaceTextSize.scale(step: step) * 100).rounded()))%"
         }
 
-        /// Every value either row can show at its widest — the largest size
-        /// in this language's spelling, the largest and smallest scale —
-        /// so both value columns reserve one width and the two steppers
-        /// start at the same x whatever the values are.
+        /// Extremes of both rows so the hidden ZStack reserves a shared width and aligns both steppers.
         static var widestValues: [String] {
             [
-                points(TerminalFontSize.range.upperBound),
-                points(TerminalFontSize.range.lowerBound),
+                TerminalFontSize.formatted(TerminalFontSize.range.upperBound),
+                TerminalFontSize.formatted(TerminalFontSize.range.lowerBound),
                 percent(InterfaceTextSize.steps.upperBound),
                 percent(InterfaceTextSize.steps.lowerBound),
             ]
         }
 
-        /// A size's value, trailing-aligned in a column as wide as the
-        /// widest value either row can show. The candidates are laid out
-        /// hidden underneath, so the width comes from the text itself and
-        /// no frame is measured.
         private struct SizeValue: View {
             let text: String
 
@@ -328,10 +261,6 @@ import SwiftUI
         }
     }
 
-    /// File transfer, the experimental switches, the keystroke log's
-    /// switch, and the logs themselves — opened in
-    /// Console, which reads, searches and follows a log file better than
-    /// anything a settings window could hold.
     private struct MacAdvancedPane: View {
         @AppStorage(DetailedTerminalLog.key) private var verboseTerminalLog = false
         @AppStorage(ZmodemSetting.key) private var zmodemEnabled = ZmodemSetting.defaultValue
@@ -351,13 +280,7 @@ import SwiftUI
                 MacSettingsRow("Experimental Features") {
                     MacCheckbox(String(localized: "Smooth Scrolling"), isOn: $smoothScrolling)
                 } details: {
-                    MacSettingsNote(
-                        """
-                        Smooth Scrolling moves the text pixel by pixel as you scroll, \
-                        and lines it up on a row when you stop. Off, it moves a row \
-                        at a time.
-                        """,
-                    )
+                    MacSettingsNote(SmoothScrolling.note)
                 }
                 Divider()
                 MacSettingsRow("Debugging") {
@@ -373,11 +296,6 @@ import SwiftUI
             }
         }
 
-        /// The MCP server's switch, and while it is on the button that opens
-        /// its address and authorized apps in a sheet (`MacMCPServerSheet`);
-        /// while this pane is up — the sheet included — it holds the consent
-        /// window, and each client that asks is put to the person here
-        /// (`MCPServerModel`).
         private var mcpRow: some View {
             MacSettingsRow("MCP") {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Padding.s) {
@@ -392,21 +310,14 @@ import SwiftUI
                         }
                     }
                 }
-                .background(WindowReader(window: $window))
-                .onAppear {
-                    mcp.setWindow(window)
-                    mcp.pageAppeared()
-                }
-                .onChange(of: window) { mcp.setWindow($0) }
-                .onDisappear { mcp.pageDisappeared() }
+                .mcpConsent(model: mcp, window: $window)
             } details: {
                 MacSettingsNote(MCPServerModel.note)
             }
             .sheet(isPresented: $isShowingMCP) {
                 MacMCPServerSheet(model: mcp)
             }
-            // Turned off from elsewhere — the CLI, another window — the
-            // sheet has nothing left to show.
+            // Close the sheet if MCP is disabled externally (e.g. CLI or another window).
             .onChange(of: mcp.status.isEnabled) { enabled in
                 if !enabled {
                     isShowingMCP = false
@@ -414,26 +325,18 @@ import SwiftUI
             }
         }
 
-        /// A log by its file name, and the arrow that opens it — Finder's
-        /// own way of pointing at a file.
         private func logFile(_ url: URL, label: LocalizedStringKey) -> some View {
             HStack(spacing: DS.Padding.xs) {
                 Text(verbatim: url.lastPathComponent)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Button {
+                MacInlineIconButton(symbol: "arrow.up.right.circle.fill", label: label) {
                     open(url)
-                } label: {
-                    Image(systemName: "arrow.up.right.circle.fill")
-                        .foregroundColor(.secondary)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(label)
             }
         }
 
-        /// The file in the app the system opens logs with — Console — or,
-        /// for a log not written yet, its folder in the Finder.
+        /// Opens the log file in Console, or its containing folder in Finder if not written yet.
         private func open(_ url: URL) {
             let target = FileManager.default.fileExists(atPath: url.path)
                 ? url
@@ -472,6 +375,21 @@ import SwiftUI
                 .frame(maxWidth: .infinity)
                 MacLicensesBrowser()
                     .padding([.horizontal, .bottom], DS.Padding.xl)
+            }
+        }
+    }
+
+    extension MacLaunchAgent.Status {
+        var settingsDescription: String {
+            switch self {
+            case .enabled: String(localized: "On")
+            case .needsApproval: String(localized: "Waiting for Approval")
+            case .rebinding: String(localized: "Updating")
+            case .needsRelocation: String(localized: "Not in Applications")
+            case .notRegistered: String(localized: "Off")
+            case .brokenInstallation: String(localized: "Broken Installation")
+            case let .failed(reason): reason
+            case .notApplicable, .unsupported: String(localized: "Not Available")
             }
         }
     }

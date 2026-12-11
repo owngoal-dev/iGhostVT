@@ -333,6 +333,26 @@ authority.isWindowOpen = true
 let waiting = router.handle(makeRequest("GET", "/authorize", query: authorizeQuery()))
 let html = String(decoding: waiting.body, as: UTF8.self)
 expect(html.contains("123 457"), "the waiting page must show the request's code")
+if let styleStart = html.range(of: "<style>"),
+   let styleEnd = html.range(of: "</style>", range: styleStart.upperBound ..< html.endIndex)
+{
+    let css = html[styleStart.upperBound ..< styleEnd.lowerBound]
+    let baseRoot = css.range(of: ":root")
+    let darkMedia = css.range(of: "@media (prefers-color-scheme: dark)")
+    expect(
+        baseRoot != nil && darkMedia != nil && baseRoot!.lowerBound < darkMedia!.lowerBound,
+        "consent HTML must place @media (prefers-color-scheme: dark) after the base :root CSS rule",
+    )
+    if let darkMedia {
+        let darkRoot = css.range(of: ":root", range: darkMedia.upperBound ..< css.endIndex)
+        expect(
+            darkRoot != nil && css.range(of: ":root", range: darkRoot!.upperBound ..< css.endIndex) == nil,
+            "consent HTML must override :root inside @media (prefers-color-scheme: dark) without a later :root rule shadowing it",
+        )
+    }
+} else {
+    expect(false, "consent HTML must include a <style> block")
+}
 let csp = waiting.headers.first { $0.0 == "Content-Security-Policy" }?.1 ?? ""
 expect(csp.contains("script-src 'nonce-") && csp.contains("connect-src 'self'"), "the waiting page's CSP must allow only its own script and polling")
 let nonce = extractHiddenNonce(from: html)!

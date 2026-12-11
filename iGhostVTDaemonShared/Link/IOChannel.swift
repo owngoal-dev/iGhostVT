@@ -2,24 +2,12 @@ import Darwin
 import Dispatch
 import XPC
 
-/// One end of the `ighostvtd` ↔ `ighostvtd-io` socket.
-///
-/// Framing, non-blocking writes, and the two hooks flow control hangs on:
-/// the reader can be paused (the proxy stops taking output it cannot
-/// deliver, so the socket fills, so the io side stops reading its PTYs),
-/// and the writer reports how much it is holding (the io side pauses its
-/// PTYs on that; nothing on either side grows without bound).
-///
-/// Everything runs on `queue`, which is the process's control queue.
+/// One end of the framed socket between `ighostvtd` and its child helpers, running on `queue`.
 final class IOChannel {
     typealias FrameHandler = (IOWire.Header, UnsafeRawBufferPointer) -> Void
 
-    /// A complete frame arrived. The payload pointer is valid for the call.
     var onFrame: FrameHandler?
-    /// The other end went away (EOF, a reset, or a malformed frame). Fires
-    /// once; the descriptor is closed by then.
     var onClosed: (() -> Void)?
-    /// The outbound backlog changed size, in bytes.
     var onPendingChange: ((Int) -> Void)?
 
     private var pendingByteCount = 0
@@ -27,21 +15,16 @@ final class IOChannel {
     private let queue: DispatchQueue
     private var descriptor: Int32
     private var readSource: DispatchSourceRead?
-    private var writeSource: DispatchSourceWrite?
+    private var writeSource = ManagedWriteSource()
     private(set) var isReadSuspended = false
-    private var isWriteArmed = false
     private var isClosed = false
 
     private var inbound: [UInt8] = []
     private var outbound: [UInt8] = []
     private var outboundOffset = 0
-    /// A frame boundary at or past `outboundOffset`: every frame from here
-    /// on is whole and none of it has been written. Moved forward lazily
-    /// (`advanceUnstartedBoundary`) — only `discardQueuedFrames` needs it.
+    /// Frame boundary at or past `outboundOffset`; advanced lazily for `discardQueuedFrames`.
     private var unstartedBoundary = 0
 
-    /// Past this a drained accumulator is handed back to the allocator
-    /// rather than kept for the next frame — for both directions.
     private static let retainedCapacity = 256 * 1024
 
     init(descriptor: Int32, queue: DispatchQueue) {
@@ -56,10 +39,7 @@ final class IOChannel {
         source.setEventHandler { [weak self] in
             self?.readAvailable()
         }
-        // The descriptor outlives the sources watching it: closing it under
-        // a live kqueue registration is the documented way to confuse
-        // libdispatch. The write source is cancelled first (in `close`), so
-        // by the time this runs nothing else refers to the descriptor.
+        // Close descriptor only after the kqueue registration cancels (writeSource cancels first in `close`).
         let descriptor = descriptor
         source.setCancelHandler {
             Darwin.close(descriptor)
@@ -70,8 +50,6 @@ final class IOChannel {
 
     // MARK: - Sending
 
-    /// Encodes and queues one frame. False when the object cannot be
-    /// carried (see `IOCodec`); nothing is sent then.
     @discardableResult
     func send(_ kind: IOWire.Kind, peer: UInt64, tag: UInt64, object: xpc_object_t?) -> Bool {
         guard !isClosed else { return false }
@@ -88,8 +66,7 @@ final class IOChannel {
         return true
     }
 
-    /// Writes everything queued, blocking. For the moment before an exit:
-    /// a reply that never left the process is a reply nobody got.
+    /// Blocking drain before process exit so final replies are not lost.
     func flushBlocking() {
         guard !isClosed else { return }
         _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL, 0) & ~O_NONBLOCK)
@@ -103,12 +80,7 @@ final class IOChannel {
         updatePending()
     }
 
-    /// Drops every queued frame for `peer` that has not begun to leave —
-    /// the proxy said the peer is gone, and would only read them to throw
-    /// them away, while the backlog they make keeps every other session's
-    /// PTY paused (`IOHost.pauseAboveByteCount`). A frame already partly
-    /// written stays, or the stream would lose its framing; the others
-    /// keep their order. Returns the bytes freed.
+    /// Drops unstarted queued frames for a departed `peer`; keeps any partially written frame to preserve framing.
     @discardableResult
     func discardQueuedFrames(forPeer peer: UInt64) -> Int {
         guard !isClosed, outboundOffset < outbound.count else { return 0 }
@@ -121,7 +93,6 @@ final class IOChannel {
             while cursor < bytes.count {
                 let rest = UnsafeRawBufferPointer(rebasing: bytes[cursor...])
                 guard let header = IOWire.decodeHeader(rest) else {
-                    // Never written by this side; keep the rest untouched.
                     kept.append(contentsOf: rest)
                     return
                 }
@@ -140,14 +111,12 @@ final class IOChannel {
             outbound.removeAll(keepingCapacity: outbound.capacity <= Self.retainedCapacity)
             outboundOffset = 0
             unstartedBoundary = 0
-            disarmWriteSource()
+            writeSource.disarm()
         }
         updatePending()
         return freed
     }
 
-    /// Walks frame headers from the last known boundary to the first one
-    /// at or past what has been written.
     private func advanceUnstartedBoundary() {
         outbound.withUnsafeBytes { bytes in
             while unstartedBoundary < outboundOffset {
@@ -160,75 +129,37 @@ final class IOChannel {
 
     private func flushOutbound() {
         while outboundOffset < outbound.count {
-            let written = outbound.withUnsafeBytes { bytes -> Int in
-                Darwin.write(descriptor, bytes.baseAddress! + outboundOffset, bytes.count - outboundOffset)
+            let outcome = outbound.withUnsafeBytes { bytes in
+                writeAvailable(descriptor, UnsafeRawBufferPointer(rebasing: bytes[outboundOffset...]))
             }
-            if written > 0 {
-                outboundOffset += written
-                continue
-            }
-            if written < 0, errno == EINTR {
-                continue
-            }
-            if written < 0, errno == EAGAIN {
-                compactOutbound()
-                armWriteSource()
+            switch outcome {
+            case let .wrote(count):
+                outboundOffset += count
+            case .wouldBlock:
+                if outboundOffset > outbound.count - outboundOffset {
+                    advanceUnstartedBoundary()
+                    unstartedBoundary -= compactConsumedPrefix(&outbound, offset: &outboundOffset)
+                }
+                writeSource.arm(descriptor: descriptor, queue: queue) { [weak self] in
+                    self?.flushOutbound()
+                }
                 updatePending()
                 return
+            case .failed:
+                close()
+                return
             }
-            // EPIPE, ECONNRESET: the other end is gone.
-            close()
-            return
         }
         outbound.removeAll(keepingCapacity: outbound.capacity <= Self.retainedCapacity)
         outboundOffset = 0
         unstartedBoundary = 0
-        disarmWriteSource()
+        writeSource.disarm()
         updatePending()
     }
 
-    /// Drops the written prefix once it outweighs what is left. The
-    /// accumulator otherwise resets only on a full drain, and under a steady
-    /// flood the flow control keeps it from ever draining fully — it pauses
-    /// above a megabyte or two and resumes with a quarter of that still
-    /// queued — so the dead prefix grew by every byte ever sent. Compacting
-    /// at the halfway mark keeps it within twice the live bytes.
-    private func compactOutbound() {
-        guard outboundOffset > outbound.count - outboundOffset else { return }
-        advanceUnstartedBoundary()
-        outbound.removeFirst(outboundOffset)
-        unstartedBoundary -= outboundOffset
-        outboundOffset = 0
-    }
-
-    /// Bytes the outbound accumulator holds, written or not — what the
-    /// backlog costs, for the harness's bound.
+    /// Total outbound buffer size (written prefix + pending), used by harness memory bounds.
     var outboundStorageByteCount: Int {
         outbound.count
-    }
-
-    private func armWriteSource() {
-        guard !isWriteArmed else { return }
-        if writeSource == nil {
-            let source = DispatchSource.makeWriteSource(fileDescriptor: descriptor, queue: queue)
-            source.setEventHandler { [weak self] in
-                self?.flushOutbound()
-            }
-            // Created suspended by libdispatch; `activate` counts as the
-            // first resume, so the arm/disarm pair below stays balanced.
-            writeSource = source
-            source.activate()
-            isWriteArmed = true
-            return
-        }
-        writeSource?.resume()
-        isWriteArmed = true
-    }
-
-    private func disarmWriteSource() {
-        guard isWriteArmed else { return }
-        writeSource?.suspend()
-        isWriteArmed = false
     }
 
     private func updatePending() {
@@ -240,8 +171,6 @@ final class IOChannel {
 
     // MARK: - Receiving
 
-    /// Stops taking frames off the socket until `resumeReading`. Balanced
-    /// by a flag, so repeated calls are harmless.
     func suspendReading() {
         guard !isReadSuspended, let readSource else { return }
         isReadSuspended = true
@@ -252,8 +181,7 @@ final class IOChannel {
         guard isReadSuspended, let readSource else { return }
         isReadSuspended = false
         readSource.resume()
-        // Frames that arrived with the one that caused the pause are still
-        // in the accumulator, and the socket will not fire for them.
+        // Drain frames already buffered before the pause; the socket won't re-fire for them.
         queue.async { [weak self] in
             guard let self, !isClosed, !isReadSuspended else { return }
             if !dispatchCompleteFrames() {
@@ -274,8 +202,7 @@ final class IOChannel {
                     close()
                     return
                 }
-                // One read per event keeps a flood of output from starving
-                // the queue; the source fires again if more is waiting.
+                // One read per event prevents output floods from starving the control queue.
                 return
             }
             if count < 0, errno == EINTR {
@@ -289,8 +216,6 @@ final class IOChannel {
         }
     }
 
-    /// False on a malformed header — the link is out of sync and the only
-    /// safe thing is to drop it.
     private func dispatchCompleteFrames() -> Bool {
         var consumed = 0
         var malformed = false
@@ -309,8 +234,6 @@ final class IOChannel {
                 onFrame?(header, payload)
                 consumed += frameCount
                 if isClosed || isReadSuspended {
-                    // A handler paused us (or closed us); leave the rest
-                    // for when reading resumes.
                     return
                 }
             }
@@ -331,13 +254,7 @@ final class IOChannel {
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        if let writeSource {
-            if !isWriteArmed {
-                writeSource.resume()
-            }
-            writeSource.cancel()
-            self.writeSource = nil
-        }
+        writeSource.cancel()
         if let readSource {
             if isReadSuspended {
                 readSource.resume()

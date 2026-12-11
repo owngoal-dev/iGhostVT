@@ -1,15 +1,8 @@
-import CryptoKit
 import Darwin
 import Foundation
 
-/// One drop zone session at the relay (`Relay/PROTOCOL.md`, "drop"): the
-/// control protocol's magic and hello, a `drop` request signed with the
-/// relay key, and then requests one after another on the same connection.
-///
-/// Blocking sockets, not Network.framework: a CLI does one thing at a time,
-/// and a file's bytes go straight from a buffer to `send`. Every read and
-/// write gives up after `idleTimeout` without progress, never for taking
-/// long — a big file over a slow relay is not a dead one.
+/// Blocking TCP session for the relay drop zone (`Relay/PROTOCOL.md`).
+/// Uses per-I/O `idleTimeout` rather than total duration so large slow transfers stay alive.
 final class DropConnection {
     static let idleTimeout: TimeInterval = 60
     static let connectTimeout: TimeInterval = 10
@@ -186,7 +179,7 @@ final class DropConnection {
             } else if n < 0, errno == EINTR {
                 continue
             } else {
-                throw DropConnectionLost(writing: true, code: n < 0 ? errno : 0)
+                throw DropConnectionLost(code: n < 0 ? errno : 0)
             }
         }
     }
@@ -201,7 +194,7 @@ final class DropConnection {
             if n < 0, errno == EINTR {
                 continue
             }
-            throw DropConnectionLost(writing: false, code: n < 0 ? errno : 0)
+            throw DropConnectionLost(code: n < 0 ? errno : 0)
         }
     }
 
@@ -287,7 +280,6 @@ struct DropRefusal: Error {
 
 /// The connection broke, or went quiet past the idle timeout.
 struct DropConnectionLost: Error {
-    var writing: Bool
     var code: Int32
 
     var message: String {

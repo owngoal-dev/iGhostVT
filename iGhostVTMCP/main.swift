@@ -2,12 +2,7 @@ import Darwin
 import Dispatch
 import Foundation
 
-/// `ighostvt-mcp`: the MCP server `MCPSupervisor` in the daemon's proxy runs
-/// while Settings ▸ Advanced ▸ MCP Server is on. It listens on every address
-/// (`MCPConsent.port`) and serves this device and the local network only,
-/// drops to the session user first on the device, and exits when the daemon
-/// goes — run by hand it is not the daemon's child, the daemon admits none of
-/// its connections, and it exits at once.
+/// Daemon-managed MCP server (`MCPSupervisor`): drops privileges on iOS and exits when the daemon disconnects.
 private struct MCPConfig {
     var port: UInt16 = MCPConsent.port
     var ephemeral = false
@@ -83,9 +78,7 @@ private func logStderr(_ line: String) {
     }
 }
 
-/// The device's daemon is root, and nothing here needs it: the server
-/// becomes mobile — the user the sessions run as — before it reads a byte
-/// from the network or opens its state. The Mac's agent already is the user.
+/// Drops root privileges to `mobile` on iOS before network or file I/O (macOS already runs as the user).
 private func dropToSessionUser() -> Bool {
     guard getuid() == 0 || geteuid() == 0 else { return true }
     guard let entry = getpwnam("mobile") else { return false }

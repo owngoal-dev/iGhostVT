@@ -1,21 +1,13 @@
 import Darwin
 import Dispatch
 
-// A dying child must not take the daemon with it.
 signal(SIGPIPE, SIG_IGN)
-// SIGCHLD stays at default on purpose. SIG_IGN makes the kernel auto-reap
-// children, and a `waitpid` racing that auto-reap can block forever — which
-// froze the whole control queue (listener included) the first time a close's
-// grace-kill path waited on a SIGKILLed shell. The only child here is
-// `ighostvtd-io`, reaped by IOSupervisor with WNOHANG.
+// Keep SIGCHLD default: SIG_IGN auto-reaps children and can deadlock waitpid.
 signal(SIGCHLD, SIG_DFL)
 
 autoreleasepool {
     let server = DaemonServer()
-    // An upgrade can briefly leave the outgoing instance holding the mach
-    // service; failing instantly here turns that window into a KeepAlive
-    // crash loop that launchd then throttles, and the app sees nothing but
-    // "connection lost". A few paced retries ride the handover out instead.
+    // Paced retries ride out brief mach-service handover during upgrades instead of triggering launchd throttling.
     var started = false
     for attempt in 1 ... 10 {
         do {

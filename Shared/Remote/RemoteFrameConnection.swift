@@ -3,14 +3,8 @@ import Foundation
 import Network
 import XPC
 
-/// `IOWire` frames over an `NWConnection`: what the app and
-/// `ighostvtd-remote` exchange once TLS is up.
-///
-/// Everything happens on `queue`, the connection's own. Frames are handed
-/// out whole; a header that is not one of ours, or a payload that does not
-/// decode, ends the connection. Output not yet taken by the network is
-/// counted (`pendingByteCount`) so a caller can stop producing while a slow
-/// link catches up.
+/// `IOWire` framing over an `NWConnection` on `queue`. Tracks unqueued network bytes
+/// (`pendingByteCount`) and plain-equivalent stream bytes for flow-control windowing.
 final class RemoteFrameConnection: @unchecked Sendable {
     let connection: NWConnection
     let queue: DispatchQueue
@@ -38,12 +32,7 @@ final class RemoteFrameConnection: @unchecked Sendable {
     /// that does not compress (`sz` of a zip) is not tried frame by frame.
     private var plainFramesAfterMiss = 0
     private(set) var pendingByteCount = 0
-    /// Frame bytes sent and received over this connection, the two ends
-    /// counting the same stream: what the link window
-    /// (`RemoteAccess.linkWindowByteCount`) is measured in. A compressed
-    /// frame counts as the plain one it stands for — counted as it crossed
-    /// the wire, a window of 16 KiB output events that pack into 200 B each
-    /// held ninety times the terminal output it was there to bound.
+    /// Plain-equivalent frame bytes sent/received so compressed frames do not inflate the link window.
     private(set) var sentByteCount: UInt64 = 0
     private(set) var receivedByteCount: UInt64 = 0
     /// What actually arrived, compressed or not, for measuring.
@@ -241,10 +230,7 @@ final class RemoteFrameConnection: @unchecked Sendable {
         return true
     }
 
-    /// The device's half of the link window: once another
-    /// `RemoteAccess.linkReceiptByteCount` has arrived, tells the host how
-    /// much, in a `ping` that wants no reply — a host before the window
-    /// answers such a ping with nothing and reads no field of it.
+    /// Sends a reply-less `ping` receipt every `linkReceiptByteCount` bytes to advance the host's link window.
     func acknowledgeReceived() {
         guard receivedByteCount - acknowledgedByteCount >= RemoteAccess.linkReceiptByteCount else { return }
         acknowledgedByteCount = receivedByteCount
@@ -255,10 +241,7 @@ final class RemoteFrameConnection: @unchecked Sendable {
         send(.request, tag: 0, object: receipt)
     }
 
-    /// Closes once everything sent so far has left — a cancel would drop
-    /// it, and the last frame is often the one that matters (a close, a
-    /// detach) — or after `timeout`, whichever is first. Nothing more may
-    /// be sent meanwhile, and nothing more is delivered.
+    /// Drains pending sends before cancelling (or after `timeout`) so final frames like detach/close leave.
     func closeWhenFlushed(timeout: TimeInterval = 2) {
         guard !isClosed, !isDraining else { return }
         guard isReady, pendingByteCount > 0 else {
@@ -289,26 +272,9 @@ final class RemoteFrameConnection: @unchecked Sendable {
     }
 }
 
-/// Frame compression on a remote link, host to device only.
-///
-/// A frame whose payload is compressed says so in the header's first
-/// padding byte (`flagsOffset`, which `IOWire` writes as zero and never
-/// reads) and carries the payload's plain length, then LZFSE of it.
-///
-/// Compression under encryption lets the size of what is sent say
-/// something about what it held. Each frame is compressed on its own, with
-/// no dictionary carried from one to the next, so one frame's size says
-/// nothing about another's contents (CRIME). Within one frame it still can
-/// (BREACH): if a frame holds both a secret and text someone else chose —
-/// a log they can write to, scrolling past a token — and they can watch the
-/// link's record sizes (the relay, the local network) while that frame is
-/// sent again and again with their guesses in it, its size tells them
-/// whether a guess matched. A terminal resends nothing on its own, which is
-/// what keeps that from being practical; it is a cost accepted for the
-/// replay and the output it shrinks. The device's input is never
-/// compressed — keystrokes are what such a measurement would be after — and
-/// neither is a frame under `minimumByteCount`, which leaves an echoed key
-/// the size it always was.
+/// Per-frame LZFSE compression (host-to-device only; device keystrokes are never compressed).
+/// Sets header padding byte `flagsOffset` = 1 and prefixes the uncompressed u32 length.
+/// Stateless per frame (no cross-frame dictionary) and skips frames under `minimumByteCount`.
 enum RemoteFrameCompression {
     /// What a device's hello offers in `iGhostVTWireKey.compression`.
     static let algorithm: UInt64 = 1
@@ -322,10 +288,7 @@ enum RemoteFrameCompression {
     static let missByteCount = 8 * 1024
     private static let lengthByteCount = 4
 
-    /// LZFSE's encoder wants about 680 KB of scratch, which it would
-    /// otherwise allocate and free on every frame. One is kept for the
-    /// process — only a host ever compresses — and a frame that finds it
-    /// in use lets the encoder allocate its own.
+    /// Shared ~680 KB LZFSE encoder scratch; concurrent frames fall back to per-call allocation.
     private static let scratchLock = NSLock()
     private nonisolated(unsafe) static let scratch = UnsafeMutableRawPointer.allocate(
         byteCount: compression_encode_scratch_buffer_size(COMPRESSION_LZFSE),
@@ -380,11 +343,7 @@ enum RemoteFrameCompression {
         return frame.isEmpty ? nil : frame
     }
 
-    /// The plain payload, or nil for a body that does not unpack to the
-    /// length it states: a length over `limit` is refused before anything
-    /// is decoded, so a small frame cannot unpack into more than a plain
-    /// one may carry. Bytes after the end of the LZFSE stream are not
-    /// looked at; only the host, past its proof, sends these at all.
+    /// Decompresses a payload, rejecting declared lengths over `limit` before allocating and verifying exact output size.
     static func decompress(
         _ body: UnsafeRawBufferPointer,
         limit: Int,

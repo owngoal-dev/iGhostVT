@@ -1,42 +1,22 @@
 import Darwin
 import XPC
 
-/// The wire between `ighostvtd` and `ighostvtd-io`.
+/// Framed wire shared by `ighostvtd` ↔ `ighostvtd-io`, `ighostvtd` ↔ `ighostvtd-remote`, and remote TLS (`peer` = 0).
+/// Kept Foundation-free so `ighostvtd` stays under launchd's 6 MB jetsam limit.
 ///
-/// `ighostvtd` is a launchd job and lives under the jetsam limit launchd
-/// gives daemons (6 MB on the device); the PTYs, the replay buffers, and
-/// the shells therefore live in `ighostvtd-io`, a child it spawns, and the
-/// daemon itself is a transparent proxy between the app's XPC connections
-/// and that child. Every XPC dictionary the app sends is serialized as-is,
-/// stamped with the peer it came from and a reply tag, and written to the
-/// socket; replies and events come back the same way and are rebuilt as
-/// XPC dictionaries for the right peer. The proxy interprets nothing but
-/// one operation code, so the protocol can grow without it changing.
-///
-/// A frame is a fixed header followed by an encoded XPC object:
-///
+/// Little-endian header (24 bytes) + encoded XPC payload:
 ///     u32 payload length  u8 kind  u8×3 reserved  u64 peer  u64 tag  payload
-///
-/// Little-endian throughout. `tag` is 0 for a request that wants no reply
-/// (the app sent it without `_with_reply`) and for events.
-///
-/// The same frames carry remote access: between the app and
-/// `ighostvtd-remote` over TLS, with `peer` always 0, and between the proxy
-/// and `ighostvtd-remote` over the socket it inherits. Every target that
-/// speaks either link compiles this one file (`Shared/Wire`).
+/// `tag` is 0 for one-way requests and events.
 enum IOWire {
     static let headerByteCount = 24
-    /// A request may carry `iGhostVTProtocol.maximumMessageDataByteCount`
-    /// of data (a paste) plus its keys; an attach reply carries a replay
-    /// buffer. Anything past this is a corrupt link, not a message.
+    /// Hard upper bound on a single encoded payload; larger frames fail the link.
     static let maximumPayloadByteCount = 4 * 1024 * 1024
 
     /// The descriptor `ighostvtd-io` inherits the socket on, and the
     /// argument that names it.
     static let socketDescriptor: Int32 = 3
     static let socketArgument = "--socket-fd"
-    /// Starts `ighostvtd-remote` with the switch off: it answers about the
-    /// paired devices and opens nothing to the network.
+    /// Starts `ighostvtd-remote` without opening listeners/relay (paired-device queries only).
     static let dormantArgument = "--dormant"
     static let executableName = "ighostvtd-io"
 
@@ -96,15 +76,8 @@ enum IOWire {
     }
 }
 
-/// Serializes the XPC objects the protocol uses — and only those: a
-/// message carrying anything else (a file descriptor, a mach port, an
-/// endpoint) is refused rather than half-forwarded.
-///
-///     u8 type, then
-///       uint64 / int64: 8 bytes      bool: 1 byte
-///       string / data:  u32 length, bytes
-///       array:          u32 count, values
-///       dictionary:     u32 count, (u32 key length, key, value)…
+/// Binary codec for the protocol's XPC types only (uint64, int64, bool, string, data, array, dictionary).
+/// Rejects unsupported types (double, date, uuid, fd, shmem, endpoints) whole; `make check` enforces this.
 enum IOCodec {
     private enum Tag: UInt8 {
         case uint64 = 1

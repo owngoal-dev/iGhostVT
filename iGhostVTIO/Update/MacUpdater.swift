@@ -1,43 +1,14 @@
-import Darwin
-import Dispatch
-import Foundation
-import notify
 #if os(macOS)
     import CryptoKit
-    import MachO
+    import Darwin
+    import Dispatch
+    import Foundation
+    import notify
     import Security
 #endif
 
-/// The Mac's own update (`iGhostVTOperation.hostUpdate`): the menu's Check
-/// for Updates…, `ighostvt-cli update` and a paired device's Check for
-/// Update all end here.
-///
-/// It lives in `ighostvtd-io` because putting a new copy in place takes
-/// processes — `ditto` to unpack the zip, `xattr` to clear what the
-/// download left on it, `open` for an app that is not running — and the
-/// app spawns none and the proxy only its two children. Every step runs on
-/// a queue of its own, never the control queue a session's bytes go
-/// through; clients see it only by asking.
-///
-/// What is put in place is the release's notarized zip and nothing else,
-/// and only when every bit of it checks out: the bytes match the SHA-256
-/// GitHub reports for the asset, the bundle is `wiki.qaq.iGhostVT` at the
-/// release's version and build (`ReleaseVersion`), its signature (and each
-/// helper's) is valid, a Developer ID one, notarized, and names the Team ID
-/// the installed copy carries — the same rule Background Task Management
-/// and TCC key their grants on, so nothing the person allowed is lost in the
-/// swap. A copy with no Team ID (ad-hoc, a local build) has no team to match
-/// and is `unsupported`, as is one not in `/Applications` or one this user
-/// does not own (an administrator's install), which this user cannot
-/// replace.
-///
-/// The swap is one `renamex_np(RENAME_SWAP)` inside `/Applications`, so the
-/// bundle is never missing or half-written. A running app is then asked to
-/// quit (`iGhostVTProtocol.updateQuitNotification`) and the new copy is
-/// opened once it is gone, as Sparkle's installer does it; one that was not
-/// running is opened in the background. The new copy's launch-agent rebind
-/// restarts this helper from the new bundle, which ends every session on
-/// the Mac.
+/// Self-updater for Mac installs in `/Applications` (`iGhostVTOperation.hostUpdate`), running off the control queue.
+/// Verifies SHA-256, version/build, notarization, and matching Developer ID Team ID across app and helpers before atomic swap.
 final class MacUpdater: @unchecked Sendable {
     struct Snapshot {
         var state: HostUpdateState
@@ -47,128 +18,49 @@ final class MacUpdater: @unchecked Sendable {
         var message: String?
     }
 
-    private let lock = NSLock()
-    private var snapshot: Snapshot
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.io.update", qos: .utility)
+    #if !os(macOS)
+        private var didReject = false
 
-    init() {
-        #if os(macOS)
-            snapshot = Snapshot(state: .idle, installedVersion: Self.installedVersion ?? "0")
-            queue.async {
-                Self.sweepLeftovers()
-                // Read once: the copy only changes by an update, which
-                // restarts this process.
-                let updates = (try? Self.installedTeam().get()) != nil
-                self.lock.withLock { self.knownUpdatesItself = updates }
+        var isBusy: Bool {
+            false
+        }
+
+        var updatesItself: Bool? {
+            false
+        }
+
+        func request(check: Bool, install: Bool, cancel _: Bool) -> Snapshot {
+            if install || check {
+                didReject = true
             }
-        #else
-            snapshot = Snapshot(state: .idle, installedVersion: "0")
-            knownUpdatesItself = false
-        #endif
-    }
-
-    /// While a step runs the idle `shutdown` is refused: an exit would cut
-    /// a download, or a swap, in half.
-    var isBusy: Bool {
-        lock.withLock { snapshot.state.isBusy }
-    }
-
-    /// Whether `hostUpdate` can put an update in place here, for a hello's
-    /// reply (`iGhostVTWireKey.selfUpdating`): a Developer ID copy of this
-    /// user's in `/Applications`, never a device. Nil until the Mac has
-    /// read its own signature, just after the helper starts.
-    var updatesItself: Bool? {
-        lock.withLock { knownUpdatesItself }
-    }
-
-    private var knownUpdatesItself: Bool?
-
-    /// Starts what the request asks for, unless something is already under
-    /// way, and answers where things stand. Never blocks. An install asked
-    /// for while a check runs is kept for when the check finds one; a
-    /// cancel stops a check or a download, and an install before the swap.
-    func request(check: Bool, install: Bool, cancel: Bool) -> Snapshot {
-        lock.withLock {
-            #if os(macOS)
-                if cancel {
-                    if snapshot.state.isBusy, snapshot.state != .installing {
-                        isCancelled = true
-                        installAfterCheck = false
-                        download?.cancel()
-                    }
-                    return snapshot
-                }
-                if snapshot.state == .checking, install {
-                    installAfterCheck = true
-                    return snapshot
-                }
-                guard !snapshot.state.isBusy, snapshot.state != .installed else { return snapshot }
-                if install, snapshot.state == .available, let release {
-                    begin(.downloading, latest: release.version)
-                    queue.async { self.install(release) }
-                } else if install || check {
-                    begin(.checking, latest: snapshot.latestVersion)
-                    installAfterCheck = install
-                    queue.async { self.check() }
-                }
-            #else
-                if install || check {
-                    snapshot.state = .unsupported
-                    snapshot.message = "A device updates iGhostVT through its package manager."
-                }
-            #endif
-            return snapshot
+            return didReject
+                ? Snapshot(
+                    state: .unsupported,
+                    installedVersion: "0",
+                    message: "A device updates iGhostVT through its package manager.",
+                )
+                : Snapshot(state: .idle, installedVersion: "0")
         }
-    }
-
-    /// Under `lock`.
-    private func begin(_ state: HostUpdateState, latest: String?) {
-        snapshot.state = state
-        snapshot.latestVersion = latest
-        snapshot.progress = state == .downloading ? 0 : nil
-        snapshot.message = nil
-        #if os(macOS)
-            isCancelled = false
-        #endif
-    }
-
-    private func set(_ state: HostUpdateState, latest: String? = nil, progress: Double? = nil, message: String? = nil) {
-        lock.withLock {
-            snapshot.state = state
-            if let latest {
-                snapshot.latestVersion = latest
-            }
-            snapshot.progress = progress
-            snapshot.message = message
-        }
-        if let message {
-            DaemonFileLog.log("update: \(state.rawValue): \(message)")
-        } else {
-            DaemonFileLog.log("update: \(state.rawValue)\(latest.map { " \($0)" } ?? "")")
-        }
-    }
-
-    #if os(macOS)
+    #else
+        private let lock = NSLock()
+        private var snapshot: Snapshot
+        private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.io.update", qos: .utility)
+        private var knownUpdatesItself: Bool?
 
         static let destination = "/Applications/iGhostVT.app"
         private static let bundleIdentifier = "wiki.qaq.iGhostVT"
         private static let appExecutable = "Contents/MacOS/iGhostVT"
-        /// Where a new copy waits beside the old one before the swap; the
-        /// process id ends the name.
         private static let incomingPrefix = ".iGhostVT.app.update-"
-        /// Every program in `Contents/MacOS` besides the app: each is
-        /// checked against the team on its own, since the bundle's seal
-        /// covers their bytes but not who signed them.
+        /// Every helper in `Contents/MacOS` is verified individually against the team ID.
         private static let helperExecutables = ["ighostvtd", "ighostvtd-io", "ighostvtd-remote", "ighostvt-mcp", "ighostvt-cli"]
         private static let latestReleaseURL = URL(string: "https://api.github.com/repos/owngoal-dev/iGhostVT/releases/latest")!
+        private static let quitTimeout: TimeInterval = 20
+        private static let lateQuitTimeout: TimeInterval = 60
 
         private struct Release: Decodable {
             let tagName: String
             let assets: [Asset]
 
-            /// The release's id, `1.6.43-456` (`ReleaseVersion`), which its
-            /// assets are named with; a tag from before the build joined it
-            /// is `1.6.43`.
             var version: String {
                 tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
             }
@@ -200,12 +92,8 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// Read and written under `lock`.
-        /// What the last check found.
         private var release: Release?
-        /// An install was asked for while the check ran.
         private var installAfterCheck = false
-        /// A cancel came in; the running step stops at its next turn.
         private var isCancelled = false
         private var download: URLSessionDownloadTask?
 
@@ -218,6 +106,76 @@ final class MacUpdater: @unchecked Sendable {
 
         private struct Cancelled: Error {}
 
+        init() {
+            snapshot = Snapshot(state: .idle, installedVersion: Self.installedVersion ?? "0")
+            queue.async {
+                Self.sweepLeftovers()
+                let updates = (try? Self.installedTeam().get()) != nil
+                self.lock.withLock { self.knownUpdatesItself = updates }
+            }
+        }
+
+        /// Blocks idle `shutdown` while a check/download/swap is in progress.
+        var isBusy: Bool {
+            lock.withLock { snapshot.state.isBusy }
+        }
+
+        /// Nil until startup finishes inspecting the installed bundle's signature.
+        var updatesItself: Bool? {
+            lock.withLock { knownUpdatesItself }
+        }
+
+        func request(check: Bool, install: Bool, cancel: Bool) -> Snapshot {
+            lock.withLock {
+                if cancel {
+                    if snapshot.state.isBusy, snapshot.state != .installing {
+                        isCancelled = true
+                        installAfterCheck = false
+                        download?.cancel()
+                    }
+                    return snapshot
+                }
+                if snapshot.state == .checking, install {
+                    installAfterCheck = true
+                    return snapshot
+                }
+                guard !snapshot.state.isBusy, snapshot.state != .installed else { return snapshot }
+                if install, snapshot.state == .available, let release {
+                    begin(.downloading, latest: release.version)
+                    queue.async { self.install(release) }
+                } else if install || check {
+                    begin(.checking, latest: snapshot.latestVersion)
+                    installAfterCheck = install
+                    queue.async { self.check() }
+                }
+                return snapshot
+            }
+        }
+
+        private func begin(_ state: HostUpdateState, latest: String?) {
+            snapshot.state = state
+            snapshot.latestVersion = latest
+            snapshot.progress = state == .downloading ? 0 : nil
+            snapshot.message = nil
+            isCancelled = false
+        }
+
+        private func set(_ state: HostUpdateState, latest: String? = nil, progress: Double? = nil, message: String? = nil) {
+            lock.withLock {
+                snapshot.state = state
+                if let latest {
+                    snapshot.latestVersion = latest
+                }
+                snapshot.progress = progress
+                snapshot.message = message
+            }
+            if let message {
+                DaemonFileLog.log("update: \(state.rawValue): \(message)")
+            } else {
+                DaemonFileLog.log("update: \(state.rawValue)\(latest.map { " \($0)" } ?? "")")
+            }
+        }
+
         private func checkCancelled() throws {
             if lock.withLock({ isCancelled }) {
                 throw Cancelled()
@@ -226,21 +184,13 @@ final class MacUpdater: @unchecked Sendable {
 
         // MARK: - The installed copy
 
-        /// The bundle this program runs from: `…/iGhostVT.app`, three
-        /// levels above `Contents/MacOS/ighostvtd-io`, canonical.
         private static var bundlePath: String? {
-            var size = UInt32(MAXPATHLEN)
-            var raw = [CChar](repeating: 0, count: Int(size))
-            guard _NSGetExecutablePath(&raw, &size) == 0, let resolved = realpath(raw, nil) else { return nil }
-            defer { free(resolved) }
-            let executable = URL(fileURLWithPath: String(cString: resolved))
-            let bundle = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            guard let resolved = RuntimeEnvironment.currentExecutablePath() else { return nil }
+            let bundle = URL(fileURLWithPath: resolved)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             return bundle.pathExtension == "app" ? bundle.path : nil
         }
 
-        /// The installed copy's release id, `1.6.43-456`: the marketing
-        /// version and the build, since a routine release raises only the
-        /// build. Every client compares it with `latestVersion` as it is.
         private static var installedVersion: String? {
             guard let bundlePath,
                   let info = NSDictionary(contentsOfFile: bundlePath + "/Contents/Info.plist") as? [String: Any]
@@ -248,8 +198,6 @@ final class MacUpdater: @unchecked Sendable {
             return ReleaseVersion(info: info)?.id
         }
 
-        /// The Team ID the update has to carry, or why this copy cannot
-        /// update itself.
         private static func installedTeam() -> Result<String, Failure> {
             guard let bundle = bundlePath, bundle == destination else {
                 return .failure(Failure("iGhostVT updates itself only when it is in the Applications folder."))
@@ -278,9 +226,7 @@ final class MacUpdater: @unchecked Sendable {
             return information[kSecCodeInfoTeamIdentifier as String] as? String
         }
 
-        /// A copy an interrupted install left beside the bundle — one of
-        /// this user's, never another's. LaunchServices would otherwise know
-        /// two iGhostVTs, and might open the stray one.
+        /// Sweeps interrupted-update bundles owned by this user so LaunchServices does not register stray copies.
         private static func sweepLeftovers() {
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: "/Applications") else { return }
             for name in names where name.hasPrefix(incomingPrefix) {
@@ -319,7 +265,7 @@ final class MacUpdater: @unchecked Sendable {
             }
             let installed = Self.installedVersion ?? "0"
             lock.withLock { snapshot.installedVersion = installed }
-            guard Self.isVersion(found.version, newerThan: installed) else {
+            guard ReleaseVersion.isVersion(found.version, newerThan: installed) else {
                 lock.withLock { release = nil }
                 return set(.upToDate, latest: found.version)
             }
@@ -340,11 +286,6 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// GitHub's latest release, or the one `IGHOSTVT_UPDATE_FEED` names
-        /// — an https or file URL of a document of the same shape, which is
-        /// how the update is tested against a build that is not released.
-        /// Whatever it names is held to every check below; it only chooses
-        /// where to look.
         private static func latestRelease() throws -> Release {
             var source = latestReleaseURL
             if let feed = ProcessInfo.processInfo.environment["IGHOSTVT_UPDATE_FEED"], !feed.isEmpty {
@@ -393,13 +334,6 @@ final class MacUpdater: @unchecked Sendable {
             return try box.result?.get() ?? { throw Failure("No answer.") }()
         }
 
-        /// Release ids by marketing version, then build; a tag from before
-        /// the build joined it is build 0, and anything else is not newer.
-        /// The app's `UpdateCheck.isVersion` says the same.
-        static func isVersion(_ candidate: String, newerThan installed: String) -> Bool {
-            ReleaseVersion.isVersion(candidate, newerThan: installed)
-        }
-
         // MARK: - Install
 
         private func install(_ release: Release) {
@@ -435,7 +369,6 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// Back to what the last check found, as though nothing was asked.
         private func settleCancelled(latest: String?) {
             let hasRelease = lock.withLock { () -> Bool in
                 isCancelled = false
@@ -453,7 +386,6 @@ final class MacUpdater: @unchecked Sendable {
             request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
             let task = URLSession.shared.downloadTask(with: request) { location, response, error in
                 defer { done.signal() }
-                // The file at `location` is gone once this returns.
                 box.result = Result {
                     if let error {
                         throw error
@@ -504,25 +436,16 @@ final class MacUpdater: @unchecked Sendable {
             return hasher.finalize().map { String(format: "%02x", $0) }.joined()
         }
 
-        /// `xattr -cr`: the quarantine flag and anything else the download
-        /// and the unpack left behind. A flag left on the bundle has
-        /// Gatekeeper translocate the next launch, which then registers the
-        /// helper from a mount that is gone by the launch after.
+        /// Clears quarantine/xattrs so Gatekeeper does not translocate the next launch.
         private static func clearAttributes(_ bundle: URL, log: URL) throws {
             try run("/usr/bin/xattr", ["-cr", bundle.path], log: log)
         }
 
-        /// The release's copy, held to everything the installed one is
-        /// trusted for. `notarized` is the ticket the zip carries stapled,
-        /// or Apple's answer for it.
         private static func verify(_ path: String, team: String, version: String) throws {
             var status = stat()
             guard lstat(path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR else {
                 throw Failure("The download holds no iGhostVT.app.")
             }
-            // The marketing version and the build both: a routine release
-            // differs from the copy it replaces in its build alone. A tag
-            // from before the build joined it names no build to hold it to.
             guard let info = NSDictionary(contentsOfFile: path + "/Contents/Info.plist") as? [String: Any],
                   info["CFBundleIdentifier"] as? String == bundleIdentifier,
                   let expected = ReleaseVersion(version),
@@ -565,11 +488,6 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// The new copy is put beside the old one inside `/Applications` —
-        /// same volume, so the swap is a rename — checked again where it
-        /// landed, and swapped in at once. `installed` is said the moment
-        /// the rename is done: the new copy's launch restarts this process
-        /// soon after, and a client asking then must hear how it ended.
         private func swapIn(_ app: URL, team: String, version: String, log: URL) throws {
             let incoming = "/Applications/" + Self.incomingPrefix + String(getpid())
             try? FileManager.default.removeItem(atPath: incoming)
@@ -583,8 +501,7 @@ final class MacUpdater: @unchecked Sendable {
                 throw error
             }
             set(.installing, latest: version)
-            // Read before the swap: past it the running app's executable is
-            // the old copy's, under `incoming`, and no longer matches.
+            // Snapshot running pids before swap (after swap their executable path moves under `incoming`).
             let runningApp = Self.runningAppIDs()
             guard renamex_np(incoming, Self.destination, UInt32(RENAME_SWAP)) == 0 else {
                 let reason = String(cString: strerror(errno))
@@ -595,16 +512,10 @@ final class MacUpdater: @unchecked Sendable {
             DaemonFileLog.log("update: iGhostVT \(version) is in place; the app \(runningApp.isEmpty ? "is opened" : "is asked to quit")")
             if runningApp.isEmpty {
                 removeOldCopy(at: incoming)
-                // In the background, as the open-at-login agent opens it:
-                // the launch is for the helper's rebind, not for a window.
                 try? Self.run("/usr/bin/open", ["-g", Self.destination], log: log)
                 return
             }
-            // Sparkle's order: the app quits, and only once it is gone is
-            // the new copy opened. A relaunch from inside the app has to
-            // ask for a second instance beside itself, and the Dock kept
-            // a tile for each. Watched before it is asked, so no exit is
-            // missed.
+            // Watch exits before posting quit so the new copy opens only after the old one leaves (avoids duplicate Dock icons).
             let exits = ExitWatch(runningApp)
             notify_post(iGhostVTProtocol.updateQuitNotification)
             if exits.wait(timeout: Self.quitTimeout) {
@@ -612,10 +523,7 @@ final class MacUpdater: @unchecked Sendable {
                 Self.reopen(log: log)
                 return
             }
-            // An app from before 1.6.30 knows only the old notice, and
-            // relaunches itself on it. One that was only slow to quit may
-            // still go on the first notice: whichever way it leaves, a
-            // copy that is gone with no new one running is opened here.
+            // Fallback for older running apps that only observe `updateInstalledNotification`.
             DaemonFileLog.log("update: the app did not quit; asking it to relaunch itself")
             notify_post(iGhostVTProtocol.updateInstalledNotification)
             removeOldCopy(at: incoming)
@@ -627,13 +535,6 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// How long the app is given to quit for the update, and then to
-        /// leave on the old notice.
-        private static let quitTimeout: TimeInterval = 20
-        private static let lateQuitTimeout: TimeInterval = 60
-
-        /// `incoming` names the old copy after the swap. Should the new
-        /// app's launch end this process first, the next start sweeps it.
         private func removeOldCopy(at incoming: String) {
             do {
                 try FileManager.default.removeItem(atPath: incoming)
@@ -642,13 +543,8 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// Opens the new copy in front, as the app was. LaunchServices may
-        /// still count the old process for a moment after it exits, and an
-        /// `open` then only "activates" what is gone, so the launch is
-        /// checked and tried again.
         private static func reopen(log: URL) {
             for attempt in 1 ... 3 {
-                // A breath for LaunchServices to see the old process go.
                 usleep(attempt == 1 ? 300_000 : 1_000_000)
                 try? run("/usr/bin/open", [destination], log: log)
                 for _ in 0 ..< 30 {
@@ -662,9 +558,6 @@ final class MacUpdater: @unchecked Sendable {
             DaemonFileLog.log("update: the new copy did not open; it opens at the next login, or by hand")
         }
 
-        /// The exits of a set of processes, watched from the moment it is
-        /// made. A process already gone when it is watched counts as
-        /// exited.
         private final class ExitWatch {
             private let queue = kqueue()
             private var left = 0
@@ -692,7 +585,6 @@ final class MacUpdater: @unchecked Sendable {
                 }
             }
 
-            /// Whether every process has exited within `timeout`.
             func wait(timeout: TimeInterval) -> Bool {
                 guard queue >= 0 else { return false }
                 let deadline = Date().addingTimeInterval(timeout)
@@ -715,7 +607,6 @@ final class MacUpdater: @unchecked Sendable {
             }
         }
 
-        /// The processes of this user running the app from `/Applications`.
         private static func runningAppIDs() -> [pid_t] {
             let target = destination + "/" + appExecutable
             let count = proc_listallpids(nil, 0)
@@ -737,10 +628,7 @@ final class MacUpdater: @unchecked Sendable {
             return running
         }
 
-        /// Runs a system tool to completion, its output in a file under
-        /// `log` (a pipe could fill and stall it), its own descriptors only.
-        /// io reaps only the shells it knows by pid, so this `waitpid` is
-        /// the only one that sees the tool.
+        /// Redirects output to a file (pipes could fill and stall) and sets `POSIX_SPAWN_CLOEXEC_DEFAULT` to isolate PTYs/sockets.
         private static func run(_ tool: String, _ arguments: [String], log: URL) throws {
             let output = log.appendingPathComponent("tool.log").path
             var actions: posix_spawn_file_actions_t?
@@ -752,7 +640,6 @@ final class MacUpdater: @unchecked Sendable {
             var attributes: posix_spawnattr_t?
             posix_spawnattr_init(&attributes)
             defer { posix_spawnattr_destroy(&attributes) }
-            // Never a session's PTY or the proxy's socket.
             posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
             let argv: [UnsafeMutablePointer<CChar>?] = ([tool] + arguments).map { strdup($0) } + [nil]
             defer { argv.forEach { free($0) } }
@@ -763,22 +650,17 @@ final class MacUpdater: @unchecked Sendable {
             }
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-            let exited = (status & 0x7F) == 0
-            let code = (status >> 8) & 0xFF
-            guard exited, code == 0 else {
+            guard decodeExitStatus(status) == 0 else {
                 let said = (try? String(contentsOfFile: output, encoding: .utf8))?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 DaemonFileLog.log("update: \(tool) \(arguments.joined(separator: " ")) failed (\(status)): \(said)")
                 throw Failure("\((tool as NSString).lastPathComponent) failed\(said.isEmpty ? "" : ": \(said)")")
             }
         }
-
     #endif
 }
 
 #if os(macOS)
-    /// A completion handler's answer, handed to the thread waiting on it.
-    /// The semaphore orders the write before the read.
     private final class ResultBox<Value>: @unchecked Sendable {
         var result: Result<Value, Error>?
     }

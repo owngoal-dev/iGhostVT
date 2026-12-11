@@ -3,11 +3,7 @@ import CZstd
 import Darwin
 import Foundation
 
-/// `ighostvt-cli drop`: files on the relay for any device that has its
-/// configuration — the way to move one between two devices without typing
-/// it through a shell. The relay keeps each file until thirty minutes (the
-/// relay's `ttl`) after the last connection that put or got it closed, and
-/// empties the whole zone whenever it restarts.
+/// `ighostvt-cli drop`: ephemeral file transfer via the relay's drop zone.
 enum DropCommand: Equatable {
     case list
     case put(paths: [String])
@@ -116,11 +112,7 @@ enum DropCommands {
             }
             rows.append([shortID(file.id, among: files), bytes(file.size), bytes(file.stored), kept, printable(file.name)])
         }
-        let widths = (0 ..< 4).map { column in rows.map { $0[column].count }.max() ?? 0 }
-        for row in rows {
-            let padded = (0 ..< 4).map { row[$0].padding(toLength: widths[$0], withPad: " ", startingAt: 0) }
-            print((padded + [row[4]]).joined(separator: "  "))
-        }
+        printTable(rows)
     }
 
     // MARK: put
@@ -337,16 +329,11 @@ enum DropCommands {
                 progress.finish()
                 throw CLIError.dropFailed("\(lost.message) Run the same command again to resume.")
             }
-            try buffer.withUnsafeBytes { bytes in
-                var done = 0
-                while done < count {
-                    let n = Darwin.write(partial, bytes.baseAddress! + done, count - done)
-                    if n < 0, errno == EINTR { continue }
-                    guard n > 0 else {
-                        throw CLIError.dropFailed("Unable to write \(partialPath): \(String(cString: strerror(errno))).")
-                    }
-                    done += n
-                }
+            let wrote = buffer.withUnsafeBytes {
+                writeAll(fd: partial, bytes: UnsafeRawBufferPointer(rebasing: $0[..<count]))
+            }
+            guard wrote else {
+                throw CLIError.dropFailed("Unable to write \(partialPath): \(String(cString: strerror(errno))).")
             }
             have += Int64(count)
             progress.update(have)

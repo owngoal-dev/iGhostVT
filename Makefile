@@ -71,6 +71,7 @@ LICENSE_COLLECTOR   := $(ROOT_DIR)/Scripts/collect-licenses.py
 ACCESSIBILITY_CHECK := $(ROOT_DIR)/Scripts/check-accessibility.py
 STALE_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-stale-strings.py
 FORMAT_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-format-strings.py
+REPO_INVARIANTS_CHECK := $(ROOT_DIR)/Scripts/check-repo-invariants.py
 FLOOR_AUDIT         := $(ROOT_DIR)/Scripts/audit-ios-floor.sh
 # The oldest iOS the package claims: the lowest IPHONEOS_DEPLOYMENT_TARGET in
 # the project, which is the app's and the daemon's (the widget's is higher and
@@ -292,6 +293,8 @@ check:
 	@# number as an object and crashes, in that language only.
 	@test -x "$(FORMAT_STRINGS_CHECK)" || { echo "error: check-format-strings.py is not executable" >&2; exit 66; }
 	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTWidgets"
+	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
+	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 
 # No XCTest bundle: the suite is the harness — the daemon end to end, then
 # the swiftc-built checks of the shared code (the CLI renderer, replay,
@@ -655,6 +658,8 @@ mac-zip-check:
 			exit 65; \
 		fi; \
 	done
+	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
+	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 
 mac-zip: mac-zip-check
 	XCBUILD_LABEL=build-mac-zip-app $(MAC_XCODEBUILD) \

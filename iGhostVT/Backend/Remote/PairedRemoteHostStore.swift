@@ -54,12 +54,7 @@ enum RemoteDeviceIdentity {
     }
 }
 
-/// The paired hosts (`PairedHostFile`), in the app's Application Support:
-/// 0600, and on the device under data protection until the first unlock.
-/// Read from the transport's queue as well as the main actor; `didChange`
-/// tells the interface. `ighostvt-cli pair` writes the same file, and the
-/// cache (`PairedHostCache`) brings that in as it happens — announced once,
-/// and never for a write of this process's own.
+/// Stores paired remote hosts (`PairedHostFile`, 0600) in Application Support and observes external CLI writes.
 enum PairedRemoteHostStore {
     static let didChange = Notification.Name("wiki.qaq.ighostvt.pairedRemoteHostsDidChange")
 
@@ -116,13 +111,9 @@ enum PairedRemoteHostStore {
         }
     }
 
-    /// The link reached the host: the address that answered, and when — kept up to date on every connection for a
-    /// launch on which the browser has not found it. Through the relay
-    /// only the time: the address that answered is the relay's, and kept
-    /// as the host's it would send every later direct attempt there.
+    /// Updates last-seen time and (for direct links only) remembered IPv4 address.
     static func noteReached(_ connection: NWConnection, forHostID id: String, viaRelay: Bool) {
         let address = viaRelay ? nil : rememberedAddress(of: connection, hostID: id)
-        // Only the interface follows a host; a time is no change to tell.
         modify(announce: false) { hosts in
             guard let index = hosts.firstIndex(where: { $0.id == id }) else { return false }
             var host = hosts[index]
@@ -134,11 +125,7 @@ enum PairedRemoteHostStore {
         }
     }
 
-    /// The IPv4 address to remember for a host a connection reached. Bonjour
-    /// often resolves to IPv6, which is no address to show or to dial back:
-    /// a link-local one routes nowhere without its interface, and a
-    /// unique-local or temporary one changes under the host. The host's own
-    /// advertised IPv4 stands in for it; with neither, nil keeps the last.
+    /// Prefers IPv4 (link-local/temporary IPv6 addresses are unstable); falls back to the host's advertised IPv4.
     static func rememberedAddress(of connection: NWConnection, hostID: String) -> String? {
         if case let .hostPort(host, _) = connection.currentPath?.remoteEndpoint,
            let address = RemoteNetwork.ipv4Description(host)

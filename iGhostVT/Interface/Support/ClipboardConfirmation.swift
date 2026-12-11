@@ -1,16 +1,8 @@
 import GhosttyTerminal
 import SwiftUI
 
-/// The question Ghostty asks before a protected clipboard operation: a
-/// program reading the clipboard (OSC 52, `clipboard-read = ask`), a
-/// program changing it when writes are set to ask, or a paste that paste
-/// protection flagged — line breaks going to a program without bracketed
-/// paste, which would run them as commands. Without an answer libghostty
-/// denies a program's request silently, which is how a tool's "paste from
-/// clipboard" used to do nothing at all.
-///
-/// The requests queue on the `TabManager`, which installs every tab's hook
-/// so none is missed; the head of the queue is the one on screen.
+/// Confirmation alerts for libghostty's OSC 52 clipboard and unsafe-paste requests
+/// (unanswered requests are denied silently by libghostty).
 @MainActor
 enum ClipboardConfirmation {
     static func alert(
@@ -53,9 +45,7 @@ enum ClipboardConfirmation {
         }
     }
 
-    /// The first line or so of what is at stake, short enough for a card.
-    /// Sliced before it is flattened: a paste can be large, and this runs on
-    /// the main thread as the alert appears.
+    // Slice before flattening because pasted text can be large on the main thread.
     private static func preview(of contents: String) -> String {
         let limit = 120
         let head = contents.prefix(limit + 1)

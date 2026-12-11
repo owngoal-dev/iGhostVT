@@ -3,13 +3,8 @@ import CZstd
 import Darwin
 import Foundation
 
-/// What the drop zone stores: a file compressed as one zstd frame, written
-/// by `DropEncoder` and read back by `DropDecoder`. The relay never looks
-/// inside; it holds and hands out exactly these bytes.
-///
-/// One thread and a fixed level make the stream a function of the file, so
-/// an upload cut off is resumed by compressing again from the start and
-/// sending only what the relay does not have.
+/// Single-threaded zstd (level 3) drop codec: deterministic output lets resumed uploads
+/// recompress from offset 0 and send only bytes the relay lacks.
 enum DropCodec {
     static let encoding = "zstd"
     static let level: Int32 = 3
@@ -24,9 +19,7 @@ enum DropCodec {
     }
 }
 
-/// Reads a file, compresses it, and hands the compressed stream on in
-/// chunks the relay takes, from another thread so reading and compressing
-/// overlap the network. The SHA-256 of what was read comes with the end.
+/// Compresses a file on a background thread so disk/zstd overlap network I/O.
 final class DropEncoder {
     enum Piece {
         /// Compressed bytes, and how much of the file they cover.
@@ -157,9 +150,7 @@ final class DropEncoder {
     }
 }
 
-/// Decodes a downloaded stream into a file, checking it against what the
-/// uploader declared: never more than `size` bytes, and the SHA-256 it
-/// committed.
+/// Decodes a downloaded stream while verifying declared size and SHA-256.
 enum DropDecoder {
     static func decode(from input: Int32, to output: Int32, entry: DropEntry) throws {
         var hasher = SHA256()
@@ -170,22 +161,25 @@ enum DropDecoder {
                 throw DropDamage(message: "\(entry.id) is larger than its manifest says; it was not saved.")
             }
             hasher.update(bufferPointer: bytes)
-            var done = 0
-            while done < bytes.count {
-                let n = Darwin.write(output, bytes.baseAddress! + done, bytes.count - done)
-                if n < 0, errno == EINTR { continue }
-                guard n > 0 else { throw CLIError.dropFailed("Unable to write the file: \(String(cString: strerror(errno))).") }
-                done += n
+            guard writeAll(fd: output, bytes: bytes) else {
+                throw CLIError.dropFailed("Unable to write the file: \(String(cString: strerror(errno))).")
             }
         }
 
         var buffer = [UInt8](repeating: 0, count: DropCodec.readByteCount)
-        switch entry.encoding {
-        case "none":
+        func readChunk() throws -> Int {
             while true {
                 let count = buffer.withUnsafeMutableBytes { Darwin.read(input, $0.baseAddress!, $0.count) }
                 if count < 0, errno == EINTR { continue }
                 guard count >= 0 else { throw CLIError.dropFailed("Unable to read the download.") }
+                return count
+            }
+        }
+
+        switch entry.encoding {
+        case "none":
+            while true {
+                let count = try readChunk()
                 if count == 0 { break }
                 try buffer.withUnsafeBytes { try emit(UnsafeRawBufferPointer(rebasing: $0[..<count])) }
             }
@@ -195,17 +189,12 @@ enum DropDecoder {
             var output = [UInt8](repeating: 0, count: max(ZSTD_DStreamOutSize(), 128 * 1024))
             var lastResult = 1
             while true {
-                let count = buffer.withUnsafeMutableBytes { Darwin.read(input, $0.baseAddress!, $0.count) }
-                if count < 0, errno == EINTR { continue }
-                guard count >= 0 else { throw CLIError.dropFailed("Unable to read the download.") }
+                let count = try readChunk()
                 if count == 0 { break }
                 try buffer.withUnsafeBytes { inputBytes in
                     var source = ZSTD_inBuffer(src: inputBytes.baseAddress, size: count, pos: 0)
-                    // Until the input is used up and the decoder has
-                    // nothing left inside: a full output buffer may mean
-                    // more is waiting — unless the frame just ended, since
-                    // asked again with no input it would start on the next
-                    // frame's header (a file of a multiple of 128 KiB).
+                    // Drain a full output buffer unless the frame just ended (`lastResult == 0`),
+                    // otherwise an empty read starts expecting another frame header.
                     var outputFull = false
                     while source.pos < source.size || (outputFull && lastResult != 0) {
                         try output.withUnsafeMutableBytes { outputBytes in

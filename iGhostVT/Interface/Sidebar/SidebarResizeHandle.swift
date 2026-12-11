@@ -5,19 +5,9 @@
 
 import SwiftUI
 
-/// The invisible strip on the sidebar's trailing edge that resizes it: a hit
-/// area wide enough to catch a finger, drawn as nothing — the hairline is
-/// the affordance, as in Finder. Dragging resizes the sidebar live — the
-/// terminal pane's own resize throttle absorbs the storm of grid changes.
 struct SidebarResizeHandle: View {
     @Binding var width: Double
-
-    /// Wide enough for tab titles, narrow enough to leave the terminal a
-    /// usable grid in a half-width Split View window.
-    static let widthRange = SidebarState.widthRange
-
-    /// Width at the drag's start; translations apply against this so a drag
-    /// that wanders past a clamp edge and back stays anchored to the finger.
+    /// Anchors the drag start so dragging past a clamp edge and back stays aligned with the pointer.
     @State private var dragBaseWidth: Double?
 
     var body: some View {
@@ -26,10 +16,7 @@ struct SidebarResizeHandle: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
-                // Global coordinate space: the handle rides the sidebar's
-                // trailing edge, so its local space moves with every width
-                // change — translations measured there oscillate against the
-                // finger and the drag jitters.
+                // Global space prevents oscillation as the handle moves with every width change.
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
                         #if targetEnvironment(macCatalyst)
@@ -37,8 +24,7 @@ struct SidebarResizeHandle: View {
                         #endif
                         let base = dragBaseWidth ?? width
                         dragBaseWidth = base
-                        width = (base + value.translation.width)
-                            .clamped(to: Self.widthRange)
+                        width = SidebarState.clampWidth(base + value.translation.width)
                     }
                     .onEnded { _ in
                         dragBaseWidth = nil
@@ -48,8 +34,8 @@ struct SidebarResizeHandle: View {
             .accessibilityLabel("Resize Sidebar")
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: width = (width + 20).clamped(to: Self.widthRange)
-                case .decrement: width = (width - 20).clamped(to: Self.widthRange)
+                case .increment: width = SidebarState.clampWidth(width + 20)
+                case .decrement: width = SidebarState.clampWidth(width - 20)
                 @unknown default: break
                 }
             }
@@ -87,11 +73,5 @@ private struct ColumnResizePointer: ViewModifier {
         #else
             content
         #endif
-    }
-}
-
-private extension Double {
-    func clamped(to range: ClosedRange<Double>) -> Double {
-        min(max(self, range.lowerBound), range.upperBound)
     }
 }

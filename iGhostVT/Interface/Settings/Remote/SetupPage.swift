@@ -1,12 +1,7 @@
 import SwiftUI
 
-/// A page laid out the way iOS's own setup is: a symbol, one large title,
-/// a centred line of explanation, what the step needs in the middle, and
-/// its buttons held at the bottom edge. The pairing sheets are built from
-/// it, so each of their states — the code, the outcome — reads as one step.
-///
-/// In a popover (the Mac's settings pane) the same step is drawn small:
-/// `setupPageIsCompact` in the environment.
+/// iOS setup-style step page (symbol, title, explanation, middle content, bottom footer).
+/// Uses compact popover sizing when `setupPageIsCompact` is true.
 struct SetupPage<Content: View, Footer: View>: View {
     @Environment(\.setupPageIsCompact) private var isCompact
     let symbol: String
@@ -49,10 +44,7 @@ struct SetupPage<Content: View, Footer: View>: View {
             content()
             footer()
         }
-        // A page in a popover inherits the colour of what it is anchored
-        // to — the Mac's table bar draws its + in the primary colour — and
-        // a prominent button would title itself in it, black on the
-        // accent. Nil is the system's own again, for every part at once.
+        // Clear inherited popover anchor tint so prominent buttons keep system contrast.
         .foregroundColor(nil)
         .padding(DS.Padding.xl)
         .frame(width: 320)
@@ -113,6 +105,55 @@ extension SetupPage where Footer == EmptyView {
         @ViewBuilder content: @escaping () -> Content,
     ) {
         self.init(symbol: symbol, tint: tint, title: title, message: message, content: content, footer: { EmptyView() })
+    }
+}
+
+extension SetupPage where Content == EmptyView, Footer == SetupPrimaryButton {
+    static func paired(
+        deviceName: String,
+        message: String,
+        onDone: @escaping () -> Void,
+    ) -> SetupPage {
+        SetupPage(
+            symbol: "checkmark.circle.fill",
+            tint: .green,
+            title: String.localizedStringWithFormat(
+                NSLocalizedString("Paired with “%@”", comment: "%@ is the device that just paired"),
+                deviceName,
+            ),
+            message: message,
+        ) {
+            EmptyView()
+        } footer: {
+            SetupPrimaryButton(title: String(localized: "Done"), action: onDone)
+        }
+    }
+}
+
+/// Hosts a setup step in a compact popover or a stack sheet with an optional Cancel button.
+struct SetupStepContainer<Content: View>: View {
+    let isPopover: Bool
+    let showsCancel: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if isPopover {
+            content().environment(\.setupPageIsCompact, true)
+        } else {
+            NavigationView {
+                content()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            if showsCancel {
+                                Button("Cancel") { dismiss() }
+                            }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
     }
 }
 

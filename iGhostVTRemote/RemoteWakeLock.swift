@@ -2,24 +2,9 @@ import Darwin
 import Dispatch
 import Foundation
 
-/// Keeps the host from idle sleep while a paired device is using it.
-///
-/// A host that dozes off halfway through a build someone is watching, or a
-/// file on its way over, takes the device's links down with it, and the
-/// device can only wait for someone to wake it. So the helper holds a
-/// `PreventUserIdleSystemSleep` power assertion — the one a download or a
-/// backup holds: the display still sleeps, and the lid, the Apple menu
-/// and a battery running out still put the machine to sleep — but only
-/// for as long as a device is *using* a terminal: typing into one,
-/// opening one, sending a file. Output counts too, but only within
-/// `outputGraceSeconds` of the last input — what `sz` or a build started
-/// from a keystroke prints — so a device that never sleeps, left on
-/// `htop` overnight, does not keep a Mac awake all night. Being connected
-/// is not using either: a device's links ping every few seconds. The
-/// assertion is let go `holdSeconds` after the last use.
-///
-/// IOKit is reached by name because the iOS SDK has no `IOPMLib.h`; the
-/// same calls are what `powerd` honours there for a root daemon.
+/// Holds a `PreventUserIdleSystemSleep` assertion while a paired device actively uses a terminal
+/// (input, or output within `outputGraceSeconds` of input), releasing `holdSeconds` after last use.
+/// Loaded via `dlopen` because the iOS SDK omits `IOPMLib.h`.
 final class RemoteWakeLock: @unchecked Sendable {
     static let shared = RemoteWakeLock()
 
@@ -77,10 +62,6 @@ final class RemoteWakeLock: @unchecked Sendable {
         if shouldTake {
             queue.async { self.take() }
         }
-    }
-
-    var isHeld: Bool {
-        lock.withLock { assertion != nil }
     }
 
     private func take() {

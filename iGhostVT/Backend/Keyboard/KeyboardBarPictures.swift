@@ -3,12 +3,9 @@
 //  iGhostVT
 //
 
-import Foundation
 import UIKit
 
-/// The pictures custom accessory keys are filled with, one PNG per key in
-/// Application Support. A key's code names its file; the store sweeps files
-/// no key names any more.
+/// Stores PNG images for custom accessory keys in Application Support; unused files are swept on save.
 @MainActor
 enum KeyboardBarPictures {
     /// Three times the bar's 36-point button: enough for any screen.

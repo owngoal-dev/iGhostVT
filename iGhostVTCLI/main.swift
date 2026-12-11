@@ -1,12 +1,7 @@
 import Darwin
 import Foundation
 
-// A one-shot client of `ighostvtd`: it lists the daemon's sessions, reads
-// what one is showing, types into one, opens one, or closes one, or manages
-// this device's remote access, and exits. With `--host` the session
-// commands go to a paired host's daemon instead, over the link the app uses.
-// It never attaches — a session the app has open keeps its tab while this
-// runs, and nothing here takes over the terminal it was run from.
+// One-shot CLI for local `ighostvtd` and paired hosts (`--host`); never attaches to tabs.
 
 let usage = """
 usage: ighostvt-cli [--host <host>] list

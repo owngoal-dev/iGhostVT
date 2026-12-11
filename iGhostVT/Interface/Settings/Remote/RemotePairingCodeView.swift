@@ -2,83 +2,43 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// The host's half of pairing, as setup pages: the code and the time
-/// left. Closing the sheet closes the window. When a
-/// device pairs the sheet says so; when the code runs out (two minutes, or
-/// three wrong tries) it offers a new one.
+/// Host pairing flow: shows the active pairing code, countdown, paired confirmation, or expiry state.
 struct RemotePairingCodeView: View {
     @ObservedObject var model: RemoteAccessModel
-    /// In a popover: no navigation bar, and clicking away is Cancel.
     var isPopover = false
     @Environment(\.dismiss) private var dismiss
 
-    /// When the current code was issued: a device paired since is the one
-    /// that just did — one pairing again keeps its id, so the list alone
-    /// cannot tell.
+    /// Timestamp when this code was issued; identifies newly paired devices even on re-pairing with the same ID.
     @State private var issuedAt = Date()
     @State private var now = Date()
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        container
-            .onAppear {
-                issuedAt = Date()
-                model.appear()
-            }
-            .onDisappear {
-                if model.status.pairingCode != nil {
-                    model.endPairing()
-                }
-            }
-            .onReceive(clock) { now = $0 }
-    }
-
-    @ViewBuilder
-    private var container: some View {
-        if isPopover {
-            page.environment(\.setupPageIsCompact, true)
-        } else {
-            sheet
-        }
-    }
-
-    private var sheet: some View {
-        NavigationView {
+        SetupStepContainer(
+            isPopover: isPopover,
+            showsCancel: model.status.pairingCode != nil && newlyPaired == nil,
+        ) {
             page
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        if model.status.pairingCode != nil, newlyPaired == nil {
-                            Button("Cancel") {
-                                dismiss()
-                            }
-                        }
-                    }
-                }
         }
-        .navigationViewStyle(.stack)
+        .onAppear {
+            issuedAt = Date()
+            model.appear()
+        }
+        .onDisappear {
+            if model.status.pairingCode != nil {
+                model.endPairing()
+            }
+        }
+        .onReceive(clock) { now = $0 }
     }
 
-    /// One step per state: the code, the device that paired, or a code
-    /// that ran out.
     @ViewBuilder
     private var page: some View {
         if let paired = newlyPaired {
-            SetupPage(
-                symbol: "checkmark.circle.fill",
-                tint: .green,
-                title: String.localizedStringWithFormat(
-                    NSLocalizedString("Paired with “%@”", comment: "%@ is the device that just paired"),
-                    paired.name,
-                ),
+            SetupPage.paired(
+                deviceName: paired.name,
                 message: String(localized: "It can open terminals on this device now."),
-            ) {
-                EmptyView()
-            } footer: {
-                SetupPrimaryButton(title: String(localized: "Done")) {
-                    dismiss()
-                }
-            }
+            ) { dismiss() }
         } else if let code = model.status.pairingCode {
             SetupPage(
                 symbol: "lock.iphone",

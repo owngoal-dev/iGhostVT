@@ -7,20 +7,10 @@ import SwiftUI
 
 #if targetEnvironment(macCatalyst)
 
-    // The pieces the Mac's settings window is laid out with, drawn the way
-    // a Mac settings pane draws them — a label column on the leading side,
-    // the controls beside it, checkboxes rather than switches, popup buttons
-    // rather than disclosure rows. The app runs in the iPad idiom, so none
-    // of these come from the system: SwiftUI's own Toggle is a switch here
-    // and a Menu is a bare button.
+    // Mac-styled controls for Catalyst's iPad idiom, where SwiftUI Toggle renders as a switch and Menu as a bare button.
 
-    /// One row of a pane: the label, trailing-aligned in a column every row
-    /// of the pane shares, aligned with the row's control beside it; the
-    /// details — notes, secondary controls — stacked under the control, in
-    /// its column. Centring on the control rather than on a baseline is what
-    /// lines a label up with a stepper or a popup button, which have none;
-    /// rows whose control stacks several lines of text pass
-    /// `.firstTextBaseline` so the label aligns with the first line.
+    /// Trailing-aligned label column beside a control, with details indented below.
+    /// Defaults to `.center` alignment (for steppers/popups); pass `.firstTextBaseline` for multi-line controls.
     struct MacSettingsRow<Control: View, Details: View>: View {
         let label: LocalizedStringKey
         let labelWidth: CGFloat
@@ -145,12 +135,7 @@ import SwiftUI
         }
     }
 
-    /// A checkbox drawn the way AppKit draws one — a small rounded square,
-    /// white with a hairline edge and a faint shadow when off, the accent
-    /// with a white tick when on — and its title, one click target. The
-    /// system's own is out of reach: `UISwitch`'s checkbox style exists only
-    /// in the Mac idiom, and in the iPad idiom this app runs in, UIKit throws
-    /// on it. SwiftUI's `.checkbox` toggle style is AppKit-only.
+    /// Custom AppKit-style checkbox: `UISwitch` checkbox style throws in Catalyst's iPad idiom and SwiftUI `.checkbox` is AppKit-only.
     struct MacCheckbox: View {
         let title: String
         @Binding var isOn: Bool
@@ -207,9 +192,7 @@ import SwiftUI
         }
     }
 
-    /// What a popup button shows: the current value and the up-down
-    /// chevrons, on a rounded fill. Used as the label of a `Menu`, or under
-    /// the UIKit button that opens the theme menu (`MacThemeMenuButton`).
+    /// Rounded popup-button label with value and up-down chevrons.
     struct MacPopupLabel: View {
         let title: String
 

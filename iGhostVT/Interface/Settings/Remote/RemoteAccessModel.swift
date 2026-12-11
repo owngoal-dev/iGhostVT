@@ -1,11 +1,7 @@
 import Combine
 import Foundation
 
-/// This device's remote access, as the settings page shows it: the daemon's
-/// answer to `remoteStatus`, asked again every few seconds while the page
-/// is on screen — every second while a pairing window is open, so the
-/// countdown, a failed attempt, and the device that paired show up as they
-/// happen.
+/// Polls daemon `remoteStatus` while settings are visible (1 s during pairing, 3 s otherwise).
 @MainActor
 final class RemoteAccessModel: ObservableObject {
     @Published private(set) var status = RemoteAccessStatus()
@@ -63,10 +59,7 @@ final class RemoteAccessModel: ObservableObject {
         Task { await apply(RemoteAccessControl.endPairing()) }
     }
 
-    /// Names this device for the others — as a host, its advertisement;
-    /// as a client, how it pairs and connects. Empty goes back to the
-    /// device's own name. The helper is told now if it runs, else the next
-    /// time it does (`apply`).
+    /// Updates this device's advertised name (empty reverts to system name) and syncs it once the helper listens.
     func setName(_ name: String) {
         RemoteDeviceIdentity.chosenName = name
         UserDefaults.standard.set(true, forKey: Self.namePendingKey)
@@ -89,9 +82,7 @@ final class RemoteAccessModel: ObservableObject {
     private func apply(_ status: RemoteAccessStatus) {
         hasLoaded = true
         var status = status
-        // The daemon answers for a helper that is not up yet (no host id)
-        // without the devices; they are still paired, so the list stays
-        // until the helper says otherwise.
+        // Retain the cached device list while the helper is starting up and hasn't reported `hostID` yet.
         if status.hostID == nil, !status.isUnavailable {
             status.devices = self.status.devices
         }

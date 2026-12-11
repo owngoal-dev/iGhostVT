@@ -285,20 +285,12 @@ final class TerminalSearch: ObservableObject {
         case .ended:
             dismiss()
         case let .total(total):
-            surfaceDidReport(total: total)
+            reportedTotal = .some(total)
+            scheduleFlush()
         case let .selected(selected):
-            surfaceDidReport(selected: selected)
+            reportedSelected = .some(selected)
+            scheduleFlush()
         }
-    }
-
-    private func surfaceDidReport(total: Int?) {
-        reportedTotal = .some(total)
-        scheduleFlush()
-    }
-
-    private func surfaceDidReport(selected: Int?) {
-        reportedSelected = .some(selected)
-        scheduleFlush()
     }
 
     private func scheduleFlush() {

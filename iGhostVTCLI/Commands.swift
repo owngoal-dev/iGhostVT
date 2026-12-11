@@ -3,9 +3,7 @@ import Foundation
 import notify
 import XPC
 
-/// What each subcommand does. Every one of them opens a connection, says
-/// hello, asks its question, and goes away — the CLI attaches to nothing,
-/// so a session the app is showing keeps its tab while this runs.
+/// One-shot session subcommands (never attach, so open app tabs stay intact).
 enum Commands {
     static func list() throws {
         let client = try DaemonTarget.connect()
@@ -51,21 +49,14 @@ enum Commands {
     static func send(sessionID: UInt64, input: [UInt8]) throws {
         let client = try DaemonTarget.connect()
         defer { client.cancel() }
-        // One message per chunk, in order — the daemon buffers what the
-        // program has not read yet. Nothing a user types on a command line
-        // comes near one chunk; a `text` argument read from a file might.
-        // Nothing to send (`text ""`) is a no-op, as in the app: the daemon
-        // reads a zero-length `data` as absent and refuses the request.
+        // Empty input is a no-op: the daemon rejects zero-length `data`.
         guard !input.isEmpty else { return }
         var offset = 0
         repeat {
             let end = min(input.count, offset + iGhostVTProtocol.inputChunkByteCount)
-            let chunk = Array(input[offset ..< end])
             try client.request(.injectInput) { message in
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
-                chunk.withUnsafeBytes {
-                    xpc_dictionary_set_data(message, iGhostVTWireKey.data, $0.baseAddress!, $0.count)
-                }
+                DaemonClient.setData(input[offset ..< end], iGhostVTWireKey.data, in: message)
             }
             offset = end
         } while offset < input.count
@@ -84,16 +75,13 @@ enum Commands {
         let client = try DaemonTarget.connect()
         defer { client.cancel() }
         if let source = options.directorySessionID {
-            // The daemon starts in the home when the session is gone;
-            // asked for by id, a wrong id is a mistake to report.
+            // Daemon silently falls back to home for missing ids; validate explicitly.
             let sessions = try DaemonClient.sessions(in: client.request(.listSessions))
             guard sessions.contains(where: { $0.id == source }) else {
                 throw CLIError.refused(.unknownSession, nil)
             }
         }
         let reply = try client.request(.openSession) { message in
-            // A nominal grid unless one is given: nothing here is going to
-            // display the session, and whoever attaches sets the real size.
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.columns, UInt64(options.columns ?? iGhostVTProtocol.defaultColumns))
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.rows, UInt64(options.rows ?? iGhostVTProtocol.defaultRows))
             if let directory {
@@ -129,11 +117,8 @@ enum Commands {
             }
         }
         if isRemote || options.attaches {
-            // A new session is attached to whoever opened it. This device's
-            // daemon lets go the moment the CLI leaves; a host holds a
-            // device's sessions for a while after its link drops, as for a
-            // phone that will be back, and the app here cannot attach to
-            // one this connection still holds — so it is let go of in words.
+            // Detach explicitly so a remote host (which holds sessions after disconnect)
+            // or the local app can attach immediately.
             try client.request(.detachSession) {
                 xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
             }
@@ -161,9 +146,7 @@ enum Commands {
         try attachInApp(sessionID: sessionID, client: client)
     }
 
-    /// The app is told by a notification whose state is the id. A state
-    /// holds one id, and another `app attach` can replace it before the app
-    /// reads it, so it is posted again until the session is attached.
+    /// Re-posts until attached in case a concurrent `app attach` overwrites the notification state.
     private static func attachInApp(sessionID: UInt64, client: DaemonRequester) throws {
         func session() throws -> SessionSummary {
             let sessions = try DaemonClient.sessions(in: client.request(.listSessions))
@@ -200,10 +183,7 @@ enum Commands {
         try client.request(.closeSession) {
             xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
         }
-        // The reply says the SIGHUP went out, not that the shell is gone —
-        // it gets a grace period to run its exit hooks before the daemon
-        // kills it. Wait for the session to actually leave the list, the
-        // way the app does as it quits.
+        // `closeSession` only sends SIGHUP; wait until the shell actually exits.
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
             let sessions = try DaemonClient.sessions(in: client.request(.listSessions))
@@ -224,15 +204,26 @@ func printTable(_ table: [[String]]) {
         var line = ""
         for (column, field) in row.enumerated() {
             line += field
-            // Padded by hand: `padding(toLength:)` measures — and cuts — in
-            // UTF-16 units, and a name outside the BMP would lose its last
-            // character to it.
+            // Pad by `Character` count rather than `padding(toLength:)` (which measures UTF-16 units).
             if column < row.count - 1 {
                 line += String(repeating: " ", count: max(0, widths[column] + 2 - field.count))
             }
         }
         print(line.trimmedTrailingSpaces())
     }
+}
+
+/// Writes all bytes to `fd`, retrying `EINTR`; leaves `errno` intact on failure.
+func writeAll(fd: Int32, bytes: UnsafeRawBufferPointer) -> Bool {
+    guard let base = bytes.baseAddress else { return true }
+    var offset = 0
+    while offset < bytes.count {
+        let written = Darwin.write(fd, base + offset, bytes.count - offset)
+        if written < 0, errno == EINTR { continue }
+        guard written > 0 else { return false }
+        offset += written
+    }
+    return true
 }
 
 private extension String {

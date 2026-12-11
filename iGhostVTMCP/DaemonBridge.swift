@@ -82,31 +82,45 @@ final class DaemonShellBackend: ShellBackend {
     static let mcpAttributeValue = "1"
     private static let requestTimeout: TimeInterval = 6
 
+    private static func openConnection(
+        label: String,
+        onError: (() -> Void)? = nil,
+    ) -> (connection: xpc_connection_t, queue: DispatchQueue)? {
+        let queue = DispatchQueue(label: label)
+        guard let connection = iGhostVTProtocol.serviceName.withCString({
+            ighostvtMCPCreateMachServiceConnection($0, queue, 0)
+        }) else {
+            return nil
+        }
+        xpc_connection_set_event_handler(connection) { event in
+            if let onError, xpc_get_type(event) == iGhostVTXPC.typeError {
+                onError()
+            }
+        }
+        xpc_connection_activate(connection)
+        return (connection, queue)
+    }
+
     private func withConnection<T>(_ body: (xpc_connection_t, DispatchQueue) throws -> T) throws -> T {
         #if os(macOS)
             guard getuid() != 0 else {
                 throw MCPBackendError.refused("ighostvtd runs per-user on macOS, not as root.")
             }
         #endif
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.mcp.xpc")
-        guard let connection = iGhostVTProtocol.serviceName.withCString({
-            ighostvtMCPCreateMachServiceConnection($0, queue, 0)
-        }) else {
+        guard let (connection, queue) = Self.openConnection(label: "wiki.qaq.ighostvt.mcp.xpc") else {
             throw MCPBackendError.daemonUnreachable
         }
-        xpc_connection_set_event_handler(connection) { _ in }
-        xpc_connection_activate(connection)
         defer { xpc_connection_cancel(connection) }
 
-        _ = try send(.hello, on: connection, queue: queue) { _ in }
+        _ = try Self.send(.hello, on: connection, queue: queue)
         return try body(connection, queue)
     }
 
-    private func send(
+    private static func send(
         _ operation: iGhostVTOperation,
         on connection: xpc_connection_t,
         queue: DispatchQueue,
-        fill: (xpc_object_t) -> Void,
+        fill: (xpc_object_t) -> Void = { _ in },
     ) throws -> xpc_object_t {
         let message = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
@@ -119,7 +133,7 @@ final class DaemonShellBackend: ShellBackend {
             received = reply
             done.signal()
         }
-        guard done.wait(timeout: .now() + Self.requestTimeout) == .success else {
+        guard done.wait(timeout: .now() + requestTimeout) == .success else {
             throw MCPBackendError.timedOut
         }
         guard let reply = received, xpc_get_type(reply) == iGhostVTXPC.typeDictionary else {
@@ -128,7 +142,7 @@ final class DaemonShellBackend: ShellBackend {
         let codeRaw = xpc_dictionary_get_int64(reply, iGhostVTWireKey.code)
         let code = iGhostVTReplyCode(rawValue: codeRaw) ?? .operationFailed
         guard code == .success else {
-            let detail = Self.string(reply, iGhostVTWireKey.errorMessage)
+            let detail = string(reply, iGhostVTWireKey.errorMessage)
             throw MCPBackendError.refused(detail ?? "Daemon refused operation (code \(codeRaw))")
         }
         return reply
@@ -190,7 +204,7 @@ final class DaemonShellBackend: ShellBackend {
             while offset < bytes.count {
                 let end = min(bytes.count, offset + iGhostVTProtocol.inputChunkByteCount)
                 let chunk = Array(bytes[offset ..< end])
-                _ = try send(.injectInput, on: connection, queue: queue) { msg in
+                _ = try Self.send(.injectInput, on: connection, queue: queue) { msg in
                     xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
                     chunk.withUnsafeBytes {
                         xpc_dictionary_set_data(msg, iGhostVTWireKey.data, $0.baseAddress!, $0.count)
@@ -211,7 +225,7 @@ final class DaemonShellBackend: ShellBackend {
     func closeSession(sessionID: UInt64, allowAll: Bool) throws {
         try withConnection { connection, queue in
             try ensureAccessible(sessionID: sessionID, allowAll: allowAll, on: connection, queue: queue)
-            _ = try send(.closeSession, on: connection, queue: queue) { msg in
+            _ = try Self.send(.closeSession, on: connection, queue: queue) { msg in
                 xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
             }
         }
@@ -231,11 +245,8 @@ final class DaemonShellBackend: ShellBackend {
 
         let marker = "__IGHOSTVT_MCP_EXIT_\(OAuthStore.randomURLSafeToken(byteCount: 12))__"
         let shellPath = (shell?.isEmpty == false) ? shell! : "/bin/sh"
-        // The shell waits on its terminal after the marker instead of
-        // exiting: a command that finished in a few milliseconds took its
-        // session with it before the first snapshot, and every fast
-        // `shell_exec` came back with no output and no exit code. The
-        // `closeSession` below ends it (SIGHUP).
+        // Hold the PTY open after printing the exit marker so fast commands do not
+        // close the session before the first snapshot; `closeSession` ends it via SIGHUP.
         let script = """
         \(command)
         __igvt_ec=$?
@@ -255,7 +266,7 @@ final class DaemonShellBackend: ShellBackend {
                 queue: queue,
             )
             defer {
-                _ = try? send(.closeSession, on: connection, queue: queue) { msg in
+                _ = try? Self.send(.closeSession, on: connection, queue: queue) { msg in
                     xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
                 }
             }
@@ -310,7 +321,7 @@ final class DaemonShellBackend: ShellBackend {
         on connection: xpc_connection_t,
         queue: DispatchQueue,
     ) throws -> UInt64 {
-        let reply = try send(.openSession, on: connection, queue: queue) { msg in
+        let reply = try Self.send(.openSession, on: connection, queue: queue) { msg in
             xpc_dictionary_set_uint64(msg, iGhostVTWireKey.columns, UInt64(columns))
             xpc_dictionary_set_uint64(msg, iGhostVTWireKey.rows, UInt64(rows))
             if let cwd {
@@ -336,20 +347,20 @@ final class DaemonShellBackend: ShellBackend {
         }
 
         let sessionID = xpc_dictionary_get_uint64(reply, iGhostVTWireKey.sessionID)
-        _ = try? send(.setSessionAttributes, on: connection, queue: queue) { msg in
+        _ = try? Self.send(.setSessionAttributes, on: connection, queue: queue) { msg in
             xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
             let attrs = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_string(attrs, Self.mcpAttributeKey, Self.mcpAttributeValue)
             xpc_dictionary_set_value(msg, iGhostVTWireKey.attributes, attrs)
         }
-        _ = try? send(.detachSession, on: connection, queue: queue) { msg in
+        _ = try? Self.send(.detachSession, on: connection, queue: queue) { msg in
             xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
         }
         return sessionID
     }
 
     private func fetchSessions(on connection: xpc_connection_t, queue: DispatchQueue) throws -> [MCPSessionInfo] {
-        let reply = try send(.listSessions, on: connection, queue: queue) { _ in }
+        let reply = try Self.send(.listSessions, on: connection, queue: queue)
         guard let array = xpc_dictionary_get_value(reply, iGhostVTWireKey.sessions),
               xpc_get_type(array) == iGhostVTXPC.typeArray
         else {
@@ -361,13 +372,10 @@ final class DaemonShellBackend: ShellBackend {
         for idx in 0 ..< count {
             let item = xpc_array_get_value(array, idx)
             guard xpc_get_type(item) == iGhostVTXPC.typeDictionary else { continue }
-            var isMCP = false
-            if let attrs = xpc_dictionary_get_value(item, iGhostVTWireKey.attributes),
-               xpc_get_type(attrs) == iGhostVTXPC.typeDictionary,
-               Self.string(attrs, Self.mcpAttributeKey) == Self.mcpAttributeValue
-            {
-                isMCP = true
-            }
+            let isMCP = xpc_dictionary_get_value(item, iGhostVTWireKey.attributes).map { attrs in
+                xpc_get_type(attrs) == iGhostVTXPC.typeDictionary
+                    && Self.string(attrs, Self.mcpAttributeKey) == Self.mcpAttributeValue
+            } ?? false
             result.append(MCPSessionInfo(
                 id: xpc_dictionary_get_uint64(item, iGhostVTWireKey.sessionID),
                 title: Self.string(item, iGhostVTWireKey.title) ?? "",
@@ -390,10 +398,7 @@ final class DaemonShellBackend: ShellBackend {
         queue: DispatchQueue,
     ) throws {
         let sessions = try fetchSessions(on: connection, queue: queue)
-        guard let session = sessions.first(where: { $0.id == sessionID }) else {
-            throw MCPBackendError.sessionNotAccessible(sessionID)
-        }
-        if !allowAll, !session.isMCPOwned {
+        guard let session = sessions.first(where: { $0.id == sessionID }), allowAll || session.isMCPOwned else {
             throw MCPBackendError.sessionNotAccessible(sessionID)
         }
     }
@@ -404,7 +409,7 @@ final class DaemonShellBackend: ShellBackend {
         on connection: xpc_connection_t,
         queue: DispatchQueue,
     ) throws -> String {
-        let reply = try send(.snapshotSession, on: connection, queue: queue) { msg in
+        let reply = try Self.send(.snapshotSession, on: connection, queue: queue) { msg in
             xpc_dictionary_set_uint64(msg, iGhostVTWireKey.sessionID, sessionID)
         }
         let cols = UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns))
@@ -421,11 +426,10 @@ final class DaemonShellBackend: ShellBackend {
 
     // MARK: - Consent
 
-    /// Asks the proxy for a consent request, which only the app can answer.
-    /// Refused while no settings page is open there.
+    /// Asks the proxy for a consent request; refused while the app's settings page is closed.
     func beginConsent(clientName: String, redirect: String) throws -> (id: UInt64, code: String) {
         try withConnection { connection, queue in
-            let reply = try send(.beginMCPConsent, on: connection, queue: queue) { message in
+            let reply = try Self.send(.beginMCPConsent, on: connection, queue: queue) { message in
                 xpc_dictionary_set_string(message, iGhostVTWireKey.clientName, clientName)
                 xpc_dictionary_set_string(message, iGhostVTWireKey.redirect, redirect)
             }
@@ -439,49 +443,27 @@ final class DaemonShellBackend: ShellBackend {
 
     func consentState(of id: UInt64) throws -> MCPConsentState {
         try withConnection { connection, queue in
-            let reply = try send(.mcpConsentState, on: connection, queue: queue) { message in
+            let reply = try Self.send(.mcpConsentState, on: connection, queue: queue) { message in
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.requestID, id)
             }
             return Self.string(reply, iGhostVTWireKey.mcpConsent).flatMap(MCPConsentState.init(rawValue:)) ?? .expired
         }
     }
 
-    /// Best effort: a count lost here is put right by the next change, or
-    /// the next start.
     func authorizedClientsChanged(to count: Int) {
         _ = try? withConnection { connection, queue in
-            try send(.reportMCPClients, on: connection, queue: queue) { message in
+            try Self.send(.reportMCPClients, on: connection, queue: queue) { message in
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.mcpClients, UInt64(max(0, count)))
             }
         }
     }
 
-    /// The connection the server holds for as long as it runs: it keeps the
-    /// daemon resident, and its loss — the daemon gone, or this process not
-    /// its child — is the server's cue to exit, so a daemon that comes back
-    /// starts a server it knows instead of meeting an orphan on the port.
+    /// Holds an open connection to the daemon so it stays resident and this server exits if it dies.
     static func holdDaemon(onLost: @escaping () -> Void) -> Bool {
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.mcp.hold")
-        guard let connection = iGhostVTProtocol.serviceName.withCString({
-            ighostvtMCPCreateMachServiceConnection($0, queue, 0)
-        }) else { return false }
-        xpc_connection_set_event_handler(connection) { event in
-            if xpc_get_type(event) == iGhostVTXPC.typeError {
-                onLost()
-            }
+        guard let (connection, queue) = openConnection(label: "wiki.qaq.ighostvt.mcp.hold", onError: onLost) else {
+            return false
         }
-        xpc_connection_activate(connection)
-        let hello = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(hello, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(hello, iGhostVTWireKey.operation, iGhostVTOperation.hello.rawValue)
-        let done = DispatchSemaphore(value: 0)
-        var admitted = false
-        xpc_connection_send_message_with_reply(connection, hello, queue) { reply in
-            admitted = xpc_get_type(reply) == iGhostVTXPC.typeDictionary
-                && xpc_dictionary_get_int64(reply, iGhostVTWireKey.code) == iGhostVTReplyCode.success.rawValue
-            done.signal()
-        }
-        guard done.wait(timeout: .now() + requestTimeout) == .success, admitted else {
+        guard (try? send(.hello, on: connection, queue: queue)) != nil else {
             xpc_connection_cancel(connection)
             return false
         }

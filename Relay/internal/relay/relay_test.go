@@ -806,6 +806,78 @@ func TestRotateDropsHosts(t *testing.T) {
 	}
 }
 
+func TestPrivateKeyNeverLoggedAcrossNewAndRotate(t *testing.T) {
+	dir := store.Dir(t.TempDir())
+	logs := &syncBuffer{}
+	logger := log.New(logs, "", 0)
+
+	s, err := New(Options{
+		Dir:      dir,
+		Name:     "test relay",
+		Version:  "test",
+		Endpoint: func() (string, string, error) { return testEndpoint, "test", nil },
+		Limits:   fastLimits(),
+		Logger:   logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	initial, err := dir.LoadConfig()
+	if err != nil || initial == nil || initial.Key == "" {
+		s.Close()
+		t.Fatalf("initial configuration missing key: %+v %v", initial, err)
+	}
+
+	rotateMsg, err := s.Rotate()
+	if err != nil {
+		s.Close()
+		t.Fatal(err)
+	}
+	s.Close()
+
+	rotated, err := dir.LoadConfig()
+	if err != nil || rotated == nil || rotated.Key == "" {
+		t.Fatalf("rotated configuration missing key: %+v %v", rotated, err)
+	}
+	if rotated.Key == initial.Key {
+		t.Fatal("Rotate kept the initial private key")
+	}
+
+	// Also exercise New's recovery and endpoint-change log paths against the rotated key.
+	if err := os.Remove(filepath.Join(string(dir), "relay.json")); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := New(Options{
+		Dir:      dir,
+		Name:     "test relay",
+		Version:  "test",
+		Endpoint: func() (string, string, error) { return "[2001:db8::9]:46405", "test", nil },
+		Limits:   fastLimits(),
+		Logger:   logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2.Close()
+
+	logged := logs.String()
+	if logged == "" {
+		t.Fatal("expected non-empty log output across New and Rotate")
+	}
+	for label, key := range map[string]string{
+		"initial": initial.Key,
+		"rotated": rotated.Key,
+	} {
+		if strings.Contains(logged, key) {
+			t.Errorf("log output leaked %s private key", label)
+		}
+		if strings.Contains(rotateMsg, key) {
+			t.Errorf("Rotate response leaked %s private key", label)
+		}
+	}
+}
+
 func TestAdminSocket(t *testing.T) {
 	h := start(t, fastLimits())
 	path := filepath.Join(t.TempDir(), "admin.sock")
@@ -916,6 +988,46 @@ func TestNoEndpointWritesNothingThenRetries(t *testing.T) {
 	waitFor(t, func() bool { return s.Status().RelayID != "" })
 	h.loadMember()
 	h.register(hostA, newKey(t), "")
+}
+
+func TestSpliceStatusDrainUnderConcurrentResets(t *testing.T) {
+	lim := fastLimits()
+	lim.RatePerIP = 5000
+	lim.Splices = 100
+	lim.TicketsPerHost = 100
+	lim.PreSNI = 100
+	lim.PreRequest = 100
+	h := start(t, lim)
+	hs := h.register(hostA, newKey(t), "")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		cc, _ := h.client(hs.id, []byte("ping"))
+		msg := hs.incoming(t)
+		hc, ans := h.accept(msg.Ticket, hs.key)
+		if !ans.OK {
+			t.Fatalf("accept %d failed: %+v", i, ans)
+		}
+		wg.Add(1)
+		go func(idx int, c1, c2 net.Conn) {
+			defer wg.Done()
+			buf := make([]byte, 32)
+			_, _ = c2.Read(buf)
+			if idx%2 == 1 {
+				if tc, ok := c1.(*net.TCPConn); ok {
+					_ = tc.SetLinger(0)
+				}
+			}
+			c1.Close()
+			c2.Close()
+		}(i, cc, hc)
+	}
+	wg.Wait()
+
+	waitFor(t, func() bool {
+		st := h.s.Status()
+		return st.Splices == 0 && st.PendingTickets == 0
+	})
 }
 
 func waitFor(t *testing.T, cond func() bool) {

@@ -7,22 +7,10 @@ import GameController
 import GhosttyTerminal
 import UIKit
 
-/// The app's terminal view: `TerminalView` plus the two locks.
-///
-/// The locks are for touch: a tab whose program takes taps of its own, or
-/// one that is only being watched, should not have a stray touch raise the
-/// software keyboard or move the focus. Hardware keys, paste and drops are
-/// allowed under both; the program never notices a lock — output keeps
-/// flowing, the surface keeps rendering, the session keeps running. The
-/// blocking lives here, at the view — refuse hit testing and first
-/// responder, or the software keyboard — instead of being scattered across
-/// SwiftUI modifiers that each have to remember. Installed through
-/// `TerminalViewState.makePlatformView` (see `TerminalTab`).
+/// `TerminalView` subclass enforcing interaction/keyboard locks, app shortcut interception,
+/// remote file paste/drop routing, and custom touch menus.
 final class LockableTerminalView: TerminalView {
-    /// When true touches never land (`hitTest` returns nil) and first
-    /// responder is refused and released, so a tap cannot take the focus.
-    /// Not an input barrier: with keyboard navigation on, the focus system
-    /// still hands the view keys and the menu's Paste, which is allowed.
+    /// Refuses hit-testing and first responder while leaving the running session untouched.
     var isInteractionLocked = false {
         didSet {
             updateAccessibility()
@@ -31,62 +19,26 @@ final class LockableTerminalView: TerminalView {
         }
     }
 
-    /// Keyboard lock: the software keyboard stays down. Touches, scrolling,
-    /// selection, and hardware keys stay live — only the on-screen keyboard
-    /// is refused.
-    ///
-    /// Swallowing the tap toggle is not enough on its own: the library
-    /// becomes first responder from several other places — the long-press
-    /// selection menu, a pointer click, the host's own `requestFocus` after a
-    /// sheet dismisses — and each of those brought the keyboard back up. So
-    /// the lock is enforced where every one of those paths ends instead, at
-    /// the input view.
+    /// Keeps the software keyboard suppressed via an empty `inputView` while keeping touches and hardware keys live.
     var isSoftwareKeyboardLocked = false {
         didSet {
             guard isSoftwareKeyboardLocked != oldValue else { return }
             updateAccessibility()
-            // The iPad shortcuts bar is not part of `inputAccessoryView`, and
-            // an empty keyboard leaves it (and its dictation button) floating
-            // over the terminal, stealing 40pt of grid. Empty its groups for
-            // as long as the lock lasts.
+            // Hide the iPad shortcuts bar, which otherwise floats above an empty inputView.
             inputAssistantItem.leadingBarButtonGroups = []
             inputAssistantItem.trailingBarButtonGroups = []
             guard isFirstResponder else { return }
-            // Already first responder: swap the input views in place, so
-            // locking drops the keyboard that is up and unlocking brings it
-            // back without the user having to tap again.
             reloadInputViews()
         }
     }
 
-    /// Set on a tab whose shell runs on another device: a dropped file is
-    /// copied there and its path on that device is what gets pasted
-    /// (`TerminalDropDelegate`), since no path on this one means anything
-    /// to that shell. Answers in order, nil for a file that did not get
-    /// there.
     var uploadDroppedFiles: (@MainActor ([URL]) async -> [String?])?
-
-    /// Told the paths a drop pasted (`TerminalDropDelegate`), in drop
-    /// order, so the tab can offer them again (`TabAttributes.droppedFiles`).
     var onDroppedPaths: (@MainActor ([String]) -> Void)?
-
-    /// Waits for the tab's connection before a drop pastes, since a paste
-    /// sent while it connects goes nowhere. False when the wait is given up.
     var awaitConnection: (@MainActor () async -> Bool)?
-
-    /// The terminal's width in columns, nil before the surface reported
-    /// one. Copy as One Line reads where a row ends against it.
     var terminalColumns: (@MainActor () -> Int?)?
-
     var onFind: (@MainActor (String?) -> Void)?
 
-    /// What the terminal offers UIKit as its keyboard while locked. An empty
-    /// view keeps first-responder status — and with it the hardware key
-    /// path — while leaving nothing to raise.
     private lazy var suppressedInputView = UIView(frame: .zero)
-
-    /// What dictation has typed and may still revise
-    /// (`LockableTerminalView+Dictation`).
     var dictatedText = DictatedText()
 
     override var canBecomeFirstResponder: Bool {
@@ -106,14 +58,7 @@ final class LockableTerminalView: TerminalView {
     #endif
 
     #if targetEnvironment(macCatalyst)
-        /// Only the key window's terminal takes the keyboard. Every Mac
-        /// window's scene is active at once, and each window hands its
-        /// focus out on events of its own — its scene turning active, a tab
-        /// whose shell exited, a session reconnecting, the helper's status
-        /// — so a window behind took first responder and the keys left the
-        /// window in front. Refused here, where every path ends (the host's
-        /// `requestFocus`, the focus binding, a click); the window takes it
-        /// back as it becomes key (`TerminalWindow.becomeKey`).
+        /// Prevent non-key Mac windows from stealing keyboard focus when their tabs reconnect or update.
         @discardableResult
         override func becomeFirstResponder() -> Bool {
             guard window?.isKeyWindow == true else { return false }
@@ -126,41 +71,17 @@ final class LockableTerminalView: TerminalView {
     }
 
     override var inputAccessoryView: UIView? {
-        // The bar belongs to the keyboard; leaving it floating over a
-        // keyboard that is not there reads as a half-open keyboard. Typing
-        // on a hardware keyboard the user may not want it at all.
         if isSoftwareKeyboardLocked || barHiddenForHardwareKeyboard {
             return nil
         }
         return super.inputAccessoryView
     }
 
-    /// Whether the onscreen keys are up, from the frame UIKit last announced
-    /// for the keyboard. Connected is not the same as in use: a keyboard
-    /// folio folded behind an iPad stays connected (`GCKeyboard` says so)
-    /// while the person types on the onscreen keyboard, and the bar is what
-    /// gives that keyboard Esc, Tab and the arrows — hiding it on the
-    /// connection alone took them away. App-wide, like the keyboard: a
-    /// terminal that joins a window while the keys are up knows they are.
+    /// Tracks whether onscreen keys are actually visible (a folded iPad folio still reports `GCKeyboard.coalesced != nil`).
     private static var softwareKeysOnScreen = false
-
-    /// Taller than the strip a hardware keyboard leaves (the bar alone, or
-    /// iPadOS's shortcuts bar, about 40–70 pt), shorter than any onscreen
-    /// keyboard.
     private static let softwareKeysMinimumHeight: CGFloat = 120
-
-    /// Settings ▸ Accessory Keys ▸ Hide with Hardware Keyboard, decided.
-    /// Only the events that can change the answer — a keyboard connecting
-    /// or going away, the keys coming up or going down, the setting flipping
-    /// — move it (`updateHardwareKeyboardBar`). UIKit asks for the bar on
-    /// every reload, and reloads come from everywhere: the library's
-    /// geometry refreshes, and every `UserDefaults` write in the process,
-    /// the app's own records of recent directories and remote tabs among
-    /// them. When each of those recomputed the answer, a stale reading of
-    /// the keys took the bar out from under the onscreen keyboard
-    /// mid-sentence, at the moment some unrelated default was written.
+    /// Cached decision updated only on keyboard/setting events so unrelated `reloadInputViews` calls don't flap the bar.
     private var barHiddenForHardwareKeyboard = false
-
     private var observesHardwareKeyboard = false
 
     private func observeHardwareKeyboard() {
@@ -190,25 +111,14 @@ final class LockableTerminalView: TerminalView {
         updateHardwareKeyboardBar(reason: "window")
     }
 
-    /// Frames announced while the window is not in front — Control Center,
-    /// the app switcher, a notification pulled down — are the system
-    /// putting the keyboard away for a moment, not the person putting the
-    /// keys away. Taken at their word they left the keys "gone" under a
-    /// keyboard that came straight back, and the next decision hid the bar.
+    /// Ignore transient frame changes while Control Center or the app switcher covers the window.
     private var isInFront: Bool {
         window?.windowScene?.activationState == .foregroundActive
     }
 
-    /// The on-screen height of the frame UIKit last announced for the
-    /// keyboard. Zero means the keys are hidden or undocked — floating or
-    /// split, which announce a zero frame — and only then is the layout
-    /// guide asked.
+    /// Non-zero for docked keyboards; zero means hidden or undocked (measured via layout guide once settled).
     private static var dockedKeyboardHeight: CGFloat = 0
 
-    /// A docked keyboard: the frame UIKit announces, in screen coordinates,
-    /// as the keyboard starts to move — early enough that the bar comes up
-    /// with the keys. A zero frame decides nothing yet: hidden and undocked
-    /// read the same here, and the guide tells them apart once settled.
     @objc private nonisolated func keyboardFrameWillChange(_ notification: Notification) {
         let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
         Task { @MainActor [weak self] in
@@ -221,14 +131,7 @@ final class LockableTerminalView: TerminalView {
         }
     }
 
-    /// An undocked keyboard only a layout guide that follows it can find.
-    /// The window's guide, not this view's: SwiftUI moves the terminal above
-    /// a docked keyboard, so this view's guide overlaps almost nothing. Read
-    /// once the keyboard has settled, when the guide has too — and never
-    /// over a docked frame: with a keyboard folio connected, iPadOS 26 puts
-    /// the guide at the bar alone (0–60 pt) under 400 pt of onscreen keys,
-    /// and each reading hid the bar the frame had just shown, dozens of
-    /// times a second, the grid resizing with it.
+    /// Only consult the window layout guide when no docked frame is active (iPadOS folio reports wrong guide height over docked keys).
     @objc private nonisolated func keyboardFrameDidChange() {
         Task { @MainActor [weak self] in
             guard let self, isInFront, Self.dockedKeyboardHeight == 0 else { return }
@@ -236,8 +139,6 @@ final class LockableTerminalView: TerminalView {
         }
     }
 
-    /// Back in front, an undocked keyboard is wherever the system put it
-    /// back, and it may not announce that.
     @objc private nonisolated func sceneDidActivate(_ notification: Notification) {
         guard let scene = notification.object as AnyObject? else { return }
         let sceneID = ObjectIdentifier(scene)
@@ -249,8 +150,6 @@ final class LockableTerminalView: TerminalView {
         }
     }
 
-    /// iOS 17 on; an older system has no guide that follows an undocked
-    /// keyboard and takes the zero frame at its word.
     private func measureUndockedKeyboard(reason: String) {
         guard let window else { return }
         guard #available(iOS 17.0, *) else {
@@ -263,8 +162,6 @@ final class LockableTerminalView: TerminalView {
         noteKeyboardHeight(guide.layoutFrame.intersection(window.bounds).height, reason: reason)
     }
 
-    /// The keyboard's height includes the bar when the bar is up; only
-    /// what is left above it are keys.
     private func noteKeyboardHeight(_ height: CGFloat, reason: String) {
         var keysHeight = height
         if let bar = super.inputAccessoryView, bar.window != nil {
@@ -274,18 +171,13 @@ final class LockableTerminalView: TerminalView {
         updateHardwareKeyboardBar(reason: "\(reason), keys \(Int(keysHeight)) pt")
     }
 
-    /// Nonisolated: `UserDefaults.didChangeNotification` is posted on
-    /// whatever thread wrote the default (PencilKit's `registerDefaults`
-    /// from a background queue was the first), and a main-actor method
-    /// called there traps before it can hop.
+    /// Nonisolated because `UserDefaults.didChangeNotification` posts on the writer's thread.
     @objc private nonisolated func hardwareKeyboardChanged() {
         Task { @MainActor [weak self] in
             self?.updateHardwareKeyboardBar(reason: "keyboard or setting")
         }
     }
 
-    /// Decides the bar afresh and reloads only when the decision moved, so
-    /// a reload never takes the bar away on its own.
     private func updateHardwareKeyboardBar(reason: String) {
         let hides = KeyboardBarStore.hidesWithHardwareKeyboard
             && GCKeyboard.coalesced != nil
@@ -297,16 +189,7 @@ final class LockableTerminalView: TerminalView {
         reloadInputViews()
     }
 
-    /// A touch landed on a locked terminal — a tap or drag under the
-    /// interaction lock, a tap that will raise no keyboard under the
-    /// keyboard lock. The pane shows the lock's caption again, so a touch
-    /// that does nothing says why. Hardware keys pass both locks and never
-    /// call this.
     var onLockedTouch: (() -> Void)?
-    /// UIKit hit-tests one touch several times; one notice per touch. Only
-    /// a touch (or, under the interaction lock, a scroll) counts — a
-    /// pointer hovering, a drag passing over, or an accessibility query
-    /// hit-tests too, with another event type or none.
     private var lastLockedTouch: TimeInterval = 0
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -316,8 +199,7 @@ final class LockableTerminalView: TerminalView {
            event.timestamp - lastLockedTouch > 0.3
         {
             lastLockedTouch = event.timestamp
-            // Never from inside hit testing: the caption is SwiftUI state,
-            // and UIKit is midway through routing this very touch.
+            // Defer SwiftUI state update out of UIKit's active hit-test pass.
             DispatchQueue.main.async { [weak self] in
                 self?.onLockedTouch?()
             }
@@ -327,38 +209,20 @@ final class LockableTerminalView: TerminalView {
 
     // MARK: - Accessibility
 
-    /// The surface is one VoiceOver element: it draws its own grid, so there
-    /// is nothing underneath for assistive technology to walk into. An
-    /// interaction-locked view is no element at all — it refuses hit testing
-    /// and first responder there, and an element would be a way back in;
-    /// the pane's lock capsule still announces that state beside it.
     private func updateAccessibility() {
         isAccessibilityElement = !isInteractionLocked
         accessibilityLabel = String(localized: "Terminal")
-        // Only the keyboard lock can be read here — the interaction lock
-        // removes the element above. `TabLock` owns the wording the badge
-        // and the capsule already speak.
         accessibilityValue = isSoftwareKeyboardLocked ? TabLock.keyboard.badgeTitle : nil
-        // Output arrives without the user doing anything to prompt it.
         accessibilityTraits.insert(.updatesFrequently)
     }
 
     // MARK: - The app's shortcuts
 
-    /// Presses taken by the app; their release must not reach the surface
-    /// either, or ghostty sees a key go up that never came down.
+    /// Presses claimed by the app so their release is also withheld from the terminal surface.
     private var interceptedPresses: Set<UIPress> = []
 
-    /// The app's chords (`KeyShortcuts`) go to the responder chain — the
-    /// window answers, through `canPerformAction`, so a chord a menu item
-    /// would grey out does nothing rather than reaching the shell. Every
-    /// other press is the library's: the terminal's `pressesBegan` never
-    /// calls `super`, so UIKit sees each key as handled and the menu's key
-    /// commands never fire while a terminal has focus — which is why the
-    /// claim has to be made here, before the library. Escape is never in
-    /// the list: it always reaches the terminal.
+    /// Intercepts app shortcuts before `TerminalView.pressesBegan` consumes every key without calling `super`.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        // A key edits the line behind dictation's back.
         releaseDictatedText()
         var remaining = presses
         for press in presses {
@@ -389,38 +253,46 @@ final class LockableTerminalView: TerminalView {
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let system = takeInputSourcePresses(from: presses)
-        if !system.isEmpty {
-            UIApplication.shared.pressesEnded(system, with: event)
-        }
-        let remaining = presses.subtracting(interceptedPresses).subtracting(system)
-        interceptedPresses.subtract(presses)
-        if !remaining.isEmpty {
-            super.pressesEnded(remaining, with: event)
+        finishPresses(presses, forwardToApp: { UIApplication.shared.pressesEnded($0, with: event) }) {
+            super.pressesEnded($0, with: event)
         }
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let system = takeInputSourcePresses(from: presses)
-        if !system.isEmpty {
-            UIApplication.shared.pressesCancelled(system, with: event)
-        }
-        let remaining = presses.subtracting(interceptedPresses).subtracting(system)
-        interceptedPresses.subtract(presses)
-        if !remaining.isEmpty {
-            super.pressesCancelled(remaining, with: event)
+        finishPresses(presses, forwardToApp: { UIApplication.shared.pressesCancelled($0, with: event) }) {
+            super.pressesCancelled($0, with: event)
         }
     }
 
-    private var inputSourcePresses: Set<UIPress> = []
-
-    private func takeInputSourcePresses(from presses: Set<UIPress>) -> Set<UIPress> {
-        let taken = presses.intersection(inputSourcePresses)
-        inputSourcePresses.subtract(taken)
-        return taken
+    private func finishPresses(
+        _ presses: Set<UIPress>,
+        forwardToApp: (Set<UIPress>) -> Void,
+        forwardToSuper: (Set<UIPress>) -> Void,
+    ) {
+        var remaining = presses
+        #if !targetEnvironment(macCatalyst)
+            let system = takeInputSourcePresses(from: presses)
+            if !system.isEmpty {
+                forwardToApp(system)
+                remaining.subtract(system)
+            }
+        #endif
+        remaining.subtract(interceptedPresses)
+        interceptedPresses.subtract(presses)
+        if !remaining.isEmpty {
+            forwardToSuper(remaining)
+        }
     }
 
     #if !targetEnvironment(macCatalyst)
+        private var inputSourcePresses: Set<UIPress> = []
+
+        private func takeInputSourcePresses(from presses: Set<UIPress>) -> Set<UIPress> {
+            let taken = presses.intersection(inputSourcePresses)
+            inputSourcePresses.subtract(taken)
+            return taken
+        }
+
         private var cursorAccessories: (any UIInteraction)?
 
         private func installCursorAccessories() {
@@ -447,9 +319,6 @@ final class LockableTerminalView: TerminalView {
             }.count > 1
         }
 
-        /// Control-Space (or Control-Shift-Space) is the system's to switch
-        /// the keyboard language with — unless Settings handed it back to
-        /// the terminal (`InputSourceSwitch`).
         private static func switchesInputSource(_ key: UIKey) -> Bool {
             guard key.keyCode == .keyboardSpacebar else { return false }
             let modifiers = key.modifierFlags.intersection([.control, .shift, .alternate, .command])
@@ -466,12 +335,6 @@ final class LockableTerminalView: TerminalView {
 
     // MARK: - Paste on a remote tab
 
-    /// A paste whose pasteboard holds a file — a screenshot, a photo, a
-    /// file copied in Finder or Files — goes the way a drop does on a remote
-    /// tab: copied to that device on the transfer pill, its path there
-    /// pasted when it lands. The library would stage it here and paste a
-    /// path on this device, which the shell over there cannot open. Text
-    /// stays the library's paste.
     override func paste(_ sender: Any?) {
         guard uploadDroppedFiles != nil, TerminalDropDelegate.pasteNeedsUpload() else {
             super.paste(sender)
@@ -485,8 +348,6 @@ final class LockableTerminalView: TerminalView {
         TerminalDropDelegate.deliver(UIPasteboard.general.itemProviders, to: self)
     }
 
-    /// ⌘V reaches ghostty's paste binding, which reads text only — an image
-    /// on the pasteboard pasted nothing, a copied file pasted its path here.
     private func isRemotePaste(_ key: UIKey) -> Bool {
         uploadDroppedFiles != nil
             && key.modifierFlags.intersection([.command, .control, .alternate, .shift]) == .command
@@ -495,9 +356,6 @@ final class LockableTerminalView: TerminalView {
     }
 
     #if !targetEnvironment(macCatalyst)
-        /// The touch menu's Paste calls the library's paste directly, past
-        /// `paste(_:)`; on a remote tab it is swapped for one that goes
-        /// through the override.
         override func touchMenuItems(for context: TerminalTouchMenuContext) -> [UIMenuElement] {
             var items = routingPaste(super.touchMenuItems(for: context))
             let find = UIAction(
@@ -513,9 +371,6 @@ final class LockableTerminalView: TerminalView {
             return items
         }
 
-        /// A selection over more than one row gets Copy as One Line right
-        /// after Copy, and one that is a web link, and nothing else, gets
-        /// Open Link after that — or in the place of the library's own.
         override func touchSelectionMenuItems(for context: TerminalTouchSelectionMenuContext) -> [UIMenuElement] {
             var items = routingPaste(super.touchSelectionMenuItems(for: context))
             var extras: [UIMenuElement] = []
@@ -536,11 +391,7 @@ final class LockableTerminalView: TerminalView {
                 ) { _ in
                     UIApplication.shared.open(url)
                 }
-                // The library leads with its own Open Link when a link lies
-                // where the selection began (2.2.2026112303). That one opens
-                // the link Ghostty finds in that cell's row; this one opens
-                // the selection, its rows put back together, so it takes the
-                // library's place rather than standing beside it.
+                // Replace the library's single-row Open Link with our joined-selection link.
                 if let index = items.firstIndex(where: { ($0 as? UIAction)?.identifier.rawValue == "terminal.openLink" }) {
                     items[index] = open
                 } else {
@@ -563,14 +414,6 @@ final class LockableTerminalView: TerminalView {
             return items
         }
 
-        /// The selection as one http(s) link, or nil. The whitespace around
-        /// it goes, and a link a program broke over rows — Claude Code
-        /// prints each row as a line of its own — is put back together,
-        /// each row's indent dropped. The whole selection has to be the
-        /// link: one inside a sentence is not what was selected, and two
-        /// rows of links are two links, not one. A selection longer than any
-        /// link (Select All) is turned away before it is searched, since the
-        /// menu is built on the main thread.
         static func link(in text: String) -> URL? {
             guard text.utf16.count <= 4096 else { return nil }
             let rows = text
@@ -608,44 +451,26 @@ final class LockableTerminalView: TerminalView {
                 }
             }
         }
-    #endif
 
-    #if !targetEnvironment(macCatalyst)
-        /// The library's tap path calls this after the tap's click has been
-        /// sent; only the keyboard raise/dismiss is ours to swallow. On
-        /// Catalyst there is no software keyboard and no such member.
         override func toggleSoftwareKeyboard() {
             guard !isSoftwareKeyboardLocked else { return }
             super.toggleSoftwareKeyboard()
         }
     #endif
 
-    /// Retains the drop delegate: `UIDropInteraction` holds its delegate
-    /// weakly, and non-nil is also the flag that the swap already happened.
+    /// Retains our drop delegate (UIDropInteraction holds it weakly) and marks the swap complete.
     private var dropDelegate: TerminalDropDelegate?
 
-    /// Swaps the library's drop handling for the app's
-    /// (`TerminalDropDelegate`): a real path on the Mac, a staged copy on
-    /// iOS, folders on both, and named-by-type files for data that has no
-    /// file behind it.
-    ///
-    /// The library's `dropInteraction(_:performDrop:)` is `public`, not
-    /// `open`, so a subclass cannot override it — replacing the whole
-    /// interaction is what a host can do. The library installs its
-    /// interaction from `setupPlatformInput()` during init, so by the time
-    /// there is a window it is there to remove.
     override func didMoveToWindow() {
         super.didMoveToWindow()
         updateAccessibility()
-        // With keyboard navigation on (the Mac's setting, Full Keyboard
-        // Access) the focus system rings its focused item, and the terminal
-        // is a whole pane: a grey or tinted frame around every terminal,
-        // saying nothing the cursor does not. The view stays focusable.
+        // Suppress the full-pane focus ring under Full Keyboard Access while staying focusable.
         focusEffect = nil
         if !observesHardwareKeyboard {
             observeHardwareKeyboard()
         }
         guard window != nil, dropDelegate == nil else { return }
+        // Replace the library's drop interaction (its performDrop is public, not open).
         for interaction in interactions where interaction is UIDropInteraction {
             removeInteraction(interaction)
         }

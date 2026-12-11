@@ -1,18 +1,10 @@
 import Darwin
 import Dispatch
-import Foundation
 
-// A dying shell must not take the session host with it.
 signal(SIGPIPE, SIG_IGN)
-// SIGCHLD stays at default on purpose. SIG_IGN makes the kernel auto-reap
-// children, and a `waitpid` racing that auto-reap can block forever — which
-// froze the whole control queue the first time a close's grace-kill path
-// waited on a SIGKILLed shell. PTYSession reaps its own children with
-// WNOHANG, so nothing here needs the auto-reap.
+// Keep SIGCHLD default: SIG_IGN auto-reaps children and can deadlock waitpid.
 signal(SIGCHLD, SIG_DFL)
 
-// `ighostvtd` spawns this program with the socket on a fixed descriptor and
-// names it on the command line; nothing else runs it.
 var socketDescriptor = IOWire.socketDescriptor
 var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {

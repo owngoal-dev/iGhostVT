@@ -5,7 +5,6 @@
 
 import Combine
 import SwiftUI
-import UIKit
 
 enum FindDockPlacement: Equatable {
     case inset(keyboardOverlap: CGFloat)
@@ -68,10 +67,7 @@ struct FindDock: View {
         GlassBarContainer(spacing: DS.Padding.s) {
             HStack(spacing: DS.Padding.s) {
                 Button(action: search.dismiss) {
-                    Image(systemName: "xmark")
-                        .font(DS.Font.control)
-                        .frame(width: Self.controlSize, height: Self.controlSize)
-                        .contentShape(Circle())
+                    BarCircleGlyph("xmark", size: Self.controlSize)
                         .barGlass(in: Circle(), floatsOverContent: true)
                 }
                 .accessibilityLabel("Close")
@@ -85,13 +81,26 @@ struct FindDock: View {
                 .padding(.trailing, DS.Padding.s)
                 .barGlass(in: Capsule(), interactive: false, floatsOverContent: true)
                 HStack(spacing: 0) {
-                    FindStepper(search: search, controlSize: Self.controlSize - DS.Padding.xs)
+                    stepButton("chevron.up", label: "Find Next") { search.navigate(.older) }
+                    stepButton("chevron.down", label: "Find Previous") { search.navigate(.newer) }
                 }
+                .disabled(search.query.isEmpty)
                 .frame(height: Self.controlSize)
                 .padding(.horizontal, DS.Padding.xs)
                 .barGlass(in: Capsule(), interactive: false, floatsOverContent: true)
             }
         }
+    }
+
+    private func stepButton(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        let size = Self.controlSize - DS.Padding.xs
+        return Button(action: action) {
+            Image(systemName: symbol)
+                .font(DS.Font.label)
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 }
 
@@ -172,39 +181,5 @@ private struct FindStatus: View {
         guard let total = search.total, total > 0 else { return nil }
         guard let selected = search.selected else { return "\(total)" }
         return "\(selected + 1)/\(total)"
-    }
-}
-
-private struct FindStepper: View {
-    @ObservedObject var search: TerminalSearch
-    let controlSize: CGFloat
-
-    var body: some View {
-        Group {
-            FindBarButton(symbol: "chevron.up", label: "Find Next", size: controlSize) {
-                search.navigate(.older)
-            }
-            FindBarButton(symbol: "chevron.down", label: "Find Previous", size: controlSize) {
-                search.navigate(.newer)
-            }
-        }
-        .disabled(search.query.isEmpty)
-    }
-}
-
-private struct FindBarButton: View {
-    let symbol: String
-    let label: LocalizedStringKey
-    let size: CGFloat
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(DS.Font.label)
-                .frame(width: size, height: size)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(label)
     }
 }

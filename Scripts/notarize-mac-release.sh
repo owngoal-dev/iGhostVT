@@ -1,35 +1,8 @@
 #!/bin/bash
-# The Mac zip a release published, signed with Developer ID and notarized,
-# attached to the same release as iGhostVT-<release id>-macos-notarized.zip,
-# with its sum added to the release's SHA256SUMS.macos.
-#
-#   notarize-mac-release.sh <vX.Y.Z-N | X.Y.Z-N>
-#
-# The release id is the tag without its v, 1.6.43-456, and names every
-# asset. A release from before the build joined the tag (v1.6.43) is
-# accepted too, and its assets carry the version alone.
-#
-# Nothing is compiled. The zip CI built and the Release run published is
-# downloaded, checked against the release's SHA256SUMS.macos, and only its
-# signatures change: every binary is re-signed inside out the way
-# mac-update-from-github.sh does it — hardened runtime, a timestamp, and the
-# identifiers and (empty) entitlements kept, since the CLI's identifier is a
-# contract with PeerAuthenticator — then submitted to Apple, stapled and
-# zipped again. Gatekeeper opens the result without clearing a quarantine
-# bit, and a Team ID signature keeps Background Task Management's launch
-# constraint across updates (AGENTS.md).
-#
-# The signing identity and the notarytool credentials come from one keychain
-# made for this, never from the repo:
-#   NOTARY_TOOLBOX_ZIP_BASE64  a zip holding that keychain, base64 (the
-#                              Notarize workflow's secret)
-#   NOTARY_TOOLBOX_PASSWORD    its password
-# or, on a Mac that has the keychain on disk:
-#   KEYCHAIN_DB, KEYCHAIN_PASSWORD
-# The keychain holds one Developer ID Application identity and the profile
-# `xcrun notarytool store-credentials <name> --keychain <db>` saved in it.
-#
-# NOTARIZE_UPLOAD=0 leaves the release alone and prints where the zip is.
+# Re-signs a published release's macOS zip with Developer ID, notarizes, staples, and uploads it.
+# Usage: notarize-mac-release.sh <vX.Y.Z-N | X.Y.Z-N>
+# Env: NOTARY_TOOLBOX_ZIP_BASE64 + NOTARY_TOOLBOX_PASSWORD, or KEYCHAIN_DB + KEYCHAIN_PASSWORD.
+#      NOTARIZE_UPLOAD=0 keeps the zip locally without touching the GitHub release.
 set -euo pipefail
 
 die() {
@@ -53,8 +26,7 @@ workdir="$(mktemp -d "${TMPDIR:-/tmp}/ighostvt-notarize.XXXXXX")"
 added_keychain=""
 original_keychains=()
 cleanup() {
-    # The keychain leaves the search list before its file goes: a runner is
-    # thrown away, a Mac running this by hand is not.
+    # Restore user keychain search list before removing temp files (needed on local Macs).
     if [[ -n "$added_keychain" ]]; then
         security list-keychains -d user -s "${original_keychains[@]}" 2>/dev/null || true
     fi
@@ -89,8 +61,7 @@ security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
 added_keychain="$keychain"
 security unlock-keychain -p "$password" "$keychain"
 security set-keychain-settings -t 3600 -l "$keychain"
-# Without this codesign asks, in a dialog nobody is there to answer, before
-# it may use the private key.
+# Allow codesign to access the private key without a GUI prompt.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 
 identity_line="$(security find-identity -v -p codesigning "$keychain" | grep '"Developer ID Application: ' | head -n 1 || true)"
@@ -183,8 +154,7 @@ fi
 echo "==> attaching $notarized to $tag"
 gh release upload "$tag" "$workdir/out/$notarized" --clobber
 
-# Its sum goes beside the ad-hoc zip's, replacing the line a run before this
-# one wrote: a new signature is a new file.
+# Replace any prior notarized sum alongside the ad-hoc zip's entry.
 grep -vF "  $notarized" "$workdir/download/SHA256SUMS.macos" >"$workdir/out/SHA256SUMS.macos" || true
 printf '%s  %s\n' "$sum" "$notarized" >>"$workdir/out/SHA256SUMS.macos"
 gh release upload "$tag" "$workdir/out/SHA256SUMS.macos" --clobber

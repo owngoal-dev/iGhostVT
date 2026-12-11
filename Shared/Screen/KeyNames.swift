@@ -1,12 +1,4 @@
-import Foundation
-
-/// The `send` vocabulary: tmux's `send-keys` names, so muscle memory from
-/// that tool carries over.
-///
-/// Cursor and editing keys are sent in their normal (non-application) form.
-/// A program that has switched the terminal to DECCKM — vim, less — still
-/// reads these: the two forms differ only in the byte after the escape, and
-/// both are accepted by every readline and curses binding in practice.
+/// tmux `send-keys` vocabulary for `send` (normal-mode cursor/editing keys).
 enum KeyNames {
     static let vocabulary = """
     Enter Return Tab Escape Esc Space BSpace Backspace Delete DC IC Insert \
@@ -18,11 +10,7 @@ enum KeyNames {
         if let plain = plainBytes(for: name) {
             return plain
         }
-        // Each Meta prefix is one ESC ahead of the key, peeled in a loop:
-        // the name comes off the CLI's argv, and a run of `M-`s long enough
-        // to fit under ARG_MAX once took a stack frame per prefix — and
-        // re-lowercased the rest of the name at each — until the process
-        // died of it.
+        // Peel `M-` prefixes iteratively to avoid stack overflow on long CLI argv chains.
         var rest = Substring(name)
         var escapes = 0
         while rest.count > 2, rest.hasPrefix("M-") || rest.hasPrefix("m-") {

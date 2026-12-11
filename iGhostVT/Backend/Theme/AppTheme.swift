@@ -7,11 +7,7 @@ import GhosttyTerminal
 import GhosttyTheme
 import SwiftUI
 
-/// The one owner of the terminal theme preference. Persists a light and a
-/// dark selection from the Ghostty theme catalog, derives the terminal theme
-/// and the chrome colors from them, and is observed by every view that
-/// paints chrome — so the whole window (including safe areas) follows the
-/// terminal's background.
+/// Persists light/dark Ghostty theme selections and derives terminal/chrome colors.
 @MainActor
 final class AppTheme: ObservableObject {
     static let shared = AppTheme()
@@ -89,12 +85,7 @@ final class AppTheme: ObservableObject {
 
 extension Color {
     init(hex: String) {
-        let hex = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        let value = UInt32(hex, radix: 16) ?? 0
-        self.init(
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255,
-        )
+        let rgb = InterfaceAccent.RGB(hex: hex) ?? InterfaceAccent.RGB(hexValue: 0)
+        self.init(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 }

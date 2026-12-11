@@ -6,36 +6,16 @@
 import SwiftUI
 import UIKit
 
-/// Covers the terminal while its session is not usable: a quiet pill while
-/// the surface starts up or the daemon connection opens, and an alert card
-/// once the session ended or the connection failed. Connected shows nothing
-/// but a short notice when a paste was cut short.
-///
-/// The card is the shared `AlertCardView` — the same design
-/// `AlertViewController` presents — drawn inline over the pane rather than
-/// presented, because it must persist while the dead terminal stays on
-/// screen. A session whose shell exited gets no card: its tab closes on its
-/// own (`TabManager`), and the disconnect that follows the exit lands while
-/// the pane is already animating out — a card shown then only flashed over
-/// a tab on its way out.
-///
-/// The launch agent is consulted *before* the session, because on a fresh Mac
-/// install the session cannot possibly connect: nothing has started the daemon
-/// yet. Reading `store.status` first would leave a person watching a
-/// "Connecting…" pill that never resolves, when the actual next step is one
-/// approval in Login Items.
+/// Inline overlay for non-usable session states (startup pills, error/takeover cards, Zmodem progress).
+/// Consults `MacLaunchAgent` before `store.status` so fresh Mac installs prompt Login Items instead of hanging on "Connecting…".
 struct SessionStatusOverlay: View {
     @ObservedObject var store: TerminalSessionStore
     @ObservedObject private var agent = MacLaunchAgent.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    /// Background tabs keep their overlay mounted; only the front tab's
-    /// card may steal first responder.
+    /// Background tabs keep their overlay mounted; only the active one may claim first responder.
     var isActive: Bool
-    /// The tab's close alert is up: the failure card is taken down while it
-    /// is, since alerts never stack, and comes back if the close is cancelled.
+    /// Hides the inline alert card while the close confirmation modal is up so alerts never stack.
     var isAwaitingClose = false
-
-    /// Closes the tab this session belongs to; provided by the pane's owner.
     var onCloseTab: () -> Void
 
     var body: some View {
@@ -53,32 +33,17 @@ struct SessionStatusOverlay: View {
         if agent.isReady {
             sessionContent
         } else if agent.status == .rebinding {
-            // An update replaced the helper and its registration is being
-            // redone — seconds, and nothing for a person to do. The
-            // connection comes on its own when the status turns enabled.
             pill("Updating Terminal Helper…")
         } else {
-            ZStack {
-                dim
-                agentCard
-                    .padding(DS.Padding.l)
-            }
-            // Under the bars too: they are glass, and a dim that stops at
-            // their edge reads as a second pane.
-            .ignoresSafeArea(.container)
-            .transition(.opacity)
+            dimmedCard { agentCard }
         }
     }
 
-    /// The one thing standing between a fresh install and a terminal, said
-    /// plainly. Every state names its own next step, and none of them is
-    /// "retry the connection" — the connection is not what is missing.
     @ViewBuilder
     private var agentCard: some View {
         switch agent.status {
         case .needsRelocation:
-            // The window's `relocationPrompt` alert is the whole story here,
-            // and it sits over this dim; a card under it would only stack.
+            // Window's `relocationPrompt` modal sits over this dim.
             EmptyView()
         case .notRegistered:
             AlertCardView(
@@ -111,9 +76,6 @@ struct SessionStatusOverlay: View {
                 claimsFirstResponder: isActive,
             )
         case .brokenInstallation:
-            // Nothing in the app can repair a bundle with pieces missing, so
-            // the card opens the page a whole one comes from — a URL in the
-            // text could not be clicked — and offers the way out.
             AlertCardView(
                 title: String(localized: "Broken Installation"),
                 message: String(
@@ -149,14 +111,9 @@ struct SessionStatusOverlay: View {
     private var sessionContent: some View {
         switch store.status {
         case .idle:
-            // Idle means the surface hasn't reported its grid yet — normally
-            // milliseconds, but if it sticks the pill is the only sign the
-            // window isn't just an empty terminal.
             pill("Starting…")
 
         case .connecting:
-            // A file dropped meanwhile waits for the connection; its pill
-            // is up already, so it can be cancelled from here.
             ZStack {
                 pill("Connecting…")
                 if let transfer = store.zmodemTransfer {
@@ -165,35 +122,20 @@ struct SessionStatusOverlay: View {
             }
 
         case let .failed(reason):
+            // Suppress disconnect card when the shell exited normally and the tab is already closing.
             if store.processExitStatus == nil, !isAwaitingClose {
-                ZStack {
-                    dim
-                    alertCard(reason: reason)
-                        .padding(DS.Padding.l)
-                }
-                .ignoresSafeArea(.container)
-                .transition(.opacity)
+                dimmedCard { alertCard(reason: reason) }
             }
 
         case let .elsewhere(holder):
             if !isAwaitingClose {
-                ZStack {
-                    dim
-                    elsewhereCard(holder: holder)
-                        .padding(DS.Padding.l)
-                }
-                .ignoresSafeArea(.container)
-                .transition(.opacity)
+                dimmedCard { elsewhereCard(holder: holder) }
             }
 
         case .connected:
             if let transfer = store.zmodemTransfer {
                 transferPill(transfer)
             } else if store.isAwaitingFirstOutput {
-                // The session is open but the shell has yet to print a byte —
-                // the first shell after a reboot can take half a minute over
-                // its rc files. Without this the pane is an empty terminal
-                // that looks exactly like a broken one.
                 pill("Starting Shell…")
             } else if store.isPasteTruncated {
                 notice("Paste truncated: the program is not reading its input.")
@@ -201,30 +143,23 @@ struct SessionStatusOverlay: View {
         }
     }
 
-    /// The phone's layout, with the tab bar along the bottom. Never on the
-    /// Mac, whose narrow window still has the sidebar's layout.
-    private var isCompactWidth: Bool {
-        #if targetEnvironment(macCatalyst)
-            false
-        #else
-            horizontalSizeClass == .compact
-        #endif
+    private func dimmedCard(@ViewBuilder _ content: () -> some View) -> some View {
+        AlertBackdrop(content: content)
+            // Extend under the glass bars so the dim doesn't stop at their edge.
+            .ignoresSafeArea(.container)
+            .transition(.opacity)
     }
 
-    /// The pane ends above the keyboard and its accessory bar (nothing here
-    /// ignores the keyboard's safe area), so either place clears them. Over
-    /// a bottom bar — a phone, a narrow iPad window — the transfer sits
-    /// centred just above it, the way a toast does, and grows into place;
-    /// beside a sidebar, shown or collapsed, it keeps to the corner.
     private func transferPill(_ transfer: ZmodemTransferInfo) -> some View {
-        ZmodemTransferPill(info: transfer) { store.cancelZmodemTransfer() }
+        let isCompact = !horizontalSizeClass.usesRegularChrome
+        return ZmodemTransferPill(info: transfer) { store.cancelZmodemTransfer() }
             .frame(
                 maxWidth: .infinity,
                 maxHeight: .infinity,
-                alignment: isCompactWidth ? .bottom : .bottomTrailing,
+                alignment: isCompact ? .bottom : .bottomTrailing,
             )
             .padding(DS.Padding.l)
-            .transition(isCompactWidth ? .scale(scale: 0.85).combined(with: .opacity) : .opacity)
+            .transition(isCompact ? .scale(scale: 0.85).combined(with: .opacity) : .opacity)
     }
 
     private func pill(_ title: LocalizedStringKey) -> some View {
@@ -237,15 +172,11 @@ struct SessionStatusOverlay: View {
         .padding(.horizontal, DS.Padding.l)
         .padding(.vertical, DS.Padding.m)
         .barGlass(in: Capsule(), interactive: false)
-        // One status element: the spinner adds nothing the phase does not
-        // already say, and the phase moves on by itself.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .transition(.opacity)
     }
 
-    /// A pill without the spinner: something that already happened, said
-    /// once and gone on its own.
     private func notice(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(DS.Font.labelEmphasis)
@@ -257,16 +188,6 @@ struct SessionStatusOverlay: View {
             .transition(.opacity)
     }
 
-    /// The dim reaches under the bars: they are glass, and a dim that
-    /// stops at their edge reads as a second pane.
-    private var dim: some View {
-        Color.black.opacity(0.25)
-            .ignoresSafeArea(.all)
-    }
-
-    /// The session is open somewhere else — a device took it, or this tab
-    /// came back to find one holding it. Nothing failed: Use Here takes it
-    /// back, and the other side is told.
     private func elsewhereCard(holder: String?) -> some View {
         AlertCardView(
             title: holder.map {

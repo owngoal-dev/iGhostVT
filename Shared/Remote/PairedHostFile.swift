@@ -37,19 +37,8 @@ struct PairedRemoteHost: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// The paired hosts on disk, one JSON file that the app and `ighostvt-cli`
-/// both keep — the CLI runs as the same user and is this device to every
-/// host the app paired with, so it reads the app's pairings rather than
-/// making its own.
-///
-/// Every change is a read-modify-write under `flock` on the file's
-/// directory, reading the file afresh inside the lock: whichever process
-/// writes second sees the first one's change instead of writing over it
-/// from a cache. The file is replaced whole — a 0600 temporary file renamed
-/// over it — so a reader without the lock sees the old file or the new one,
-/// never half of either. `Stamp` says which file a reader saw: every write
-/// is a new inode, so a process can tell its own last write from someone
-/// else's by the stamp alone, without comparing contents.
+/// Shared paired-host store (`RemoteHosts.json`) accessed by the app and `ighostvt-cli`.
+/// Mutations run under directory `flock` with atomic 0600 temp-file rename; `Stamp` tracks inode changes.
 enum PairedHostFile {
     static let fileName = "RemoteHosts.json"
 
@@ -109,9 +98,7 @@ enum PairedHostFile {
         }
         guard complete else { return ([], Stamp(info)) }
         var hosts = (try? JSONDecoder().decode([PairedRemoteHost].self, from: data)) ?? []
-        // Earlier builds kept whatever the connection resolved, IPv6
-        // included; only an IPv4 address is kept. The next connection
-        // records the right one.
+        // Only IPv4 addresses are cached for direct reconnect; strip non-IPv4 values.
         for index in hosts.indices {
             if let address = hosts[index].lastAddress, IPv4Address(address) == nil {
                 hosts[index].lastAddress = nil
@@ -181,19 +168,8 @@ enum PairedHostFile {
     }
 }
 
-/// The paired hosts held in memory for a process that keeps the file —
-/// the app — and kept true to it while another process (`ighostvt-cli
-/// pair`) writes it too.
-///
-/// A change is a read-modify-write under the file's lock against the file
-/// as it is now: when it is not the one cached, it is read again first.
-/// A watch on the directory (a rename over the file is a write to the
-/// directory; the file itself is a new inode each time) brings in what
-/// another process wrote. The watch knows this process's own writes by
-/// their stamp and says nothing about them, and calls `onExternalChange`
-/// only when the hosts it read differ from the ones held — so nothing done
-/// in answer to that call, which may well write the file, can come back to
-/// it as another change.
+/// In-memory cache of `RemoteHosts.json` synced across processes via directory `flock` and a vnode watcher.
+/// Ignores self-writes by `Stamp` and fires `onExternalChange` only when decoded hosts actually differ.
 final class PairedHostCache: @unchecked Sendable {
     let url: URL
     private let onExternalChange: @Sendable () -> Void

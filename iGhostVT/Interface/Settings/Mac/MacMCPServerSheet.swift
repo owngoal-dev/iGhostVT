@@ -7,11 +7,7 @@ import SwiftUI
 
 #if targetEnvironment(macCatalyst)
 
-    /// The MCP server's sheet in the Mac's Advanced pane, laid out as the
-    /// pane is: the addresses — this Mac's, then the local network's, each
-    /// copied by a click — and how many apps are authorized, with Forget
-    /// All in the footer — all of them at once, since nothing tells one
-    /// client from another.
+    /// MCP server details sheet in the Mac Advanced pane (copyable addresses, authorized count, Forget All).
     struct MacMCPServerSheet: View {
         @ObservedObject var model: MCPServerModel
         @Environment(\.dismiss) private var dismiss

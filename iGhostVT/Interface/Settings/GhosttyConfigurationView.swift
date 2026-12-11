@@ -3,102 +3,95 @@
 //  iGhostVT
 //
 
-import GhosttyTerminal
 import SwiftUI
 
-/// Settings ▸ Ghostty Configuration: the user's own ghostty lines, and the
-/// file every new terminal is opened with once the app's settings and
-/// those lines are added up.
-struct GhosttyConfigurationView: View {
-    @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
-
-    /// The rendered configuration follows the theme and the terminal size,
-    /// so the view watches both and re-renders on a change to either.
-    @ObservedObject private var theme = AppTheme.shared
-    @AppStorage(TerminalFontSize.key) private var terminalFontSize = TerminalFontSize.default
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Form {
-            customSection
-            renderedSection
-        }
-        .navigationTitle("Ghostty Configuration")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    /// The user's own ghostty lines, appended after everything the app
-    /// generates (`GhosttyAppConfiguration.theme`), so they win. Saved as
-    /// typed; a new tab reads them when it is made.
-    private var customSection: some View {
-        Section {
-            // `TextEditor` has no switch for smart quotes and dashes, so
-            // the binding straightens them as they arrive.
-            TextEditor(text: Binding(
-                get: { customConfiguration },
-                set: { customConfiguration = GhosttyAppConfiguration.straighteningPunctuation($0) },
-            ))
-            .font(.system(.footnote, design: .monospaced))
-            .textInputAutocapitalization(.never)
-            .disableAutocorrection(true)
-            .frame(minHeight: 120)
-            .overlay(alignment: .topLeading) {
-                if customConfiguration.isEmpty {
-                    // Config syntax, not copy: the same on every locale.
-                    Text(verbatim: "cursor-style = bar\nfont-thicken = false")
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundColor(Color(.placeholderText))
-                        // UITextView's own text inset, so the example
-                        // sits where the first typed character will.
-                        .padding(.top, 8)
-                        .padding(.leading, 5)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+#if !targetEnvironment(macCatalyst)
+    /// Settings ▸ Ghostty Configuration: user custom lines and the final rendered config.
+    struct GhosttyConfigurationView: View {
+        var body: some View {
+            Form {
+                Section {
+                    CustomConfigurationEditor()
+                        .frame(minHeight: 120)
+                } header: {
+                    Text("Custom Configuration")
+                        .font(DS.Font.caption)
+                } footer: {
+                    Text("Only new tabs load the changed configuration.")
+                        .font(DS.Font.detail)
+                }
+                Section {
+                    RenderedConfigurationView()
+                        .listRowInsets(EdgeInsets())
+                } header: {
+                    Text("Configuration")
+                        .font(DS.Font.caption)
                 }
             }
-            .accessibilityLabel("Custom Configuration")
-        } header: {
-            Text("Custom Configuration")
-                .font(DS.Font.caption)
-        } footer: {
-            Text("Only new tabs load the changed configuration.")
-                .font(DS.Font.detail)
+            .navigationTitle("Ghostty Configuration")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
+#endif
 
-    /// The last word: the configuration file every new terminal is opened
-    /// with, as ghostty reads it — the library's base, the app's overlay
-    /// (the font size preference lives there), then the theme in the
-    /// current appearance and the custom lines. Read-only, because it is
-    /// generated; it is here so what the settings above add up to can be
-    /// checked in one place. Editing happens in the custom lines above.
-    private var renderedSection: some View {
-        Section {
-            ConfigurationFileView(
-                contents: GhosttyAppConfiguration.renderedConfig(
-                    for: colorScheme == .dark ? .dark : .light,
-                ),
-            )
-            .listRowInsets(EdgeInsets())
-            // `terminalFontSize` and `theme` are what the file is made of; a
-            // read here is what makes SwiftUI re-render on their change.
-            .id("\(terminalFontSize)-\(theme.selection.lightName ?? "")-\(theme.selection.darkName ?? "")")
-        } header: {
-            Text("Configuration")
-                .font(DS.Font.caption)
+/// Monospace Ghostty config editor; straightens smart punctuation because `TextEditor` cannot disable it.
+struct CustomConfigurationEditor: View {
+    @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
+    var inset: CGFloat = 0
+
+    var body: some View {
+        TextEditor(text: Binding(
+            get: { customConfiguration },
+            set: { customConfiguration = GhosttyAppConfiguration.straighteningPunctuation($0) },
+        ))
+        .font(.system(.footnote, design: .monospaced))
+        #if !targetEnvironment(macCatalyst)
+            .textInputAutocapitalization(.never)
+        #endif
+        .disableAutocorrection(true)
+        .padding(inset)
+        .overlay(alignment: .topLeading) {
+            if customConfiguration.isEmpty {
+                // Config syntax, not copy: identical on every locale.
+                Text(verbatim: "cursor-style = bar\nfont-thicken = false")
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(Color(.placeholderText))
+                    // Matches UITextView's default textContainerInset so placeholder aligns with typed text.
+                    .padding(.top, 8 + inset)
+                    .padding(.leading, 5 + inset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
+        .accessibilityLabel("Custom Configuration")
     }
 }
 
-/// A configuration file drawn as a code block: a title strip naming the
-/// file with a line count and a Copy control, the contents beneath in
-/// monospace, scrolling sideways so long values never wrap and the file
-/// reads as it would in an editor.
+/// Read-only preview of the generated Ghostty config for new tabs, refreshing on theme, font size, or custom-line changes.
+struct RenderedConfigurationView: View {
+    var scrollsLines = false
+
+    @ObservedObject private var theme = AppTheme.shared
+    @AppStorage(TerminalFontSize.key) private var terminalFontSize = TerminalFontSize.default
+    @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var renderedContents: String {
+        _ = customConfiguration
+        return GhosttyAppConfiguration.renderedConfig(for: colorScheme == .dark ? .dark : .light)
+    }
+
+    var body: some View {
+        ConfigurationFileView(contents: renderedContents, scrollsLines: scrollsLines)
+            // Reading `terminalFontSize` and `theme` forces SwiftUI to re-render when either changes.
+            .id("\(terminalFontSize)-\(theme.selection.lightName ?? "")-\(theme.selection.darkName ?? "")")
+    }
+}
+
+/// Monospace code-block viewer with a header strip (filename, line count, Copy) and horizontal scrolling.
 struct ConfigurationFileView: View {
     let contents: String
-    /// The lines scroll under a header that stays put (the Mac's pane,
-    /// where the file has a fixed height); otherwise the whole view is as
-    /// tall as the file and the page around it scrolls.
+    /// Scrolls lines under a fixed header (Mac pane); otherwise expands vertically inside the parent scroll view.
     var scrollsLines = false
 
     private var lines: [String] {
@@ -116,7 +109,6 @@ struct ConfigurationFileView: View {
                     .font(DS.Font.captionEmphasis)
                     .foregroundColor(.secondary)
                     .accessibilityHidden(true)
-                // A file name, not copy: the same on every locale.
                 Text(verbatim: "ghostty.conf")
                     .font(DS.Font.captionEmphasis)
                     .foregroundColor(.secondary)
@@ -127,9 +119,7 @@ struct ConfigurationFileView: View {
                 .font(DS.Font.caption)
                 .foregroundColor(Color.secondary.opacity(0.7))
                 Spacer()
-                // One label, never swapped: "Copied" with a checkmark is a
-                // different height than "Copy", and the swap nudged the
-                // whole section. The confirmation is the indicator.
+                // Keep label constant so swapping text doesn't shift height; CopiedIndicator confirms.
                 Button(action: copy) {
                     Label("Copy", systemImage: "doc.on.doc")
                         .font(DS.Font.captionEmphasis)
@@ -151,19 +141,16 @@ struct ConfigurationFileView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
-    /// The numbered lines, scrolling sideways for a long one.
     private func numberedLines(_ lines: [String]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: DS.Padding.m) {
-                // Line numbers: right-aligned, dimmer than the text.
                 VStack(alignment: .trailing, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
                         Text(verbatim: "\(index + 1)")
                             .foregroundColor(Color.secondary.opacity(0.5))
                     }
                 }
-                // A gutter of bare numbers read one by one is noise; the
-                // lines themselves carry the file.
+                // Gutter numbers are noise for VoiceOver; the code lines carry the content.
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
@@ -183,8 +170,6 @@ struct ConfigurationFileView: View {
     }
 }
 
-/// One `key = value` line, the key tinted so the file scans like code; a
-/// line that is not of that shape (a comment, a blank) is drawn as it is.
 private struct ConfigurationLine: View {
     let text: String
 

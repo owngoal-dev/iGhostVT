@@ -152,31 +152,31 @@ func (s *Server) applyEndpointLocked(endpoint, how string) error {
 	}
 
 	config, err := dir.LoadConfig()
-	switch {
-	case err != nil:
-		s.log.Print(ready)
-		s.log.Printf("warning: %s cannot be read (%v)", dir.ConfigPath(), err)
-	case config == nil:
-		s.log.Print(ready)
-		s.log.Printf("warning: %s was deleted, and with it the relay's private key. Devices that imported it keep working; "+
-			"to set up another device, run `ighostvt-relay rotate`, which makes a new key — every device then imports the new file", dir.ConfigPath())
-	case !store.Matches(config, relay):
-		s.log.Print(ready)
-		s.log.Printf("warning: %s does not carry this relay's key; run `ighostvt-relay rotate` to make a matching pair", dir.ConfigPath())
-	case config.Endpoint != endpoint || config.Name != name:
-		was := config.Endpoint
+	matched := err == nil && config != nil && store.Matches(config, relay)
+	var endpointWarning string
+	if matched && (config.Endpoint != endpoint || config.Name != name) {
+		if config.Endpoint != endpoint {
+			endpointWarning = fmt.Sprintf("warning: the endpoint changed from %s to %s. The key is the same, but every device has to import the configuration again", config.Endpoint, endpoint)
+		}
 		config.Endpoint = endpoint
 		config.Name = name
 		if err := dir.SaveConfig(config); err != nil {
 			return err
 		}
-		s.log.Print(ready)
-		if was != endpoint {
-			s.log.Printf("warning: the endpoint changed from %s to %s. The key is the same, but every device has to import the configuration again", was, endpoint)
-		}
-		s.log.Printf("ighostvt-relay: save the config with:\n    %s", SaveCommand)
+	}
+	s.log.Print(ready)
+	switch {
+	case err != nil:
+		s.log.Printf("warning: %s cannot be read (%v)", dir.ConfigPath(), err)
+	case config == nil:
+		s.log.Printf("warning: %s was deleted, and with it the relay's private key. Devices that imported it keep working; "+
+			"to set up another device, run `ighostvt-relay rotate`, which makes a new key — every device then imports the new file", dir.ConfigPath())
+	case !matched:
+		s.log.Printf("warning: %s does not carry this relay's key; run `ighostvt-relay rotate` to make a matching pair", dir.ConfigPath())
 	default:
-		s.log.Print(ready)
+		if endpointWarning != "" {
+			s.log.Print(endpointWarning)
+		}
 		s.log.Printf("ighostvt-relay: save the config with:\n    %s", SaveCommand)
 	}
 	return nil
@@ -217,10 +217,7 @@ func (s *Server) Rotate() (string, error) {
 	s.relayKey = pub
 	s.keyGen++
 	s.endpoint = endpoint
-	hosts := make([]*hostConn, 0, len(s.hosts))
-	for _, h := range s.hosts {
-		hosts = append(hosts, h)
-	}
+	hosts := s.snapshotHostsLocked()
 	s.mu.Unlock()
 	for _, h := range hosts {
 		s.dropHost(h)

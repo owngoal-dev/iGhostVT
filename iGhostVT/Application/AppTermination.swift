@@ -5,18 +5,27 @@
 
 import UIKit
 
-/// The one way the app ends itself on the Mac: AppKit's `terminate:`, so
-/// `applicationWillTerminate` runs exactly as it does for ⌘Q — idle shells
-/// die, running ones stay in the daemon, the launch agent exits when it
-/// holds nothing. Reached through the ObjC runtime because a Catalyst
-/// target cannot import AppKit. iOS has no AppKit to ask and leaves for the
-/// home screen first (`QuietExit`).
+/// Terminates cleanly via AppKit on Catalyst (running `applicationWillTerminate`),
+/// or suspends to the home screen before `exit` on iOS so it doesn't look like a crash.
 enum AppTermination {
+    private static let suspendAnimation: TimeInterval = 1
+
     @MainActor
     static func terminate() {
-        guard let appClass = NSClassFromString("NSApplication") as? NSObject.Type,
-              let app = appClass.perform(NSSelectorFromString("sharedApplication"))?.takeUnretainedValue() as? NSObject
-        else { return QuietExit.run() }
-        _ = app.perform(NSSelectorFromString("terminate:"), with: nil)
+        #if targetEnvironment(macCatalyst)
+            if let app = CatalystWindowChrome.nsApplication {
+                _ = app.perform(NSSelectorFromString("terminate:"), with: nil)
+                return
+            }
+        #endif
+        let application = UIApplication.shared
+        // Background task prevents iOS from freezing the process before exit runs.
+        let task = application.beginBackgroundTask()
+        // Private UIApplication `suspend` selector borrowed from NSXPCConnection.
+        application.perform(#selector(NSXPCConnection.suspend))
+        DispatchQueue.main.asyncAfter(deadline: .now() + suspendAnimation) {
+            application.endBackgroundTask(task)
+            exit(EXIT_SUCCESS)
+        }
     }
 }

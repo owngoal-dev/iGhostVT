@@ -73,7 +73,14 @@ check(KeyChord("return", .command).rejection, nil, "⌘ and Return")
 check(KeyChord("delete", .option).rejection, nil, "⌥ and Delete")
 check(KeyChord("f5", []).rejection, nil, "a function key needs nothing")
 check(KeyChord("f5", .shift).rejection, nil, "nor minds Shift")
-check(KeyChord("\u{1B}", .command).rejection, .unsupportedKey, "Escape")
+for (label, modifiers) in [
+    ("bare", M()), ("shift", M.shift), ("ctrl", M.control),
+    ("option", M.option), ("cmd", M.command), ("all modifiers", M.all),
+] {
+    check(KeyChord("\u{1B}", modifiers).rejection, .unsupportedKey, "Escape (\(label))")
+}
+check(KeyChord.namedKeys["escape"], nil, "escape is not a bindable named key")
+check(KeyChord(stored: "cmd+escape"), nil, "stored cmd+escape is rejected")
 check(KeyChord("\u{F704}", .command).rejection, .unsupportedKey, "a key AppKit spells in its private range")
 check(KeyChord("UIKeyInputUpArrow", .command).rejection, .unsupportedKey, "a key spelled UIKit's way is no name")
 check(KeyChord("f13", .command).rejection, .unsupportedKey, "a function key past the twelfth")
@@ -132,6 +139,23 @@ check(
     ["cmd+t", "cmd+n", "cmd+w", "cmd++", "cmd+=", "cmd+f"],
     "a stored key a person could not have assigned is ignored",
 )
+check(
+    resolve(custom: ["find": KeyChord("\u{1B}", .command)]),
+    ["cmd+t", "cmd+n", "cmd+w", "cmd++", "cmd+=", "cmd+f"],
+    "Escape cannot be bound as a shortcut chord",
+)
+check(
+    resolve(custom: ["find": KeyChord("\u{1B}", [])]),
+    ["cmd+t", "cmd+n", "cmd+w", "cmd++", "cmd+=", "cmd+f"],
+    "bare Escape cannot be bound as a shortcut chord",
+)
+if let storedEscape = KeyChord(stored: "cmd+\u{1B}") {
+    check(
+        resolve(custom: ["find": storedEscape]),
+        ["cmd+t", "cmd+n", "cmd+w", "cmd++", "cmd+=", "cmd+f"],
+        "a stored Escape chord is never bound when resolving shortcuts",
+    )
+}
 check(
     resolve(off: ["find"], custom: ["find": KeyChord("w", .command)]),
     ["cmd+t", "cmd+n", "cmd+w", "cmd++", "cmd+=", nil],

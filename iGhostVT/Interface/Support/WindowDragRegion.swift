@@ -6,12 +6,7 @@
 import SwiftUI
 import UIKit
 
-/// A surface that moves the Mac window when dragged — the title bar's job,
-/// done by the chrome that replaced it (the sidebar's top strip and footer,
-/// the top bar's background). Sits *behind* the real controls as a
-/// `background`, so a button above it still wins the press; only a drag that
-/// starts on bare chrome reaches it, and a double-click there does what a
-/// title bar's does. Inert everywhere but Catalyst.
+/// Background region that drags or double-clicks the Catalyst window from borderless chrome; inert on iOS.
 struct WindowDragRegion: UIViewRepresentable {
     func makeUIView(context _: Context) -> UIView {
         #if targetEnvironment(macCatalyst)

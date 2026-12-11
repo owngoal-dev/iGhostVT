@@ -3,12 +3,7 @@
 //  iGhostVT
 //
 
-/// The themes the iOS list opens on, out of the catalog's nearly five
-/// hundred: the best-known families, each with a light and a dark member
-/// where the catalog has one. Picked by the VS Code Marketplace installs of
-/// each family's theme and the GitHub stars of its project (2026-10-12),
-/// with the Apple, One and Tokyo Night families kept whatever they ranked.
-/// The rest stay one Show All away, and search always covers everything.
+/// Curated shortlist shown initially in the iOS theme picker; Show All and search cover the full catalog.
 enum ThemeShortlist {
     static let names: Set<String> = [
         // Apple, and Xcode beside it

@@ -1,80 +1,35 @@
 import SwiftUI
 import UIKit
 
-/// The client's half of pairing, as setup pages: one field for the code
-/// the other device shows — the pairing starts as the sixth digit lands. A
-/// failure — a wrong code, a device not open for pairing — is an alert, and
-/// the field is cleared for another try; the host counts the tries.
-///
-/// Only a host Bonjour found on this network can be paired: a device that
-/// cannot be discovered here is not offered at all.
+/// Client pairing flow: enters the host's 6-digit code and automatically starts pairing on the sixth digit.
 struct RemotePairDeviceView: View {
     let host: DiscoveredRemoteHost
-    /// In a popover: no navigation bar, and clicking away is Cancel.
     var isPopover = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var code = ""
     @State private var isPairing = false
     @State private var paired: PairedRemoteHost?
-    /// Where the failure alert is presented: over this sheet, or the
-    /// popover's window on the Mac.
     @State private var window: UIWindow?
     @FocusState private var isCodeFocused: Bool
 
     var body: some View {
-        container
-            .background(WindowReader(window: $window))
-            .onAppear {
-                isCodeFocused = true
-            }
-    }
-
-    @ViewBuilder
-    private var container: some View {
-        if isPopover {
-            page.environment(\.setupPageIsCompact, true)
-        } else {
-            sheet
-        }
-    }
-
-    private var sheet: some View {
-        NavigationView {
+        SetupStepContainer(isPopover: isPopover, showsCancel: paired == nil) {
             page
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        if paired == nil {
-                            Button("Cancel") {
-                                dismiss()
-                            }
-                        }
-                    }
-                }
         }
-        .navigationViewStyle(.stack)
+        .background(WindowReader(window: $window))
+        .onAppear {
+            isCodeFocused = true
+        }
     }
 
-    /// Two steps: the code, then the outcome.
     @ViewBuilder
     private var page: some View {
         if let paired {
-            SetupPage(
-                symbol: "checkmark.circle.fill",
-                tint: .green,
-                title: String.localizedStringWithFormat(
-                    NSLocalizedString("Paired with “%@”", comment: "%@ is the device that just paired"),
-                    paired.displayName,
-                ),
+            SetupPage.paired(
+                deviceName: paired.displayName,
                 message: String(localized: "You can open terminals on it from New Tab."),
-            ) {
-                EmptyView()
-            } footer: {
-                SetupPrimaryButton(title: String(localized: "Done")) {
-                    dismiss()
-                }
-            }
+            ) { dismiss() }
         } else {
             SetupPage(
                 symbol: "lock.iphone",

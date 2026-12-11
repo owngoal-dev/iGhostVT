@@ -5,14 +5,7 @@
 
 import SwiftUI
 
-/// What a window shows once its last tab is closed, or when it opened with
-/// nothing to resume and New Session at Launch off (`SessionLaunch`).
-/// Closing everything is allowed — the window stays open, and the bar's `+`
-/// (or ⌘T) opens the next shell; this view offers nothing of its own.
-///
-/// A prompt glyph and a title, in the theme's text colour on the theme's
-/// background — the pane behind this view is the theme's background whatever
-/// the system scheme says, so the label colour would not do.
+/// Empty-window placeholder; uses theme colors directly because the backdrop ignores system color scheme.
 struct EmptyTabsView: View {
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -29,13 +22,9 @@ struct EmptyTabsView: View {
                 .foregroundColor(theme.foreground(for: colorScheme))
         }
         .padding(DS.Padding.xl)
-        // Greedy on purpose: with no tabs this view is the whole terminal
-        // column, and the top bar hangs off that column as a safe-area inset
-        // — its width is the column's width. Without this the column shrinks
-        // to the text's ideal size and drags the bar with it.
+        // Greedy frame keeps the top bar's safe-area inset spanning the full terminal column.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
-            // Regular width only: on a phone the bottom bar owns that edge.
             if horizontalSizeClass == .regular {
                 Text("OwnGoal Studio × AI")
                     .font(DS.Font.caption)

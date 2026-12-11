@@ -3,8 +3,6 @@
 //  iGhostVT
 //
 
-import Foundation
-
 enum Zmodem {
     static let ZPAD: UInt8 = 0x2A
     static let ZDLE: UInt8 = 0x18
@@ -165,6 +163,13 @@ struct ZmodemEncoder {
         return enc.out
     }
 
+    static func positionHeader(_ type: ZFrameType, offset: UInt64, binary: Bool = false) -> [UInt8] {
+        let position = ZHeader.position(UInt32(truncatingIfNeeded: offset))
+        return binary
+            ? bin32Header(type, position.0, position.1, position.2, position.3)
+            : hexHeader(type, position.0, position.1, position.2, position.3)
+    }
+
     static func cancelSequence() -> [UInt8] {
         [UInt8](repeating: Zmodem.ZDLE, count: 8) + [UInt8](repeating: 0x08, count: 8)
     }
@@ -211,12 +216,6 @@ final class ZmodemParser {
     private var crcNeeded = 0
 
     func feed(_ data: [UInt8]) {
-        for byte in data {
-            consume(byte)
-        }
-    }
-
-    func feed(_ data: Data) {
         for byte in data {
             consume(byte)
         }
@@ -342,8 +341,7 @@ final class ZmodemParser {
             bytes.append((hexNibbles[index] << 4) | hexNibbles[index + 1])
             index += 2
         }
-        let crc = (UInt16(bytes[5]) << 8) | UInt16(bytes[6])
-        guard ZmodemCRC.crc16(bytes[0 ..< 5]) == crc else {
+        guard Self.verifyCRC(bytes[0 ..< 5], against: bytes[5 ..< 7], crc32: false) else {
             onEvent(.badCRC)
             state = .idle
             return
@@ -366,23 +364,10 @@ final class ZmodemParser {
 
     private func finishBinaryHeader() {
         let body = Array(headerBytes[0 ..< 5])
-        if headerCRC32 {
-            var received: UInt32 = 0
-            for index in 0 ..< 4 {
-                received |= UInt32(headerBytes[5 + index]) << (8 * index)
-            }
-            guard ZmodemCRC.crc32(body) == received else {
-                onEvent(.badCRC)
-                state = .idle
-                return
-            }
-        } else {
-            let received = (UInt16(headerBytes[5]) << 8) | UInt16(headerBytes[6])
-            guard ZmodemCRC.crc16(body) == received else {
-                onEvent(.badCRC)
-                state = .idle
-                return
-            }
+        guard Self.verifyCRC(body, against: headerBytes[5...], crc32: headerCRC32) else {
+            onEvent(.badCRC)
+            state = .idle
+            return
         }
         emitHeader(body, crc32: headerCRC32)
     }
@@ -441,18 +426,7 @@ final class ZmodemParser {
         }
         crcBytes.append(decoded.value)
         guard crcBytes.count == crcNeeded else { return }
-        let payload = subpacketData + [subpacketEnd.rawValue]
-        let ok: Bool
-        if subpacketCRC32 {
-            var received: UInt32 = 0
-            for index in 0 ..< 4 {
-                received |= UInt32(crcBytes[index]) << (8 * index)
-            }
-            ok = ZmodemCRC.crc32(payload) == received
-        } else {
-            let received = (UInt16(crcBytes[0]) << 8) | UInt16(crcBytes[1])
-            ok = ZmodemCRC.crc16(payload) == received
-        }
+        let ok = Self.verifyCRC(subpacketData + [subpacketEnd.rawValue], against: crcBytes[...], crc32: subpacketCRC32)
         if ok {
             onEvent(.data(bytes: subpacketData, end: subpacketEnd))
         } else {
@@ -463,6 +437,19 @@ final class ZmodemParser {
         } else {
             state = .idle
         }
+    }
+
+    private static func verifyCRC(_ payload: some Sequence<UInt8>, against crc: ArraySlice<UInt8>, crc32: Bool) -> Bool {
+        let base = crc.startIndex
+        if crc32 {
+            var received: UInt32 = 0
+            for index in 0 ..< 4 {
+                received |= UInt32(crc[base + index]) << (8 * index)
+            }
+            return ZmodemCRC.crc32(payload) == received
+        }
+        let received = (UInt16(crc[base]) << 8) | UInt16(crc[base + 1])
+        return ZmodemCRC.crc16(payload) == received
     }
 
     private struct Decoded {
@@ -541,21 +528,13 @@ struct ZmodemDetector {
     }
 
     private static func locateTrigger(_ bytes: [UInt8]) -> (index: Int, trigger: Trigger)? {
-        let d = findSubarray(bytes, download)
-        let u = findSubarray(bytes, upload)
+        let d = ZmodemStreamScanner.index(of: download, in: bytes)
+        let u = ZmodemStreamScanner.index(of: upload, in: bytes)
         switch (d, u) {
         case let (d?, u?): return d <= u ? (d, .download) : (u, .upload)
         case let (d?, nil): return (d, .download)
         case let (nil, u?): return (u, .upload)
         default: return nil
         }
-    }
-
-    private static func findSubarray(_ haystack: [UInt8], _ needle: [UInt8]) -> Int? {
-        guard needle.count <= haystack.count else { return nil }
-        for start in 0 ... (haystack.count - needle.count) where Array(haystack[start ..< start + needle.count]) == needle {
-            return start
-        }
-        return nil
     }
 }

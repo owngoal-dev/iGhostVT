@@ -6,22 +6,18 @@
 import UIKit
 import XPC
 
-/// Where a Mac's own update stands, as its `ighostvtd-io` reports it
-/// (`iGhostVTOperation.hostUpdate`).
+/// Status of a Mac's self-update (`iGhostVTOperation.hostUpdate`).
 struct HostUpdateStatus: Sendable {
     var state: HostUpdateState
     var installedVersion: String
     var latestVersion: String?
     var progress: Double?
     var message: String?
-    /// The hello was refused: the host runs another release line, and
-    /// `installedVersion` is only that line (`RemoteAccess.wireVersion`).
+    /// Hello was refused due to a release-line mismatch; `installedVersion` holds that line.
     var isOtherLine = false
 }
 
-/// One `hostUpdate` over a link of its own — this Mac's daemon, or a paired
-/// device's — and the answer. The daemon never waits on the work, so every
-/// ask is short; a client follows a check or an install by asking again.
+/// One-shot `hostUpdate` client and status polling helper.
 enum HostUpdateClient {
     static func ask(
         at endpoint: DaemonEndpoint,
@@ -30,124 +26,85 @@ enum HostUpdateClient {
         cancel: Bool = false,
         timeout: TimeInterval = 15,
     ) async -> HostUpdateStatus? {
-        await withCheckedContinuation { continuation in
-            ask(at: endpoint, check: check, install: install, cancel: cancel, timeout: timeout) {
-                continuation.resume(returning: $0)
-            }
-        }
-    }
-
-    private static func ask(
-        at endpoint: DaemonEndpoint,
-        check: Bool,
-        install: Bool,
-        cancel: Bool,
-        timeout: TimeInterval,
-        completion: @escaping @Sendable (HostUpdateStatus?) -> Void,
-    ) {
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.client.update", qos: .userInitiated)
-        let finished = AnswerOnce(completion)
-        guard let connection = endpoint.makeLink(queue: queue) else {
-            finished.finish(nil)
-            return
-        }
-        connection.activate { event in
-            if case .lost = event, finished.finish(nil) {
-                connection.cancel()
-            }
-        }
-        queue.asyncAfter(deadline: .now() + timeout) {
-            if finished.finish(nil) {
-                connection.cancel()
-            }
-        }
-        connection.send(XPCDaemonTransport.makeMessage(.hello)) { reply in
-            guard XPCDaemonTransport.replyCode(of: reply) == .success else {
-                // Another release line: say so, rather than "no answer".
-                var refusal: HostUpdateStatus?
-                if XPCDaemonTransport.replyCode(of: reply) == .unsupportedVersion,
-                   case let .remote(hostID) = endpoint
-                {
-                    let theirs = xpc_dictionary_get_string(reply, iGhostVTWireKey.appVersion).map { String(cString: $0) } ?? ""
-                    let name = PairedRemoteHostStore.host(id: hostID)?.displayName
-                    refusal = HostUpdateStatus(
-                        state: .unsupported,
-                        installedVersion: theirs,
-                        message: RemoteVersionText.mismatch(theirs: theirs, name: name),
-                        isOtherLine: true,
-                    )
+        await endpoint.request(
+            .hostUpdate,
+            queueLabel: "wiki.qaq.ighostvt.client.update",
+            timeout: timeout,
+            configure: { request in
+                if check {
+                    xpc_dictionary_set_bool(request, iGhostVTWireKey.updateCheck, true)
                 }
-                if finished.finish(refusal) {
-                    connection.cancel()
+                if install {
+                    xpc_dictionary_set_bool(request, iGhostVTWireKey.updateInstall, true)
                 }
-                return
-            }
-            let request = XPCDaemonTransport.makeMessage(.hostUpdate)
-            if check {
-                xpc_dictionary_set_bool(request, iGhostVTWireKey.updateCheck, true)
-            }
-            if install {
-                xpc_dictionary_set_bool(request, iGhostVTWireKey.updateInstall, true)
-            }
-            if cancel {
-                xpc_dictionary_set_bool(request, iGhostVTWireKey.updateCancel, true)
-            }
-            connection.send(request) { reply in
-                connection.cancel()
-                finished.finish(status(in: reply))
-            }
-        }
-    }
-
-    private static func status(in reply: xpc_object_t) -> HostUpdateStatus? {
-        guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
-              XPCDaemonTransport.replyCode(of: reply) == .success,
-              let state = string(iGhostVTWireKey.updateState, in: reply).flatMap(HostUpdateState.init(rawValue:))
-        else { return nil }
-        return HostUpdateStatus(
-            state: state,
-            installedVersion: string(iGhostVTWireKey.appVersion, in: reply) ?? "",
-            latestVersion: string(iGhostVTWireKey.updateVersion, in: reply),
-            progress: xpc_dictionary_get_value(reply, iGhostVTWireKey.updateProgress)
-                .map { Double(min(xpc_uint64_get_value($0), 1000)) / 1000 },
-            message: string(iGhostVTWireKey.errorMessage, in: reply),
+                if cancel {
+                    xpc_dictionary_set_bool(request, iGhostVTWireKey.updateCancel, true)
+                }
+            },
+            onHelloFailure: { reply in
+                guard XPCWire.replyCode(of: reply) == .unsupportedVersion, endpoint.isRemote else { return nil }
+                let theirs = XPCWire.string(iGhostVTWireKey.appVersion, in: reply) ?? ""
+                return HostUpdateStatus(
+                    state: .unsupported,
+                    installedVersion: theirs,
+                    message: RemoteVersionText.mismatch(theirs: theirs, name: endpoint.remoteHostName),
+                    isOtherLine: true,
+                )
+            },
+            decode: status(in:),
         )
     }
 
-    private static func string(_ key: String, in reply: xpc_object_t) -> String? {
-        xpc_dictionary_get_string(reply, key).map { String(cString: $0) }
+    /// Polls `endpoint` until `isSettled` returns true, `shouldContinue` turns false, or two consecutive asks fail.
+    @MainActor
+    static func follow(
+        _ first: HostUpdateStatus?,
+        at endpoint: DaemonEndpoint,
+        interval: () -> UInt64 = { 700_000_000 },
+        shouldContinue: () -> Bool,
+        isSettled: (HostUpdateStatus) -> Bool = { !$0.state.isBusy },
+        onUpdate: (HostUpdateStatus) -> Void,
+    ) async -> HostUpdateStatus? {
+        var status = first
+        var misses = 0
+        while shouldContinue() {
+            if let status, isSettled(status) {
+                return status
+            }
+            if let status {
+                misses = 0
+                onUpdate(status)
+            } else {
+                misses += 1
+                if misses >= 2 {
+                    return nil
+                }
+            }
+            try? await Task.sleep(nanoseconds: interval())
+            guard shouldContinue() else { break }
+            status = await ask(at: endpoint)
+        }
+        return nil
+    }
+
+    private static func status(in reply: xpc_object_t) -> HostUpdateStatus? {
+        guard XPCWire.replyCode(of: reply) == .success,
+              let state = XPCWire.string(iGhostVTWireKey.updateState, in: reply).flatMap(HostUpdateState.init(rawValue:))
+        else { return nil }
+        return HostUpdateStatus(
+            state: state,
+            installedVersion: XPCWire.string(iGhostVTWireKey.appVersion, in: reply) ?? "",
+            latestVersion: XPCWire.string(iGhostVTWireKey.updateVersion, in: reply),
+            progress: xpc_dictionary_get_value(reply, iGhostVTWireKey.updateProgress)
+                .map { Double(min(xpc_uint64_get_value($0), 1000)) / 1000 },
+            message: XPCWire.string(iGhostVTWireKey.errorMessage, in: reply),
+        )
     }
 }
 
-/// The reply, the link's loss and the timeout race; the first one answers.
-private final class AnswerOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var completion: (@Sendable (HostUpdateStatus?) -> Void)?
-
-    init(_ completion: @escaping @Sendable (HostUpdateStatus?) -> Void) {
-        self.completion = completion
-    }
-
-    @discardableResult
-    func finish(_ value: HostUpdateStatus?) -> Bool {
-        lock.lock()
-        let completion = completion
-        self.completion = nil
-        lock.unlock()
-        guard let completion else { return false }
-        completion(value)
-        return true
-    }
-}
-
-/// Check for Updates for a Mac — this one from the menu, a paired one from
-/// Settings — as alerts: what the check found, a confirmation before
-/// anything is replaced, the download's progress, and how it ended. The Mac
-/// does the work (`MacUpdater`); this only asks and shows.
+/// Interactive alert flow for checking and installing a Mac self-update (`MacUpdater`).
 @MainActor
 final class HostUpdateFlow {
-    /// The run in flight, by endpoint: asking again joins nothing, it is
-    /// refused while one is up.
     private static var running: Set<String> = []
 
     private let endpoint: DaemonEndpoint
@@ -159,9 +116,6 @@ final class HostUpdateFlow {
     private var content: AlertViewController.Content?
     private var isCancelled = false
 
-    /// `unsupported` takes over when the Mac cannot update itself (the
-    /// menu falls back to downloading the zip); without it, that is said
-    /// in an alert. `finished` runs once, however it ends.
     static func run(
         endpoint: DaemonEndpoint,
         in window: UIWindow?,
@@ -171,11 +125,7 @@ final class HostUpdateFlow {
         let key = Self.key(endpoint)
         guard !running.contains(key) else { return }
         running.insert(key)
-        var name: String?
-        if case let .remote(hostID) = endpoint {
-            name = PairedRemoteHostStore.host(id: hostID)?.displayName
-        }
-        let flow = HostUpdateFlow(endpoint: endpoint, hostName: name, window: window, unsupported: unsupported) {
+        let flow = HostUpdateFlow(endpoint: endpoint, hostName: endpoint.remoteHostName, window: window, unsupported: unsupported) {
             running.remove(key)
             finished()
         }
@@ -332,33 +282,15 @@ final class HostUpdateFlow {
         ))
     }
 
-    /// Asks again until the state settles, keeping the progress alert in
-    /// step. Nil when the host stops answering (two misses in a row).
     private func follow(_ first: HostUpdateStatus?) async -> HostUpdateStatus? {
-        var status = first
-        var misses = 0
-        while !isCancelled {
-            if let status, !status.state.isBusy {
-                return status
-            }
-            if let status {
-                misses = 0
-                show(status)
-            } else {
-                misses += 1
-                if misses >= 2 {
-                    return nil
-                }
-            }
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            status = await HostUpdateClient.ask(at: endpoint)
-        }
-        return status
+        await HostUpdateClient.follow(
+            first,
+            at: endpoint,
+            shouldContinue: { !self.isCancelled },
+            onUpdate: { self.show($0) },
+        )
     }
 
-    /// Asks for half a minute, while the helper restarts, until the host
-    /// reports `version` as installed; the last answer otherwise (nil when
-    /// none came).
     private func settledVersion(_ version: String) async -> HostUpdateStatus? {
         var last: HostUpdateStatus?
         for _ in 0 ..< 15 where !isCancelled {
@@ -482,9 +414,6 @@ final class HostUpdateFlow {
     }
 
     static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
+        UIApplication.shared.connectedWindows.first(where: \.isKeyWindow)
     }
 }

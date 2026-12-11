@@ -3,8 +3,6 @@
 //  iGhostVT
 //
 
-import Foundation
-
 enum ZmodemCRC {
     private static let table16: [UInt16] = {
         var table = [UInt16](repeating: 0, count: 256)
@@ -18,15 +16,10 @@ enum ZmodemCRC {
         return table
     }()
 
-    @inline(__always)
-    static func update16(_ crc: UInt16, _ byte: UInt8) -> UInt16 {
-        (crc << 8) ^ table16[Int((crc >> 8) ^ UInt16(byte)) & 0xFF]
-    }
-
     static func crc16(_ bytes: some Sequence<UInt8>) -> UInt16 {
         var crc: UInt16 = 0
         for byte in bytes {
-            crc = update16(crc, byte)
+            crc = (crc << 8) ^ table16[Int((crc >> 8) ^ UInt16(byte)) & 0xFF]
         }
         return crc
     }
@@ -43,15 +36,10 @@ enum ZmodemCRC {
         return table
     }()
 
-    @inline(__always)
-    static func update32(_ crc: UInt32, _ byte: UInt8) -> UInt32 {
-        (crc >> 8) ^ table32[Int((crc ^ UInt32(byte)) & 0xFF)]
-    }
-
     static func crc32(_ bytes: some Sequence<UInt8>) -> UInt32 {
         var crc: UInt32 = 0xFFFF_FFFF
         for byte in bytes {
-            crc = update32(crc, byte)
+            crc = (crc >> 8) ^ table32[Int((crc ^ UInt32(byte)) & 0xFF)]
         }
         return crc ^ 0xFFFF_FFFF
     }

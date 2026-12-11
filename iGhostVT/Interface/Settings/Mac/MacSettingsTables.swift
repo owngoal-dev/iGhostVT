@@ -7,10 +7,7 @@ import SwiftUI
 
 #if targetEnvironment(macCatalyst)
 
-    /// A Mac table's frame: the content on the text background, a hairline
-    /// border, rows that alternate their fill. The panes that list many
-    /// things (shortcuts, licenses) draw their rows in one of these rather
-    /// than as an iOS grouped list.
+    /// Bordered Mac-style table container on `systemBackground`.
     struct MacTableFrame<Content: View>: View {
         @ViewBuilder let content: () -> Content
 
@@ -25,21 +22,14 @@ import SwiftUI
         }
     }
 
-    /// The fill of the row at `index`: every other row is tinted.
+    /// Alternating row fill for Mac settings tables.
     enum MacTableStripe {
         static func color(_ index: Int) -> Color {
             index.isMultiple(of: 2) ? .clear : Color(.secondarySystemBackground).opacity(0.6)
         }
     }
 
-    private func stripe(_ index: Int) -> Color {
-        MacTableStripe.color(index)
-    }
-
-    /// Every shortcut as a table row: a checkmark (on or off), what the
-    /// shortcut does, and its keys, which a click records anew — grouped
-    /// the way the menu groups them. Unchecked, the key reaches the program
-    /// in the terminal.
+    /// Table of shortcuts grouped by menu section; unchecked keys pass through to the terminal.
     struct MacShortcutsPane: View {
         @StateObject private var model = MacShortcutsModel()
 
@@ -58,7 +48,7 @@ import SwiftUI
                                 let shortcuts = KeyShortcuts.listed(in: group)
                                 ForEach(Array(shortcuts.enumerated()), id: \.element.id) { index, shortcut in
                                     row(shortcut)
-                                        .background(stripe(index))
+                                        .background(MacTableStripe.color(index))
                                 }
                             }
                         }
@@ -160,8 +150,7 @@ import SwiftUI
         }
     }
 
-    /// Every license the app ships under: the components in a table on the
-    /// leading side, the selected one's text beside it.
+    /// Master-detail license browser for the Mac About pane.
     struct MacLicensesBrowser: View {
         @State private var selectedID: String? = LicenseCatalog.entries.first?.id
 
@@ -211,7 +200,7 @@ import SwiftUI
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, DS.Padding.m)
                 .padding(.vertical, DS.Padding.xs + 2)
-                .background(isSelected ? Color.accentColor : stripe(index))
+                .background(isSelected ? Color.accentColor : MacTableStripe.color(index))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -221,56 +210,19 @@ import SwiftUI
         }
     }
 
-    /// The user's own ghostty lines in an editor, and the whole file every
-    /// new terminal opens with under it — the iPad page's two sections, laid
-    /// out as a Mac pane.
+    /// Mac pane for editing custom Ghostty lines and previewing the rendered config.
     struct MacConfigurationPane: View {
-        @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
-        @ObservedObject private var theme = AppTheme.shared
-        @AppStorage(TerminalFontSize.key) private var terminalFontSize = TerminalFontSize.default
-        @Environment(\.colorScheme) private var colorScheme
-
         var body: some View {
             VStack(alignment: .leading, spacing: DS.Padding.m) {
                 Text("Custom Configuration")
                     .font(DS.Font.labelEmphasis)
                 MacTableFrame {
-                    // `TextEditor` has no switch for smart quotes and dashes,
-                    // so the binding straightens them as they arrive.
-                    TextEditor(text: Binding(
-                        get: { customConfiguration },
-                        set: { customConfiguration = GhosttyAppConfiguration.straighteningPunctuation($0) },
-                    ))
-                    .font(.system(.footnote, design: .monospaced))
-                    .disableAutocorrection(true)
-                    .padding(DS.Padding.xs)
-                    .overlay(alignment: .topLeading) {
-                        if customConfiguration.isEmpty {
-                            // Config syntax, not copy: the same on every locale.
-                            Text(verbatim: "cursor-style = bar\nfont-thicken = false")
-                                .font(.system(.footnote, design: .monospaced))
-                                .foregroundColor(Color(.placeholderText))
-                                .padding(.top, 8 + DS.Padding.xs)
-                                .padding(.leading, 5 + DS.Padding.xs)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityLabel("Custom Configuration")
+                    CustomConfigurationEditor(inset: DS.Padding.xs)
                 }
                 .frame(height: 110)
                 MacSettingsNote("Only new tabs load the changed configuration.")
                 MacTableFrame {
-                    // The header stays; only the lines scroll.
-                    ConfigurationFileView(
-                        contents: GhosttyAppConfiguration.renderedConfig(
-                            for: colorScheme == .dark ? .dark : .light,
-                        ),
-                        scrollsLines: true,
-                    )
-                    // `terminalFontSize` and `theme` are what the file is
-                    // made of; a read here re-renders on their change.
-                    .id("\(terminalFontSize)-\(theme.selection.lightName ?? "")-\(theme.selection.darkName ?? "")")
+                    RenderedConfigurationView(scrollsLines: true)
                 }
             }
             .padding(DS.Padding.xl)

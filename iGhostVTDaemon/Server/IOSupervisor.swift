@@ -2,85 +2,30 @@ import Darwin
 import Dispatch
 import XPC
 
-/// A client of the proxy as the supervisor sees it: a peer id, a place to
-/// deliver events, and a connection that can be held back or cut.
 protocol IOPeer: AnyObject {
     var peerID: UInt64 { get }
     func deliver(event: xpc_object_t)
-    /// Stops taking the client's messages until `resume`. Balanced: a
-    /// second `suspend` before the `resume` is a no-op, and so is a
-    /// `resume` with nothing suspended.
+    /// Balanced suspend/resume: repeated calls are no-ops.
     func suspend()
     func resume()
     func cutConnection(reason: String)
 }
 
-/// Owns the `ighostvtd-io` child and the socket to it.
-///
-/// The proxy exists so that `ighostvtd` — a launchd job under a 6 MB jetsam
-/// limit on the device — holds nothing: every PTY, replay buffer, and shell
-/// belongs to the child, which launchd never sized. What passes through
-/// here is forwarded verbatim (`IOWire`); the one field the supervisor
-/// reads is the operation code, to notice a `shutdown`.
-///
-/// Two things are policed on the way through, because an unbounded queue
-/// anywhere in this process is the jetsam all over again:
-///
-/// - **Output toward a peer** is counted until libxpc reports it sent
-///   (`xpc_connection_send_barrier`). Past `pauseAboveByteCount` in flight,
-///   the socket is not read — it fills, and the io side stops draining its
-///   PTYs, so a shell writing to a client that is not reading blocks the
-///   way it would on a real terminal. A peer that stays congested for
-///   `peerCongestionGrace` *without taking a byte* — the app suspended in
-///   the background — is cut instead (output reaching it pushes the
-///   deadline back: `ighostvtd-remote` relaying to a device over a slow
-///   link is congested for minutes on end and draining all the while, and
-///   cutting it dropped an `sz` mid-file): the app treats that as an interruption and reattaches when
-///   it returns, and the shell meanwhile writes into the replay buffer
-///   rather than waiting on it. The pause is one decision for the whole
-///   socket, so every peer holding output when it happens gets the timer:
-///   once paused nothing more is read, and a peer that never crossed its
-///   own threshold would otherwise hold the socket shut for good.
-/// - **Input toward the child** is what the socket has not taken yet
-///   (`IOChannel.pendingByteCount`). A paste arrives as back-to-back
-///   messages at mach speed and leaves at the socket's pace, so past
-///   `inputPauseAboveByteCount` every peer's connection is suspended —
-///   libxpc then holds the messages in the client — and resumed once the
-///   child has drained it below `inputResumeBelowByteCount`.
-///
-/// The child dying fails every pending reply, cuts every peer (their
-/// sessions died with the child, and a reconnect is how the app finds out),
-/// and respawns it, paced so a crash loop does not become a spin. An exit of
-/// 0 after a `shutdown` is the one exit that is ours to follow.
-///
-/// The daemon is demand-launched, and this is where it decides to leave:
-/// once no peer has been connected for `idleExitDelay`, the supervisor asks
-/// the child for that same `shutdown` itself. The child refuses while it
-/// holds a session — a shell someone is coming back for — and the question
-/// is asked again a delay later, so the last session ending is noticed
-/// without the child having to say so. A peer arriving while the answer is
-/// in flight takes the exit back: the child goes, a fresh one is spawned,
-/// and the proxy stays. While remote access is on, `ighostvtd-remote` holds
-/// a peer for as long as it runs, which is what keeps the daemon resident.
+/// Supervises `ighostvtd-io`, forwards XPC frames verbatim, enforces bidirectional memory backpressure
+/// (keeping `ighostvtd` under its 6 MB jetsam cap), and drives idle exit.
 final class IOSupervisor {
     static let pauseAboveByteCount = 1 << 20
     static let resumeBelowByteCount = 256 * 1024
     static let peerCongestionByteCount = 512 * 1024
     static let inputPauseAboveByteCount = 1 << 20
     static let inputResumeBelowByteCount = 256 * 1024
-    /// A variable only so the harness can shorten the wait it tests.
+    /// Mutable for test harnesses.
     static var peerCongestionGrace: DispatchTimeInterval = .seconds(10)
     static let respawnDelay: DispatchTimeInterval = .seconds(2)
-    /// How long the proxy waits with no peer before asking the child to
-    /// exit. A variable only so the harness can shorten it.
+    /// Mutable for test harnesses.
     static var idleExitDelay: DispatchTimeInterval = .seconds(30)
-    /// The peer id the supervisor's own `hello` and `shutdown` travel
-    /// under. The listener counts up from 1 and never reaches it.
+    /// Reserved peer id for supervisor-originated `hello`/`shutdown`.
     static let supervisorPeerID = UInt64.max
-    /// Apple's `POSIX_SPAWN_CLOEXEC_DEFAULT`, which the Swift overlay does
-    /// not surface: every descriptor not named in the file actions is
-    /// closed in the child. The socket is the only thing it inherits.
-    private static let closeOnExecByDefault: Int16 = 0x4000
 
     private struct PendingReply {
         var peer: UInt64
@@ -108,8 +53,7 @@ final class IOSupervisor {
     private var congestionTimers: [UInt64: DispatchSourceTimer] = [:]
     private(set) var isInputPaused = false
 
-    /// What follows the child's exit 0 after a `shutdown`: the process's
-    /// own exit, which the harness replaces to watch for it.
+    /// Overridable by test harnesses to observe clean shutdown exits.
     var onShutdownExit: () -> Void = {
         DaemonFileLog.flush()
         exit(EXIT_SUCCESS)
@@ -124,7 +68,6 @@ final class IOSupervisor {
         channel != nil
     }
 
-    /// The live child's pid, 0 between spawns.
     var childProcessID: pid_t {
         channel == nil ? 0 : childPID
     }
@@ -142,13 +85,10 @@ final class IOSupervisor {
         }
         idleTimer?.cancel()
         idleTimer = nil
-        // Someone came back while the child was being asked to leave: it
-        // may still go, but the proxy stays and spawns a fresh one.
+        // Cancel pending idle exit if a peer arrives while io is shutting down.
         shutdownRequested = false
     }
 
-    /// The peer's connection is gone. Its sessions stay in the child — a
-    /// detach, not a kill — but nothing may be delivered to it any more.
     func peerGone(_ peerID: UInt64) {
         peers.removeValue(forKey: peerID)
         pending = pending.filter { $0.value.peer != peerID }
@@ -177,15 +117,11 @@ final class IOSupervisor {
         timer.activate()
     }
 
-    /// No peer for `idleExitDelay`: ask the child to exit, under the
-    /// supervisor's own peer id. `sessionBusy` (or no child to ask) means
-    /// try again later; success means the child is about to exit 0, which
-    /// `pollExitStatus` follows unless a peer turned up meanwhile.
     private func requestIdleShutdown() {
         guard peers.isEmpty else { return }
         let ownPeer = SupervisorPeer()
-        forward(from: ownPeer, message: Self.composeRequest(.hello), wantsReply: true) { _ in }
-        forward(from: ownPeer, message: Self.composeRequest(.shutdown), wantsReply: true) { [weak self] reply in
+        forward(from: ownPeer, message: XPCMessage.request(.hello), wantsReply: true) { _ in }
+        forward(from: ownPeer, message: XPCMessage.request(.shutdown), wantsReply: true) { [weak self] reply in
             guard let self else { return }
             let code = xpc_dictionary_get_int64(reply, iGhostVTWireKey.code)
             guard code != iGhostVTReplyCode.success.rawValue else {
@@ -198,9 +134,6 @@ final class IOSupervisor {
         }
     }
 
-    /// Forwards a client message as-is. `completion` receives the child's
-    /// reply — or a reply this proxy composes when the child cannot answer
-    /// — and is never called when `wantsReply` is false.
     func forward(
         from peer: IOPeer,
         message: xpc_object_t,
@@ -209,7 +142,7 @@ final class IOSupervisor {
     ) {
         guard let channel else {
             if wantsReply {
-                completion(Self.composeFailure(.operationFailed, "The terminal helper is restarting. Try again."))
+                completion(XPCMessage.reply(.operationFailed, message: "The terminal helper is restarting. Try again."))
             }
             return
         }
@@ -224,19 +157,19 @@ final class IOSupervisor {
         }
         if !channel.send(.request, peer: peer.peerID, tag: tag, object: message), wantsReply {
             pending.removeValue(forKey: tag)
-            completion(Self.composeFailure(.invalidRequest, "Unable to reach the terminal helper. Try again."))
+            completion(XPCMessage.reply(.invalidRequest, message: "Unable to reach the terminal helper. Try again."))
         }
     }
 
     // MARK: - Flow control
 
-    /// `byteCount` of output was handed to libxpc for `peerID`.
     func willSend(_ byteCount: Int, to peerID: UInt64) {
         let held = (inFlight[peerID] ?? 0) + byteCount
         inFlight[peerID] = held
         totalInFlight += byteCount
         if totalInFlight > Self.pauseAboveByteCount {
             channel?.suspendReading()
+            // Arm every peer holding output so a sub-threshold stalled peer cannot lock the socket shut.
             for (id, bytes) in inFlight where bytes > 0 && congestionTimers[id] == nil {
                 startCongestionTimer(for: id)
             }
@@ -246,21 +179,16 @@ final class IOSupervisor {
         }
     }
 
-    /// libxpc reports the output sent: the kernel has it, the proxy no
-    /// longer does.
     func didSend(_ byteCount: Int, to peerID: UInt64) {
         guard let current = inFlight[peerID] else { return }
         let remaining = max(0, current - byteCount)
         inFlight[peerID] = remaining
         totalInFlight = max(0, totalInFlight - byteCount)
         reconsiderReading()
-        // While the socket stays paused, a peer still holding output is
-        // part of what holds it; its timer stands until it drains.
         if remaining == 0 || (remaining < Self.peerCongestionByteCount && channel?.isReadSuspended != true) {
             cancelCongestionTimer(for: peerID)
         } else if byteCount > 0 {
-            // Slow is not stuck: the grace counts from the last output the
-            // peer took.
+            // Reset deadline on progress so slow-draining relays are not cut mid-transfer.
             congestionTimers[peerID]?.schedule(deadline: .now() + Self.peerCongestionGrace)
         }
     }
@@ -271,7 +199,6 @@ final class IOSupervisor {
         }
     }
 
-    /// The mirror of `IOHost.updateOutputPause`, for the other direction.
     private var inputPauseCount = 0
     private var lastInputPauseLog: UInt64 = 0
 
@@ -281,11 +208,9 @@ final class IOSupervisor {
             for peer in peers.values {
                 peer.suspend()
             }
-            // A large upload pauses and resumes hundreds of times a
-            // second; one line per episode filled the log with them.
             inputPauseCount += 1
             let now = DispatchTime.now().uptimeNanoseconds
-            if now &- lastInputPauseLog >= 5_000_000_000 {
+            if now > lastInputPauseLog, now - lastInputPauseLog >= 5_000_000_000 {
                 lastInputPauseLog = now
                 DaemonFileLog.log(
                     "io not draining input (\(pending) bytes queued), peers suspended (\(inputPauseCount) time(s) since the last line)",
@@ -322,47 +247,10 @@ final class IOSupervisor {
     // MARK: - The child
 
     private func spawn() throws {
-        // A fresh child after an exit that was not followed: the idle
-        // question starts over, since nobody may be about to connect.
         defer { armIdleTimer() }
-        // The attempt, not the success: pacing keyed on the last child that
-        // came up lets a spawn that keeps failing retry without a pause.
+        // Record attempt time (not success) so repeated spawn failures still pace.
         lastSpawn = .now()
-        var pair: [Int32] = [-1, -1]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
-            throw iGhostVTDaemonError.transportFailure
-        }
-        let parentEnd = pair[0]
-        let childEnd = pair[1]
-
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        // launchd's /dev/null on 0–2, when they are open; a missing one
-        // must not fail the spawn.
-        for descriptor: Int32 in 0 ... 2 where fcntl(descriptor, F_GETFD) >= 0 {
-            posix_spawn_file_actions_addinherit_np(&actions, descriptor)
-        }
-        posix_spawn_file_actions_adddup2(&actions, childEnd, IOWire.socketDescriptor)
-
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Self.closeOnExecByDefault)
-
-        let arguments = [executablePath, IOWire.socketArgument, String(IOWire.socketDescriptor)]
-        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
-        argv.append(nil)
-        defer { argv.forEach { free($0) } }
-
-        var pid: pid_t = 0
-        let status = posix_spawn(&pid, executablePath, &actions, &attributes, argv, environ)
-        close(childEnd)
-        guard status == 0 else {
-            close(parentEnd)
-            DaemonFileLog.log("io spawn of \(executablePath) failed: \(String(cString: strerror(status)))")
-            throw iGhostVTDaemonError.transportFailure
-        }
+        let (pid, parentEnd) = try ChildLauncher.spawnWithSocket(executablePath: executablePath, logPrefix: "io")
 
         childPID = pid
         exitStatus = nil
@@ -393,7 +281,7 @@ final class IOSupervisor {
         case .reply:
             guard let entry = pending.removeValue(forKey: header.tag) else { return }
             let reply = IOCodec.decode(payload)
-                ?? Self.composeFailure(.operationFailed, "The terminal helper sent an unexpected response. Try again.")
+                ?? XPCMessage.reply(.operationFailed, message: "The terminal helper sent an unexpected response. Try again.")
             entry.completion(reply)
         case .event:
             guard let peer = peers[header.peer], let event = IOCodec.decode(payload) else { return }
@@ -403,9 +291,6 @@ final class IOSupervisor {
         }
     }
 
-    /// The socket to the child is gone, which means the child is — or is
-    /// about to be. Everything routed through it is failed or cut here;
-    /// what happens next depends on how the child exited.
     private func handleLinkClosed() {
         channel = nil
         exitSource?.cancel()
@@ -420,7 +305,7 @@ final class IOSupervisor {
         let unanswered = pending
         pending.removeAll()
         for entry in unanswered.values {
-            entry.completion(Self.composeFailure(.operationFailed, "The terminal helper restarted. Try again."))
+            entry.completion(XPCMessage.reply(.operationFailed, message: "The terminal helper restarted. Try again."))
         }
         for peer in Array(peers.values) {
             peer.cutConnection(reason: "io link closed")
@@ -455,29 +340,16 @@ final class IOSupervisor {
     private func reapIfExited() {
         guard childPID > 0, exitStatus == nil else { return }
         var status: Int32 = 0
-        var result: pid_t
-        repeat {
-            result = waitpid(childPID, &status, WNOHANG)
-        } while result < 0 && errno == EINTR
-        guard result != 0 else {
-            return
-        }
-        exitStatus = if result < 0 {
-            -1
-        } else if status & 0x7F == 0 {
-            (status >> 8) & 0xFF
-        } else {
-            128 + (status & 0x7F)
-        }
-        // The child is gone whether or not its socket has reported it yet;
-        // the link handler is the one place that decides what to do.
+        let result = waitNoHang(childPID, status: &status)
+        guard result != 0 else { return }
+        exitStatus = decodeExitStatus(status, waitResult: result)
         channel?.close()
     }
 
     private func scheduleRespawn() {
         guard !respawnScheduled else { return }
         respawnScheduled = true
-        let elapsed = DispatchTime.now().uptimeNanoseconds &- lastSpawn.uptimeNanoseconds
+        let elapsed = DispatchTime.now().elapsedNanoseconds(since: lastSpawn)
         let delay: DispatchTimeInterval = elapsed < UInt64(Self.respawnDelay.nanoseconds)
             ? Self.respawnDelay
             : .milliseconds(0)
@@ -491,25 +363,8 @@ final class IOSupervisor {
             }
         }
     }
-
-    private static func composeRequest(_ operation: iGhostVTOperation) -> xpc_object_t {
-        let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, operation.rawValue)
-        return message
-    }
-
-    private static func composeFailure(_ code: iGhostVTReplyCode, _ message: String) -> xpc_object_t {
-        let reply = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
-        xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
-        xpc_dictionary_set_string(reply, iGhostVTWireKey.errorMessage, message)
-        return reply
-    }
 }
 
-/// The supervisor itself, as the sender of the idle `shutdown`. Never
-/// registered: nothing is delivered to it, and it holds nothing.
 private final class SupervisorPeer: IOPeer {
     var peerID: UInt64 {
         IOSupervisor.supervisorPeerID

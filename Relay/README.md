@@ -11,7 +11,7 @@ The relay splices TCP and nothing else. The remote-access TLS runs end to end
 between the app and the host, so the relay sees ciphertext only. It holds no
 secret worth stealing: it keeps the public half of its key, and the private
 half exists only in the configuration file you hand to your devices. The wire
-protocol is in [PROTOCOL.md](PROTOCOL.md).
+protocol is defined in `internal/protocol/`.
 
 ## Deploy
 
@@ -167,7 +167,7 @@ by it; a new named volume takes the image's ownership.
 publishing, Docker may forward IPv6 connections through its userland proxy,
 which replaces the client's address with the bridge gateway's. The relay
 then sees every such client as one address, and its per-address rate limit
-(20 new connections per 10 seconds) applies to all of them together. Either
+(`RELAY_RATE_PER_IP`, default 60 new connections per 10 seconds) applies to all of them together. Either
 accept that, or run the relay with `network_mode: host` (drop the `ports:`
 line) so it sees real addresses.
 

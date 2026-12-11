@@ -7,21 +7,9 @@
     import SwiftUI
     import UIKit
 
-    /// The Mac's new-tab control: a popover in place of the menu.
-    ///
-    /// A menu gave every paired device a submenu, and a dozen devices made
-    /// it taller than the window, each one's terminals a hover away and
-    /// none of it searchable. The popover is a search field over two
-    /// columns: where to look on the left — everywhere, this Mac, or one
-    /// device, each with the number of terminals it holds — and what opens
-    /// there on the right. It is a view, so unlike the menu it observes: a
-    /// device that answers while it is open fills in, and nothing closes.
-    ///
-    /// Typing filters, ↑ and ↓ move the highlight, Return opens it, Tab
-    /// moves down the left column and Escape closes. iOS keeps the menu.
+    /// Searchable new-tab popover for Catalyst (live-updating so remote sessions fill in without closing).
     struct NewTabPicker: View {
         @ObservedObject var tabManager: TabManager
-        /// Closes the popover; a row calls it before `onOpen`.
         let dismiss: () -> Void
         var onOpen: () -> Void = {}
 
@@ -32,9 +20,7 @@
         @State private var query = ""
         @State private var chosenScope: NewTabPickerContent.Scope
         @State private var highlightedID: String?
-        /// The keyboard's last move of the highlight: the list scrolls to
-        /// follow it, rows pass under a pointer that has not moved, and
-        /// their hover would take the highlight straight back.
+        // Ignore hover briefly after keyboard navigation so programmatic scrolling doesn't steal the highlight back.
         @State private var keyboardMove = KeyboardMove(rowID: "", at: .distantPast)
 
         private struct KeyboardMove: Equatable {
@@ -42,8 +28,6 @@
             var at: Date
         }
 
-        /// `scope` is where it opens: everywhere, or the device a sidebar
-        /// group's `+` belongs to.
         init(
             tabManager: TabManager,
             scope: NewTabPickerContent.Scope = .all,
@@ -58,20 +42,12 @@
 
         private static let scopeColumnWidth: CGFloat = 240
         private static let resultColumnWidth: CGFloat = 420
-        /// As tall as what it lists, between these: a Mac with a device
-        /// or two would otherwise open a mostly empty panel.
         private static let listHeights: ClosedRange<CGFloat> = 120 ... 400
 
         var body: some View {
-            let choices = NewTabDirectoryChoices(
-                tabManager: tabManager,
-                recents: recents,
-                remoteHosts: remoteHosts,
-                remoteSessions: remoteSessions,
-            )
+            let choices = NewTabDirectoryChoices(tabManager: tabManager)
             let content = NewTabPickerContent(choices: choices, tabManager: tabManager)
             let scopes = content.scopes
-            // A device unpaired while its rows were up leaves its scope.
             let scope = scopes.contains { $0.scope == chosenScope } ? chosenScope : .all
             let pane = content.pane(for: scope, query: query)
             let rows = pane.sections.flatMap(\.rows).filter(\.isEnabled)
@@ -103,8 +79,6 @@
                 Divider()
 
                 HStack(spacing: 0) {
-                    // One place to look is no choice: without a paired
-                    // device the popover is the list alone.
                     if scopes.count > 1 {
                         scopeColumn(scopes, selected: scope)
                             .frame(width: Self.scopeColumnWidth)
@@ -114,9 +88,7 @@
                         .frame(width: Self.resultColumnWidth)
                 }
             }
-            // Sized by the left column and the first page, never by the
-            // page showing, so the panel keeps its size from page to page
-            // and while a search narrows it.
+            // Keep height stable from resting content so switching scopes or filtering never resizes the popover.
             .frame(height: 45 + min(max(content.restingListHeight, Self.listHeights.lowerBound), Self.listHeights.upperBound))
             .onAppear { NewTabMenuElements.askRemoteDevices() }
         }
@@ -124,8 +96,7 @@
         // MARK: - Columns
 
         private func scopeColumn(_ scopes: [NewTabPickerContent.ScopeItem], selected: NewTabPickerContent.Scope) -> some View {
-            // No scroll bar: with a mouse attached the Mac draws one that
-            // stays, over the counts at the rows' trailing ends.
+            // Hide indicators so permanent mouse scrollbars don't overlap trailing session counts.
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(scopes) { item in
@@ -181,8 +152,6 @@
                         }
                     }
                     .padding(DS.Padding.s)
-                    // Room for that scroll bar beside the rows, not on
-                    // them.
                     .padding(.trailing, DS.Padding.s)
                 }
                 .onChange(of: keyboardMove) { move in
@@ -228,8 +197,6 @@
 
     // MARK: - Content
 
-    /// What the popover lists, worked out from the same choices the menu
-    /// is built from: the places to look, and the rows for one of them.
     @MainActor
     struct NewTabPickerContent {
         enum Scope: Hashable {
@@ -242,14 +209,9 @@
             var scope: Scope
             var title: String
             var symbol: String
-            /// The terminals a device holds, once it has said; nil for
-            /// none, and for a scope that is not one device.
             var count: Int?
-            /// Why a device has no count: still connecting, out of reach,
-            /// on another version.
             var status: String?
             var isAvailable = true
-            /// The first device, which the column's header goes above.
             var startsDevices = false
 
             var id: Scope {
@@ -260,21 +222,16 @@
         struct Row: Identifiable {
             enum Action {
                 case open(TabManager.Origin)
-                /// Opens here each of these terminals a device holds.
                 case attach(hostID: String, sessionIDs: [UInt64])
             }
 
             var id: String
             var title: String
-            /// The dim text at the row's trailing end: where a directory
-            /// is, where a terminal sits.
             var detail: String?
             var symbol: String
-            /// A terminal already open in this window.
             var isOpenHere = false
             var isEnabled = true
             var action: Action
-            /// More to match a search against than the row shows.
             var keywords: [String] = []
         }
 
@@ -286,26 +243,19 @@
 
         struct Pane {
             var sections: [Section]
-            /// A line under the rows, or alone in their place: what a
-            /// device has not said yet, or that nothing matched.
             var note: String?
         }
 
         let choices: NewTabDirectoryChoices
         let tabManager: TabManager
 
-        /// With this many devices or fewer there is no left column: one
-        /// list holds this Mac and each device whole, under its name. Two
-        /// columns for a single device were a panel that was mostly
-        /// empty.
+        /// Collapse into a single list when there are two or fewer paired devices.
         private static let singleListDeviceLimit = 2
 
         private var isSingleList: Bool {
             choices.remoteHosts.count <= Self.singleListDeviceLimit
         }
 
-        /// The height of the lists as the popover opens — the left column
-        /// or the first page, whichever is taller.
         var restingListHeight: CGFloat {
             let row: CGFloat = 34
             let header: CGFloat = 36
@@ -344,11 +294,11 @@
             for (index, host) in choices.remoteHosts.enumerated() {
                 var item = ScopeItem(scope: .host(host.id), title: host.displayName, symbol: "network")
                 item.startsDevices = index == 0
-                if let unavailable = unavailableText(host) {
+                if let unavailable = choices.unavailableText(for: host) {
                     item.status = unavailable
                     item.isAvailable = false
                 } else {
-                    switch listing(of: host) {
+                    switch choices.listing(of: host) {
                     case let .listed(sessions):
                         item.count = sessions.isEmpty ? nil : sessions.count
                     case let other:
@@ -371,16 +321,12 @@
             case .all:
                 sections = localSections
                 for host in choices.remoteHosts {
-                    // Everywhere at once is what is running everywhere: a
-                    // device's fresh shell and its old directories are its
-                    // own page's, and a search's — or this page's, when it
-                    // is the only one.
                     var rows: [Row] = []
-                    if let unavailable = unavailableText(host) {
+                    if let unavailable = choices.unavailableText(for: host) {
                         if isSingleList { rows = [statusRow(unavailable, on: host)] }
                     } else if isSingleList {
                         rows = self.rows(on: host)
-                        if let status = RemoteSessionCatalog.statusText(listing(of: host)) {
+                        if let status = RemoteSessionCatalog.statusText(choices.listing(of: host)) {
                             rows.append(statusRow(status, on: host))
                         }
                     } else {
@@ -390,17 +336,16 @@
                 }
             case let .host(hostID):
                 guard let host = choices.remoteHosts.first(where: { $0.id == hostID }) else { break }
-                if let unavailable = unavailableText(host) {
+                if let unavailable = choices.unavailableText(for: host) {
                     return Pane(sections: [], note: unavailable)
                 }
                 sections = hostSections(host)
-                note = RemoteSessionCatalog.statusText(listing(of: host))
+                note = RemoteSessionCatalog.statusText(choices.listing(of: host))
             }
             if isSearching {
                 sections = sections.map { section in
                     var section = section
                     section.rows = section.rows.filter { row in
-                        // A greyed row is a status, not a place to go.
                         guard row.isEnabled else { return false }
                         let text = ([row.title, row.detail ?? "", section.title ?? ""] + row.keywords).joined(separator: "\n")
                         return words.allSatisfy { text.localizedStandardContains($0) }
@@ -420,8 +365,6 @@
 
         // MARK: This Mac
 
-        /// The menu's three groups: the home, where this window's tabs
-        /// are, where sessions have been.
         private var localSections: [Section] {
             guard !AppEdition.isRemoteOnly else { return [] }
             let home = Row(
@@ -435,8 +378,6 @@
                 action: .open(.home),
             )
             let open = choices.openTabs.map { tab in
-                // By its session, as the menu's row is: the daemon reads
-                // the directory again as the tab opens.
                 directoryRow(
                     id: "tab:\(tab.sessionID)",
                     tab.directory,
@@ -454,9 +395,6 @@
             ]
         }
 
-        /// A directory by its folder's name, with the whole spelling
-        /// beside it: two folders of one name are told apart at a glance,
-        /// which the menu's bare names never were.
         private func directoryRow(id: String, _ directory: TerminalDirectory, symbol: String, action: Row.Action) -> Row {
             Row(
                 id: id,
@@ -469,13 +407,11 @@
 
         // MARK: A paired device
 
-        /// A device's own page, in the menu's order: a fresh shell and
-        /// Open All, its terminals, the directories tabs here were in.
         private func hostSections(_ host: PairedRemoteHost) -> [Section] {
             var actions = [freshRow(on: host)]
-            let sessions = sessions(on: host)
+            let sessions = choices.sessions(on: host)
             if !sessions.isEmpty {
-                let closed = sessions.filter { !isOpenHere($0, on: host) }
+                let closed = sessions.filter { !tabManager.hasOpenRemoteSession($0, on: host) }
                 actions.append(Row(
                     id: "all:\(host.id)",
                     title: String(localized: "Open All"),
@@ -491,14 +427,10 @@
             ]
         }
 
-        /// Everything a device offers as one group under its name, for a
-        /// search across all of them.
         private func rows(on host: PairedRemoteHost) -> [Row] {
             [freshRow(on: host)] + sessionRows(on: host) + recentRows(on: host)
         }
 
-        /// What a device has not said, as a row nothing opens: the single
-        /// list has no page of the device's own to say it on.
         private func statusRow(_ status: String, on host: PairedRemoteHost) -> Row {
             Row(
                 id: "status:\(host.id)",
@@ -520,15 +452,14 @@
         }
 
         private func sessionRows(on host: PairedRemoteHost) -> [Row] {
-            sessions(on: host).map { session in
-                // A terminal titled by its directory already says where.
+            choices.sessions(on: host).map { session in
                 let place = session.directory?.name
                 return Row(
                     id: "session:\(host.id):\(session.id)",
                     title: session.menuTitle,
                     detail: place == session.menuTitle ? nil : place,
                     symbol: "terminal",
-                    isOpenHere: isOpenHere(session, on: host),
+                    isOpenHere: tabManager.hasOpenRemoteSession(session, on: host),
                     action: .attach(hostID: host.id, sessionIDs: [session.id]),
                     keywords: [host.displayName, session.processName ?? "", session.directory?.label ?? ""],
                 )
@@ -546,30 +477,6 @@
                 row.keywords = [host.displayName]
                 return row
             }
-        }
-
-        private func listing(of host: PairedRemoteHost) -> RemoteSessionCatalog.Listing {
-            choices.remoteListings[host.id] ?? .loading
-        }
-
-        private func sessions(on host: PairedRemoteHost) -> [XPCDaemonTransport.SessionSummary] {
-            if case let .listed(rows) = listing(of: host) { rows } else { [] }
-        }
-
-        private func isOpenHere(_ session: XPCDaemonTransport.SessionSummary, on host: PairedRemoteHost) -> Bool {
-            tabManager.tabs.contains { $0.remoteHostID == host.id && $0.remoteSessionID == session.id }
-        }
-
-        /// Another iGhostVT there, or nothing can reach it: nothing opens
-        /// on it, and its page says why.
-        private func unavailableText(_ host: PairedRemoteHost) -> String? {
-            if let theirs = RemoteHostDirectory.mismatchedVersion(ofHostID: host.id) {
-                return RemoteVersionText.needsUpdate(theirs: theirs)
-            }
-            if listing(of: host) == .unreachable {
-                return RemoteSessionCatalog.statusText(.unreachable)
-            }
-            return nil
         }
     }
 
@@ -612,13 +519,7 @@
                 }
             }
             .foregroundColor(item.isAvailable ? .primary : .secondary)
-            .padding(.horizontal, DS.Padding.m)
-            .frame(height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                    .fill(isSelected ? Color.primary.opacity(0.12) : Color.clear),
-            )
-            .contentShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
+            .pickerRowChrome(isSelected: isSelected)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: item.title))
             .accessibilityValue(Text(verbatim: item.count.map { "\($0)" } ?? item.status ?? ""))
@@ -641,7 +542,6 @@
                     .layoutPriority(1)
                 Spacer(minLength: DS.Padding.s)
                 if let detail = row.detail {
-                    // The end of a path is the part that tells two apart.
                     Text(verbatim: detail)
                         .font(DS.Font.caption)
                         .foregroundColor(.secondary)
@@ -656,22 +556,13 @@
                 }
             }
             .opacity(row.isEnabled ? 1 : 0.4)
-            .padding(.horizontal, DS.Padding.m)
-            .frame(height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                    .fill(isHighlighted ? Color.primary.opacity(0.12) : Color.clear),
-            )
-            .contentShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
+            .pickerRowChrome(isSelected: isHighlighted)
         }
     }
 
     // MARK: - Search field
 
-    /// The popover's one text field, in UIKit for its keys: it takes the
-    /// keyboard as it appears, and ↑ ↓ Tab and Escape drive the lists
-    /// while the caret stays where it is — SwiftUI's key handling for a
-    /// field begins at Catalyst 17, above this app's floor.
+    /// UIKit field so ↑/↓/Tab/Escape drive list navigation on Catalyst 15+ (SwiftUI key handling requires 17+).
     private struct NewTabSearchField: UIViewRepresentable {
         @Binding var text: String
         let placeholder: String
@@ -733,16 +624,13 @@
             override func didMoveToWindow() {
                 super.didMoveToWindow()
                 guard window != nil else { return }
-                // Once the popover is on screen: a field asked earlier is
-                // refused, its window not yet key.
+                // Defer until the popover's window is key, or becomeFirstResponder is refused.
                 DispatchQueue.main.async { [weak self] in
                     _ = self?.becomeFirstResponder()
                 }
             }
 
-            /// None while an input method is composing: the arrows, Tab
-            /// and Escape are its own then, to walk and dismiss its
-            /// candidates.
+            // Yield arrows, Tab, and Escape to the input method while composing marked text.
             override var keyCommands: [UIKeyCommand]? {
                 guard markedTextRange == nil else { return [] }
                 return [
@@ -785,7 +673,6 @@
     // MARK: - Presentation
 
     extension View {
-        /// The Mac's new-tab popover, pointing at this view.
         func newTabPicker(
             isPresented: Binding<Bool>,
             tabManager: TabManager,
@@ -806,8 +693,15 @@
     }
 
     private extension View {
-        /// A window narrow enough to read as compact would turn the
-        /// popover into a sheet.
+        func pickerRowChrome(isSelected: Bool) -> some View {
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+            return padding(.horizontal, DS.Padding.m)
+                .frame(height: 32)
+                .background(shape.fill(isSelected ? Color.primary.opacity(0.12) : Color.clear))
+                .contentShape(shape)
+        }
+
+        // Prevent narrow Catalyst windows from collapsing the popover into a sheet.
         @ViewBuilder
         func keepsNewTabPopover() -> some View {
             if #available(macCatalyst 16.4, *) {

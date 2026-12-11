@@ -88,15 +88,6 @@ final class ZmodemEngine: @unchecked Sendable {
         queue.async { [weak self] in self?.teardown(notify: true) }
     }
 
-    /// The link this engine served dropped. Answers whether a transfer was
-    /// under way — the other end is still in it, and the next link must
-    /// clean up after it (`discardInterruptedTransfer`) — and ends it here
-    /// without a word: the caller says what happened, since this engine is
-    /// about to be thrown away with whatever it scheduled.
-    func abandonForLostLink() -> Bool {
-        queue.sync { abandonLocked() }
-    }
-
     private func abandonLocked() -> Bool {
         let wasRunning = mode != .idle && mode != .discarding
         if wasRunning {
@@ -106,22 +97,13 @@ final class ZmodemEngine: @unchecked Sendable {
         return wasRunning
     }
 
-    /// What happened to a transfer when its link dropped.
     enum LinkLoss {
-        /// Nothing was under way.
         case idle
-        /// A download, kept: the next link to the same session resumes it
-        /// (`resume`), any other ends it (`abandonSuspended`).
         case suspended
-        /// Ended here; the other end is still in it, and the next link
-        /// must clean up after it (`discardInterruptedTransfer`).
         case abandoned
     }
 
-    /// The link dropped. A download is kept — the receiver knows how much
-    /// arrived, and ZMODEM can ask the sender to go back to it — for the
-    /// next link to pick up; an upload, or anything else, ends as
-    /// `abandonForLostLink` ends it.
+    /// Keeps an active download suspended for resume on the next link to the same session; abandons uploads.
     func suspendForLostLink() -> LinkLoss {
         queue.sync {
             guard mode == .active || mode == .suspended, direction == .download, receiver != nil else {
@@ -138,11 +120,7 @@ final class ZmodemEngine: @unchecked Sendable {
         }
     }
 
-    /// The next link attached to the session a suspended download ran in:
-    /// a fresh parser (the stream picks up mid-subpacket), and the sender
-    /// asked to go back to what arrived. The ask is repeated every few
-    /// seconds until the sender answers: sz reads it between subpackets
-    /// or at its ZEOF, whichever it reaches first.
+    /// Resumes a suspended download with a fresh parser and periodic ZRPOS nudges until the sender resyncs.
     func resume() {
         queue.async { [weak self] in
             guard let self, mode == .suspended, let receiver else { return }
@@ -157,13 +135,10 @@ final class ZmodemEngine: @unchecked Sendable {
         }
     }
 
-    /// A suspended download whose session did not come back (a fresh shell
-    /// opened instead): it is over, and nothing is sent anywhere.
     func abandonSuspended() {
         queue.async { [weak self] in
             guard let self, mode == .suspended else { return }
             AppLog.warning(.zmodem, "the session of a suspended download did not come back")
-            // Ends through `finished(false)`, which says so on the pill.
             receiver?.abandon()
         }
     }
@@ -191,13 +166,7 @@ final class ZmodemEngine: @unchecked Sendable {
         nudge = nil
     }
 
-    /// The link came back to a transfer the last one dropped. The program
-    /// on the other end does not know: `sz` goes on streaming the file and
-    /// `rz` waits for more. Until its conversation ends, what arrives is
-    /// swallowed rather than drawn — and once something of it does arrive,
-    /// the program is told to stop. Output that is plain text from the
-    /// start (the program already gave up) ends this at once, so nothing is
-    /// sent to a shell that would read it as keystrokes.
+    /// Swallows leftover ZMODEM framing after reconnect and cancels only once ZDLE bytes appear (avoids sending CAN to a live shell).
     func discardInterruptedTransfer() {
         queue.async { [weak self] in
             guard let self else { return }
@@ -213,10 +182,6 @@ final class ZmodemEngine: @unchecked Sendable {
         }
     }
 
-    /// A link that attached to a session mid-transfer — taken from another
-    /// device, or found again after a launch — when this engine is not the
-    /// one resuming it: the same discard, unless a transfer of this
-    /// engine's own is running.
     func discardForeignTransfer() {
         queue.async { [weak self] in
             guard let self, mode == .idle else { return }
@@ -377,16 +342,11 @@ final class ZmodemEngine: @unchecked Sendable {
     private func report(name: String, transferred: UInt64, total: UInt64?) {
         let info = ZmodemTransferInfo(direction: direction, name: name, transferred: transferred, total: total)
         self.info = info
-        // A streaming download reports thousands of times a second; a main-actor
-        // hop each would bury the main thread. Emit the first update then at
-        // most ~10 Hz — `finished` always sends the final one from `info`.
+        // Throttle progress to ~10 Hz with a trailing emit so bursty slow links don't stall on stale progress.
         let now = DispatchTime.now()
-        let elapsed = now.uptimeNanoseconds &- lastStateEmit.uptimeNanoseconds
+        let elapsed = now.uptimeNanoseconds > lastStateEmit.uptimeNanoseconds
+            ? now.uptimeNanoseconds - lastStateEmit.uptimeNanoseconds : 0
         guard transferred == 0 || elapsed >= Self.progressThrottleNanos else {
-            // The newest figure goes out when the window closes rather than
-            // with the next chunk: over a slow link data comes in bursts
-            // seconds apart, and dropping each burst's last update left the
-            // bar standing on a stale value until the next one.
             guard !isTrailingEmitScheduled else { return }
             isTrailingEmitScheduled = true
             let generation = dismissGeneration
@@ -499,32 +459,17 @@ final class ZmodemEngine: @unchecked Sendable {
     }
 }
 
-/// Where a ZMODEM conversation sits in a stream of terminal output, for the
-/// output that never goes through an engine. A transfer is ZDLE-escaped
-/// binary — on screen it is a wall of garbage that can retitle the tab —
-/// and two kinds of output reach the surface without an engine to swallow
-/// it: the replay an attach hands back (the daemon keeps bytes, so a
-/// transfer from minutes ago is in there), and what a transfer cut off by a
-/// dropped link keeps sending after the link comes back.
-///
-/// A conversation starts at a hex header (`**` ZDLE `B`) and ends at
-/// either mark a sender leaves: the ZFIN exchange (with sz's `OO` after
-/// it), or a cancel — a run of CAN, which lrzsz also sends when it gives
-/// up, followed by its backspaces. Neither can occur inside the data: a
-/// ZDLE there is always escaped (`0x18 0x58`), never doubled or followed
-/// by `B`.
+/// Locates and strips ZMODEM conversations from raw terminal output (replays and interrupted streams).
+/// Conversations start at `**` ZDLE `B` and end at ZFIN (+ optional `OO`) or a 5+ CAN run; ZDLE inside data is always escaped.
 enum ZmodemStreamScanner {
     private static let start: [UInt8] = [0x2A, 0x2A, 0x18, 0x42]
     private static let finish: [UInt8] = [0x2A, 0x2A, 0x18, 0x42, 0x30, 0x38]
     private static let cancelRun = 5
 
-    /// The first conversation's start in `bytes`, if any.
     static func startIndex(in bytes: [UInt8], from: Int = 0) -> Int? {
         index(of: start, in: bytes, from: from)
     }
 
-    /// Just past the end of the conversation `bytes` is inside of (they
-    /// begin within it), or nil when it has not ended in them.
     static func endIndex(in bytes: [UInt8], from: Int = 0) -> Int? {
         var cursor = from
         while cursor < bytes.count {
@@ -543,9 +488,7 @@ enum ZmodemStreamScanner {
                 cursor = run
                 continue
             }
-            if next == 0x2A, matches(finish, in: bytes, at: cursor) {
-                // The header's hex digits and CRC, then CR, LF (or 0x8A)
-                // and an XON; sz answers the receiver's ZFIN with "OO".
+            if next == 0x2A, bytes[cursor...].starts(with: finish) {
                 var end = cursor + finish.count
                 while end < bytes.count, bytes[end] != 0x0D {
                     end += 1
@@ -565,8 +508,6 @@ enum ZmodemStreamScanner {
         return nil
     }
 
-    /// `replay` with every conversation in it taken out — one that never
-    /// ended runs to the end — and whether there was any.
     static func strip(_ replay: [UInt8]) -> (bytes: [UInt8], removed: Bool) {
         var kept: [UInt8] = []
         kept.reserveCapacity(replay.count)
@@ -575,7 +516,7 @@ enum ZmodemStreamScanner {
         while let header = startIndex(in: replay, from: cursor) {
             // sz announces itself as "rz\r" before its first header.
             var begin = header
-            if header - cursor >= 3, Array(replay[(header - 3) ..< header]) == Array("rz\r".utf8) {
+            if header - cursor >= 3, replay[(header - 3) ..< header].elementsEqual("rz\r".utf8) {
                 begin = header - 3
             }
             kept.append(contentsOf: replay[cursor ..< begin])
@@ -589,19 +530,11 @@ enum ZmodemStreamScanner {
         return (kept, removed)
     }
 
-    private static func index(of needle: [UInt8], in haystack: [UInt8], from: Int) -> Int? {
+    static func index(of needle: [UInt8], in haystack: [UInt8], from: Int = 0) -> Int? {
         guard haystack.count >= needle.count, from <= haystack.count - needle.count else { return nil }
-        for position in from ... (haystack.count - needle.count) where matches(needle, in: haystack, at: position) {
+        for position in from ... (haystack.count - needle.count) where haystack[position...].starts(with: needle) {
             return position
         }
         return nil
-    }
-
-    private static func matches(_ needle: [UInt8], in haystack: [UInt8], at position: Int) -> Bool {
-        guard position + needle.count <= haystack.count else { return false }
-        for offset in 0 ..< needle.count where haystack[position + offset] != needle[offset] {
-            return false
-        }
-        return true
     }
 }

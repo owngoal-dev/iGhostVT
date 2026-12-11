@@ -1,12 +1,7 @@
 import Darwin
 import Foundation
 
-/// The MCP server's addresses as Settings hands them out: the loopback
-/// address, for an app on this device, and the one other devices use —
-/// this device's `.local` name, which every device on the local network
-/// resolves and which stays the same as its addresses change, or its
-/// address on the network when it has no such name. A device on no
-/// network has only the first.
+/// MCP server endpoint URLs (loopback plus `.local` hostname or LAN IPv4).
 enum MCPServerAddress {
     static var all: [String] {
         [url(host: "127.0.0.1")] + (networkHost().map { [url(host: $0)] } ?? [])
@@ -23,10 +18,7 @@ enum MCPServerAddress {
         return RemoteNetwork.localIPv4()
     }
 
-    /// The Bonjour name (System Settings' Local hostname), from configd.
-    /// Reached by name: SystemConfiguration's header keeps it to macOS,
-    /// and Catalyst follows the iOS header, though the function is in the
-    /// library on both.
+    /// Looked up via dlopen: SystemConfiguration hides `SCDynamicStoreCopyLocalHostName` from iOS/Catalyst headers.
     private static func localHostName() -> String? {
         typealias CopyLocalHostName = @convention(c) (UnsafeRawPointer?) -> Unmanaged<CFString>?
         guard let library = dlopen(

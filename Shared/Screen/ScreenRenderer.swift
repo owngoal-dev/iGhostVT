@@ -1,30 +1,10 @@
 import Foundation
 
-/// Turns a session's replay bytes back into the text the terminal is
-/// showing.
-///
-/// The daemon keeps raw PTY output, not a grid — a screen is what a
-/// terminal emulator *makes* of that stream — so `capture` has to replay
-/// it. libghostty could do it exactly, but only through a live surface with
-/// a renderer attached, which a command-line tool has no business creating.
-/// This is the subset that decides what text lands where: the cursor, the
-/// scroll region, erasing, insert and delete, the alternate screen, and
-/// character width. Colour and every other attribute is parsed and dropped,
-/// because the output is text — except the shell-integration prompt marks
-/// (OSC 133), whose *rows* are kept so a caller can cut one command's
-/// output out of the transcript without guessing at the prompt's shape.
-///
-/// Known limits, all deliberate: no reflow (the buffer is replayed at the
-/// session's current size, so output written when the window was another
-/// shape lands where a resize without reflow would put it), DEC line
-/// drawing is left as its ASCII bytes, and a stream that begins mid-escape
-/// resyncs at the first byte that cannot continue the sequence — the replay
-/// buffer is trimmed from the front, so its first bytes are routinely a
-/// fragment.
+/// Headless VT text renderer for `capture`: replays raw PTY output into a character grid
+/// without requiring a live libghostty surface. Tracks cursor, scroll regions, erase/insert/delete,
+/// alternate screen, character width, and OSC 133 prompt marks; drops colors/attributes and resyncs mid-escape.
 final class ScreenRenderer {
-    /// The right-hand half of a double-width character. Never printed; it
-    /// keeps a wide glyph's second column occupied so overwrites and
-    /// cursor arithmetic stay honest.
+    /// Placeholder for the trailing cell of a double-width glyph; stripped on output.
     private static let spacer: Character = "\u{0}"
     private static let scrollbackLineLimit = 20000
 
@@ -38,15 +18,10 @@ final class ScreenRenderer {
     private var scrollTop: Int
     private var scrollBottom: Int
     private var autoWrap = true
-    /// xterm's deferred wrap: writing in the last column leaves the cursor
-    /// there, and the *next* character is what moves to the new line. Losing
-    /// this puts a spurious blank line after every full-width line.
+    /// xterm deferred wrap: writing the last column defers wrapping until the next character.
     private var wrapPending = false
     private var saved: (screen: [[Character]], cursor: (row: Int, column: Int), usesCursor: Bool)?
-    /// The rows of the last `133;C` (output start) and `133;A` (prompt
-    /// start) marks, counted from the first line the buffer ever held, so
-    /// they survive the scrollback being trimmed; `scrolledOffRows` is how
-    /// many of those lines are gone.
+    /// Absolute row indices for the latest OSC `133;C` / `133;A` marks so they survive scrollback trimming.
     private var outputStartRow: Int?
     private var promptStartRow: Int?
     private var scrolledOffRows = 0
@@ -265,11 +240,7 @@ final class ScreenRenderer {
             isPrivate = true
             body.removeFirst()
         }
-        // Intermediates are not used by anything here; drop them so a
-        // parameter list still parses. Every parameter is clamped as it
-        // is read: the sequence cap admits the nineteen digits of Int.max,
-        // and adding that to a cursor position traps, while a grid of
-        // UInt16 cells never needs more than this.
+        // Drop intermediates and clamp parameters to 65535 so huge CSI counts cannot overflow cursor math.
         body.removeAll { $0 >= 0x20 && $0 <= 0x2F }
         let parameters = String(decoding: body, as: UTF8.self)
             .split(separator: ";", omittingEmptySubsequences: false)
@@ -378,12 +349,7 @@ final class ScreenRenderer {
         }
     }
 
-    /// Every OSC is dropped — titles, the cwd, hyperlinks — but the prompt
-    /// marks say where the shell's output began (`133;C`) and where its
-    /// prompt begins (`133;A`), and those rows are what lets a command's
-    /// output be cut out of the transcript whatever the prompt looks like.
-    /// A mark on the alternate screen is not on the transcript and is not
-    /// kept.
+    /// Records primary-screen OSC `133;A` (prompt) and `133;C` (output) row marks; drops all other OSCs.
     private func applyOperatingSystemCommand() {
         let body = operatingSystemCommand
         operatingSystemCommand = []
@@ -396,14 +362,11 @@ final class ScreenRenderer {
         }
     }
 
-    /// The alternate screen is what full-screen programs draw on; leaving it
-    /// puts back the shell's screen underneath, which is why a `capture`
-    /// after `vim` quits shows the prompt again and not vim's last frame.
     private func setAlternateScreen(_ enabled: Bool, restoresCursor: Bool) {
         if enabled {
             guard saved == nil else { return }
             saved = (screen, (cursorRow, cursorColumn), restoresCursor)
-            screen = Array(repeating: Array(repeating: " ", count: columns), count: rows)
+            screen = blankRows(rows)
             cursorRow = 0
             cursorColumn = 0
             wrapPending = false
@@ -420,7 +383,7 @@ final class ScreenRenderer {
     }
 
     private func reset() {
-        screen = Array(repeating: Array(repeating: " ", count: columns), count: rows)
+        screen = blankRows(rows)
         cursorRow = 0
         cursorColumn = 0
         savedCursor = (0, 0)
@@ -460,10 +423,7 @@ final class ScreenRenderer {
             cursorColumn = 0
             index()
         }
-        // Writing over half of a wide glyph blanks its other half, as a
-        // terminal does: the spacer at the cursor means its glyph sits to
-        // the left, a spacer just past the new cells means a glyph starts
-        // in the last of them.
+        // Overwriting either half of a wide glyph clears its partner cell.
         if screen[cursorRow][cursorColumn] == Self.spacer, cursorColumn > 0 {
             screen[cursorRow][cursorColumn - 1] = " "
         }
@@ -492,10 +452,7 @@ final class ScreenRenderer {
             column -= 1
         }
         guard column >= 0 else { return }
-        // Not every pair joins: a format scalar such as U+200B breaks the
-        // cluster, and so does a C1 control or U+00AD sitting in the cell.
-        // `Character` traps on two clusters in Debug and stores them both in
-        // Release, so a mark that will not attach is dropped instead.
+        // Reject pairs that fail to form a single grapheme cluster (`Character` traps in Debug).
         let joined = String(screen[cursorRow][column]) + String(mark)
         guard joined.count == 1 else { return }
         screen[cursorRow][column] = Character(joined)
@@ -519,13 +476,7 @@ final class ScreenRenderer {
         wrapPending = false
     }
 
-    // Every scroll, insert and delete below moves its rows or cells once,
-    // as one range operation bounded by what the region can change —
-    // scrolling past the region's height leaves the same blank region as
-    // scrolling by exactly its height, and xterm clamps the count the
-    // same way. Done one line per step, as they once were, a replay full
-    // of large parameters was a hang for `capture` and the Shortcuts
-    // snapshot alike.
+    // Shift rows/cells in one clamped range op so large CSI parameters stay O(region).
 
     private func scrollUp(_ count: Int) {
         let lines = min(max(1, count), scrollBottom - scrollTop + 1)
@@ -703,11 +654,7 @@ final class ScreenRenderer {
 
     // MARK: - Character width
 
-    /// Columns a scalar occupies: 0 for a combining mark, 2 for the East
-    /// Asian wide and fullwidth ranges and the common emoji blocks, 1
-    /// otherwise. Enough to keep a CJK or emoji line's cells aligned; the
-    /// full Unicode width tables are libghostty's business, not a text
-    /// dump's.
+    /// Approximate terminal cell width (0 combining, 2 East Asian wide/emoji, 1 otherwise).
     static func width(of scalar: Unicode.Scalar) -> Int {
         switch scalar.properties.generalCategory {
         case .nonspacingMark, .enclosingMark, .format:

@@ -5,14 +5,9 @@
 
 import UIKit
 
-/// The system share sheet for a file, presented from the window's front-most
-/// context — the one UIKit presentation SwiftUI menus reach for (a tab's
-/// Export Text…, the log viewer's Share).
 @MainActor
 enum ShareSheet {
-    /// Presents after a menu's dismissal animation: presenting into it
-    /// leaves a dead sheet (the switcher's settings entry hit the same
-    /// race). A key command pays the same wait; it is too short to notice.
+    /// Delays past SwiftUI menu dismissal so UIKit does not present into a dismissing menu.
     static func present(_ url: URL, in window: UIWindow?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             presentNow(url, in: window)
@@ -28,8 +23,7 @@ enum ShareSheet {
             activityItems: [url],
             applicationActivities: nil,
         )
-        // iPad and the Mac require an anchor or the presentation crashes;
-        // the menu that triggered this is gone, so anchor to the window.
+        // iPad and Catalyst crash without a popover anchor.
         if let popover = controller.popoverPresentationController {
             popover.sourceView = window
             popover.sourceRect = CGRect(

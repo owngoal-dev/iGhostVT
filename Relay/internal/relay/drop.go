@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,22 +10,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/protocol"
+	"github.com/owngoal-dev/iGhostVT/Relay/internal/store"
 )
 
-// The drop zone: files a member puts on the relay for any other member to
-// take, so a file crosses between two devices at the speed of a TCP stream
-// instead of as text typed into a shell. The relay stores what the uploader
-// sent (zstd, as the CLI sends it) under an id of its own making and never
-// decodes it; the name and the rest live in the manifest beside it.
-//
-// A file is held while any connection that put or got it is still open, and
-// goes DropTTL after the last of those closed. Listing holds nothing. The
-// whole zone is emptied when the relay starts and when it stops: nothing in
-// it survives the process.
+// Ephemeral relay drop zone: stores opaque client-encoded blobs held while any
+// put/get session is open, expires them DropTTL later, and wipes on start/stop.
 
 const dropManifest = "manifest.json"
 
@@ -213,16 +206,6 @@ func (z *dropZone) usage() (files int, stored int64) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	return len(z.files), z.stored
-}
-
-func newDropID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err)
-	}
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // dropSession is one admitted connection: what it holds, and its stream.
@@ -423,7 +406,7 @@ func (d *dropSession) put(r protocol.DropRequest) error {
 		if !z.hasRoom() {
 			return d.answer(protocol.ReasonFull)
 		}
-		id = newDropID()
+		id = strings.ToLower(store.NewRelayID())
 		f, err := os.OpenFile(z.blobPath(id), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			z.log.Printf("drop: could not create a file: %v", err)

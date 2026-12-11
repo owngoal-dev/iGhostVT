@@ -2,26 +2,17 @@ import CryptoKit
 import Foundation
 import Network
 
-/// A relay, as the `.vtrpsc` file its server writes describes it: where it
-/// is, which relay it is, and the private key that makes a device one of
-/// its members (`Relay/PROTOCOL.md`). The key is a secret — whoever holds
-/// the file may register hosts there and list them — and it never leaves
-/// the device: the relay keeps only the public half and checks signatures.
+/// Parsed `.vtrpsc` relay configuration (`Relay/PROTOCOL.md`).
+/// `key` is a member private key — never log it or send it to the relay.
 struct RelayConfiguration: Equatable, Sendable {
     static let format = "ighostvt-relay"
-    /// The file format's version, not the protocol's
-    /// (`RelayControl.protocolVersion`).
+    /// File schema version (distinct from `RelayControl.protocolVersion`).
     static let formatVersion = 1
     static let fileExtension = "vtrpsc"
-    static let typeIdentifier = "wiki.qaq.ighostvt.relay-config"
     static let defaultPort: UInt16 = 46405
-    /// Where the Mac app keeps its copy, under the user's Application
-    /// Support. `ighostvt-cli remote relay` writes the same file, as the
-    /// same user, so the app stays the one truth about which relay is used.
+    /// Shared Application Support subpath read by the Mac app and written by `ighostvt-cli remote relay`.
     static let macStoreSubpath = "iGhostVT/Relay.vtrpsc"
-    /// Posted (`notify_post`) after something other than the app rewrote
-    /// that file. It carries nothing and grants nothing — whoever posts it
-    /// only makes the app read its own file again.
+    /// Darwin notification posted when another process rewrites `Relay.vtrpsc`.
     static let storeChangedNotification = "wiki.qaq.ighostvt.relay-configuration"
 
     enum ParseError: LocalizedError {
@@ -56,7 +47,7 @@ struct RelayConfiguration: Equatable, Sendable {
         guard (object["version"] as? Int) == Self.formatVersion else { throw ParseError.unsupportedVersion }
         guard let endpoint = object["endpoint"] as? String,
               let (host, port) = Self.split(endpoint: endpoint),
-              let relayID = object["relayID"] as? String, Self.isValidRelayID(relayID),
+              let relayID = object["relayID"] as? String, RemoteAccess.isValidIdentifier(relayID),
               let encodedKey = object["key"] as? String,
               let key = Data(base64Encoded: encodedKey),
               (try? P256.Signing.PrivateKey(rawRepresentation: key)) != nil
@@ -96,10 +87,7 @@ struct RelayConfiguration: Equatable, Sendable {
         try! P256.Signing.PrivateKey(rawRepresentation: key)
     }
 
-    /// Which relay, and which key: equal for two copies of the same file,
-    /// different once the server rotates its key or moves. What the app and
-    /// the helper compare to know they use the same one; carries nothing
-    /// secret.
+    /// Non-secret identifier (`relayID/pubKeyPrefix@endpoint`) compared between app and helper.
     var fingerprint: String {
         let digest = SHA256.hash(data: signingKey.publicKey.derRepresentation)
         let prefix = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -131,11 +119,5 @@ struct RelayConfiguration: Equatable, Sendable {
         guard let portText else { return (String(host), defaultPort) }
         guard let port = UInt16(portText), port != 0 else { return nil }
         return (String(host), port)
-    }
-
-    private static func isValidRelayID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy {
-            CharacterSet.alphanumerics.contains($0) || $0 == "-"
-        }
     }
 }

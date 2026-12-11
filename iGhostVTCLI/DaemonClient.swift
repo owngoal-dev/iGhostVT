@@ -3,10 +3,7 @@ import Dispatch
 import Foundation
 import XPC
 
-/// Not in the iOS SDK (`API_UNAVAILABLE(ios)`), and the CLI builds for both
-/// platforms from one source. Declared here rather than shared with the
-/// daemon: `iGhostVTDaemonShared` would bring the proxy's socket wire and
-/// its logging along with it, and this program needs one symbol.
+/// `API_UNAVAILABLE(ios)` in the SDK; declared directly so the CLI does not link `iGhostVTDaemonShared`.
 @_silgen_name("xpc_connection_create_mach_service")
 private func ighostvtCreateMachServiceConnection(
     _ name: UnsafePointer<CChar>,
@@ -131,35 +128,24 @@ enum CLIError: Error {
     }
 }
 
-/// One row of `listSessions`.
 struct SessionSummary {
     var id: UInt64
     var title: String
     var columns: UInt16
     var rows: UInt16
     var isAttached: Bool
-    /// Present from daemons that report them; `nil` from an older one.
     var processName: String?
     var currentDirectory: String?
-    /// The directory written against `@jb`, sent only for one inside the
-    /// bootstrap — whose real root is a random jbroot under roothide and a
-    /// prefix nobody types under rootless.
+    /// `@jb`-prefixed path for directories inside a jailbreak bootstrap.
     var displayDirectory: String?
-    /// The lock the app keeps on the session (`interaction` or
-    /// `keyboard`), from its attributes; `nil` when the tab is unlocked or
-    /// the daemon keeps no attributes.
     var lock: String?
 
-    /// What `list` prints: the spelling the user's own shell would.
     var listedDirectory: String {
         displayDirectory ?? currentDirectory ?? "-"
     }
 }
 
-/// Where a command's requests go: this device's daemon (`DaemonClient`),
-/// or a paired host's through its `ighostvtd-remote` (`RemoteDaemonClient`).
-/// Both take the same dictionaries and answer the same way, so a command
-/// is written once for either.
+/// Request target: local `ighostvtd` (`DaemonClient`) or a paired host (`RemoteDaemonClient`).
 protocol DaemonRequester: AnyObject {
     @discardableResult
     func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t
@@ -173,24 +159,24 @@ extension DaemonRequester {
     }
 }
 
-/// One connection to `ighostvtd`, used for a single command and closed.
-///
-/// Requests are synchronous and made from the main thread — never from
-/// `queue`, which is where libxpc delivers the replies they wait for. The
-/// CLI attaches to nothing and so receives no events; a session's output
-/// reaches it only as the replay a `snapshotSession` reply carries.
+/// Synchronous one-shot client of `ighostvtd`. Never call from `queue` (replies land there).
 final class DaemonClient: DaemonRequester {
     private static let requestTimeout: TimeInterval = 6
 
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.xpc")
     private var connection: xpc_connection_t?
 
-    /// Creates the connection and completes the handshake every other
-    /// request is gated on.
+    @discardableResult
+    static func withConnection<T>(_ body: (DaemonClient) throws -> T) throws -> T {
+        let client = DaemonClient()
+        try client.connect()
+        defer { client.cancel() }
+        return try body(client)
+    }
+
     func connect() throws {
         #if os(macOS)
-            // The Mac's daemon is the user's own agent and admits only that
-            // user; root would be turned away as if nothing were running.
+            // The Mac daemon runs per-user and rejects root.
             guard getuid() != 0 else { throw CLIError.runAsRoot }
         #endif
         guard let connection = iGhostVTProtocol.serviceName.withCString({
@@ -198,18 +184,12 @@ final class DaemonClient: DaemonRequester {
         }) else {
             throw CLIError.daemonUnreachable
         }
-        // libxpc requires a handler before activation. Nothing is expected
-        // on it: an error means the daemon went away, and the request in
-        // flight then fails on its own.
         xpc_connection_set_event_handler(connection) { _ in }
         xpc_connection_activate(connection)
         self.connection = connection
         do {
             _ = try request(.hello)
         } catch CLIError.refused, CLIError.timedOut {
-            // A refused or unanswered hello is indistinguishable from no
-            // daemon at all from here: launchd may have started nothing,
-            // or the daemon may have denied this binary and cancelled.
             throw CLIError.daemonUnreachable
         }
     }
@@ -220,8 +200,6 @@ final class DaemonClient: DaemonRequester {
         xpc_connection_cancel(connection)
     }
 
-    /// Sends one request and returns its reply. Bounded: a daemon that has
-    /// wedged must not hang the shell that ran this.
     @discardableResult
     func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t {
         guard let connection else { throw CLIError.daemonUnreachable }
@@ -262,8 +240,6 @@ final class DaemonClient: DaemonRequester {
         return reply
     }
 
-    /// A request as both clients send it: the protocol version and the
-    /// operation, then whatever `fill` adds.
     static func message(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) -> xpc_object_t {
         let message = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, iGhostVTProtocol.version)
@@ -272,10 +248,21 @@ final class DaemonClient: DaemonRequester {
         return message
     }
 
+    static func setData<B: ContiguousBytes>(_ bytes: B, _ key: String, in dictionary: xpc_object_t) {
+        bytes.withUnsafeBytes { buffer in
+            // Pass a non-null sentinel for empty data: libxpc treats a null pointer as invalid.
+            xpc_dictionary_set_data(
+                dictionary,
+                key,
+                buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!,
+                buffer.count,
+            )
+        }
+    }
+
     // MARK: - Reply decoding
 
-    /// `xpc_dictionary_get_string` hands back a pointer the dictionary owns,
-    /// so every read converts before the object can be released.
+    /// Converts the borrowed C string before `object` can be released.
     static func string(_ object: xpc_object_t, _ key: String) -> String? {
         withExtendedLifetime(object) {
             xpc_dictionary_get_string(object, key).map { String(cString: $0) }
