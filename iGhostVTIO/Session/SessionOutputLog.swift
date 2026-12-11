@@ -21,8 +21,14 @@ struct SessionOutputLog {
         startOffset + UInt64(buffer.count)
     }
 
+    /// Backing storage byte count (may reach up to 2× `capacity` before batch compaction).
     var storageByteCount: Int {
         buffer.count
+    }
+
+    /// Logical retained replay window byte count, always bounded by `capacity`.
+    var retainedByteCount: Int {
+        min(buffer.count, capacity)
     }
 
     var rawTail: Data {

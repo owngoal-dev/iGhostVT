@@ -990,6 +990,46 @@ func TestNoEndpointWritesNothingThenRetries(t *testing.T) {
 	h.register(hostA, newKey(t), "")
 }
 
+func TestSpliceStatusDrainUnderConcurrentResets(t *testing.T) {
+	lim := fastLimits()
+	lim.RatePerIP = 5000
+	lim.Splices = 100
+	lim.TicketsPerHost = 100
+	lim.PreSNI = 100
+	lim.PreRequest = 100
+	h := start(t, lim)
+	hs := h.register(hostA, newKey(t), "")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		cc, _ := h.client(hs.id, []byte("ping"))
+		msg := hs.incoming(t)
+		hc, ans := h.accept(msg.Ticket, hs.key)
+		if !ans.OK {
+			t.Fatalf("accept %d failed: %+v", i, ans)
+		}
+		wg.Add(1)
+		go func(idx int, c1, c2 net.Conn) {
+			defer wg.Done()
+			buf := make([]byte, 32)
+			_, _ = c2.Read(buf)
+			if idx%2 == 1 {
+				if tc, ok := c1.(*net.TCPConn); ok {
+					_ = tc.SetLinger(0)
+				}
+			}
+			c1.Close()
+			c2.Close()
+		}(i, cc, hc)
+	}
+	wg.Wait()
+
+	waitFor(t, func() bool {
+		st := h.s.Status()
+		return st.Splices == 0 && st.PendingTickets == 0
+	})
+}
+
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

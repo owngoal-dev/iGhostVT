@@ -516,7 +516,7 @@ final class PTYSession {
 
     private func refreshForegroundProcessNameIfDue() {
         let now = DispatchTime.now()
-        let elapsed = now.uptimeNanoseconds &- lastProcessNameCheck.uptimeNanoseconds
+        let elapsed = now.elapsedNanoseconds(since: lastProcessNameCheck)
         guard elapsed >= Self.processNameDrainInterval else { return }
         lastProcessNameCheck = now
         refreshForegroundProcessName()
@@ -555,7 +555,7 @@ final class PTYSession {
     private func refreshDirectory(isShellInForeground: Bool, force: Bool) -> Bool {
         guard isShellInForeground else { return false }
         let now = DispatchTime.now()
-        let elapsed = now.uptimeNanoseconds &- lastDirectoryCheck.uptimeNanoseconds
+        let elapsed = now.elapsedNanoseconds(since: lastDirectoryCheck)
         guard force || elapsed >= Self.directoryPollInterval else { return false }
         lastDirectoryCheck = now
         let directory = currentDirectory

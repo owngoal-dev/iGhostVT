@@ -203,7 +203,7 @@ final class RemoteSupervisor {
     private func scheduleRespawn() {
         guard !respawnScheduled else { return }
         respawnScheduled = true
-        let elapsed = DispatchTime.now().uptimeNanoseconds &- lastSpawn.uptimeNanoseconds
+        let elapsed = DispatchTime.now().elapsedNanoseconds(since: lastSpawn)
         let delay: DispatchTimeInterval = elapsed < 2_000_000_000 ? Self.respawnDelay : .milliseconds(0)
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }

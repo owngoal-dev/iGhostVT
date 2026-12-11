@@ -210,7 +210,7 @@ final class IOSupervisor {
             }
             inputPauseCount += 1
             let now = DispatchTime.now().uptimeNanoseconds
-            if now &- lastInputPauseLog >= 5_000_000_000 {
+            if now > lastInputPauseLog, now - lastInputPauseLog >= 5_000_000_000 {
                 lastInputPauseLog = now
                 DaemonFileLog.log(
                     "io not draining input (\(pending) bytes queued), peers suspended (\(inputPauseCount) time(s) since the last line)",
@@ -349,7 +349,7 @@ final class IOSupervisor {
     private func scheduleRespawn() {
         guard !respawnScheduled else { return }
         respawnScheduled = true
-        let elapsed = DispatchTime.now().uptimeNanoseconds &- lastSpawn.uptimeNanoseconds
+        let elapsed = DispatchTime.now().elapsedNanoseconds(since: lastSpawn)
         let delay: DispatchTimeInterval = elapsed < UInt64(Self.respawnDelay.nanoseconds)
             ? Self.respawnDelay
             : .milliseconds(0)

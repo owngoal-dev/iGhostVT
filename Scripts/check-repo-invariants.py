@@ -1256,6 +1256,47 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
             )
 
 
+def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]) -> None:
+    """Guard recurring failure modes observed across the blinded ablation eval."""
+    rule = '14-ablation-guards'
+
+    # 14a. Forbid wrapping subtraction (`&-`) on monotonic uptimeNanoseconds in production Swift.
+    wrapping_uptime = re.compile(r'\buptimeNanoseconds\s*&-')
+    for path in repo.all_swift_files():
+        code = repo.swift_code(path)
+        for match in wrapping_uptime.finditer(code):
+            line = line_of(code, match.start())
+            violations.append(
+                f'[{rule}] {repo.rel(path)}:{line}: use saturating `elapsedNanoseconds(since:)` instead of wrapping `uptimeNanoseconds &-`'
+            )
+
+    # 14b. Forbid calling `t.Fatal` / `t.Fatalf` / `t.FailNow` inside `go func(` goroutines in Go tests.
+    go_func_start = re.compile(r'\bgo\s+func\s*\([^)]*\)\s*\{')
+    fatal_call = re.compile(r'\b[a-zA-Z_][a-zA-Z0-9_]*\.(?:Fatal|Fatalf|FailNow)\s*\(')
+    relay_dir = repo.root / 'Relay'
+    if relay_dir.is_dir():
+        for path in sorted(relay_dir.rglob('*_test.go')):
+            text = path.read_text(encoding='utf-8', errors='replace')
+            for m in go_func_start.finditer(text):
+                # Walk balanced braces for this goroutine literal
+                depth = 1
+                i = m.end()
+                n = len(text)
+                while i < n and depth > 0:
+                    ch = text[i]
+                    if ch == '{':
+                        depth += 1
+                    elif ch == '}':
+                        depth -= 1
+                    i += 1
+                body = text[m.end() : max(m.end(), i - 1)]
+                for fm in fatal_call.finditer(body):
+                    line = line_of(text, m.end() + fm.start())
+                    violations.append(
+                        f'[{rule}] {repo.rel(path)}:{line}: never call `t.Fatal`/`t.Fatalf`/`t.FailNow` inside a spawned goroutine (report errors via channel/mutex to the test goroutine)'
+                    )
+
+
 CHECKS = (
     check_01_no_project_generators,
     check_02_remote_spm_and_build_settings,
@@ -1270,6 +1311,7 @@ CHECKS = (
     check_11_logging_bootstrap_variadic_and_packaging,
     check_12_zstd_licenses_web_and_release_workflows,
     check_13_relay_remote_and_mcp_invariants,
+    check_14_ablation_failure_mode_guards,
 )
 
 

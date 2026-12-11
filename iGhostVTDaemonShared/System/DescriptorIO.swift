@@ -1,6 +1,13 @@
 import Darwin
 import Dispatch
 
+extension DispatchTime {
+    /// Non-underflowing monotonic elapsed nanoseconds since `earlier`.
+    func elapsedNanoseconds(since earlier: DispatchTime) -> UInt64 {
+        uptimeNanoseconds > earlier.uptimeNanoseconds ? uptimeNanoseconds - earlier.uptimeNanoseconds : 0
+    }
+}
+
 /// Writes the whole buffer, retrying short writes and EINTR; returns false on any other error.
 func writeFully(_ descriptor: Int32, _ buffer: UnsafeRawBufferPointer) -> Bool {
     guard var pointer = buffer.baseAddress else { return true }

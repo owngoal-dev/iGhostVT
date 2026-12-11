@@ -474,6 +474,17 @@ do {
     check(replayTime < 0.5, "a replay is rebuilt in under half a second")
 }
 
+print("retainedByteCount stays bounded by capacity even before batch compaction")
+do {
+    var log = SessionOutputLog(capacity: 1024)
+    check(log.retainedByteCount == 0 && log.storageByteCount == 0, "empty log reports zero bytes")
+    log.append(Data(repeating: 0x41, count: 1800))
+    check(log.storageByteCount == 1800, "pre-compaction backing storage holds 1800 bytes (< 2× capacity)")
+    check(log.retainedByteCount == 1024, "retainedByteCount clamps to capacity (1024) before compaction")
+    log.append(Data(repeating: 0x42, count: 600))
+    check(log.storageByteCount == 1024 && log.retainedByteCount == 1024, "post-compaction storage and retained counts both equal capacity")
+}
+
 if failures.isEmpty {
     print("replay stream: all checks passed")
 } else {

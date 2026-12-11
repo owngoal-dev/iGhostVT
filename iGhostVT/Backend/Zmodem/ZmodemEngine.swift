@@ -344,7 +344,8 @@ final class ZmodemEngine: @unchecked Sendable {
         self.info = info
         // Throttle progress to ~10 Hz with a trailing emit so bursty slow links don't stall on stale progress.
         let now = DispatchTime.now()
-        let elapsed = now.uptimeNanoseconds &- lastStateEmit.uptimeNanoseconds
+        let elapsed = now.uptimeNanoseconds > lastStateEmit.uptimeNanoseconds
+            ? now.uptimeNanoseconds - lastStateEmit.uptimeNanoseconds : 0
         guard transferred == 0 || elapsed >= Self.progressThrottleNanos else {
             guard !isTrailingEmitScheduled else { return }
             isTrailingEmitScheduled = true
