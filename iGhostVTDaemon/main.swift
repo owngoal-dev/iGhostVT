@@ -10,6 +10,8 @@ var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {
     if argument == IOWire.adoptArgument, let value = arguments.popFirst() {
         adopted = IOSupervisor.Kept(argument: value)
+        // A device's launchd-started image ignores SIGTERM and has libxpc act on it; this one inherits only the ignoring.
+        signal(SIGTERM, SIG_DFL)
     }
 }
 

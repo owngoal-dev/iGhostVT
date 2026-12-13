@@ -52,6 +52,49 @@ enum UpdateCommand {
         }
     }
 
+    /// `ighostvt-cli update --keep-sessions`: a device's package runs it once it has installed a version.
+    static func keepSessions() throws {
+        #if os(macOS)
+            throw CLIError.usage("update --keep-sessions is for a device's package. A Mac update keeps its sessions by itself.")
+        #else
+            guard geteuid() == 0 else {
+                throw CLIError.usage("update --keep-sessions is run as root, by the package that installed this version.")
+            }
+            let client = DaemonClient()
+            try client.connect()
+            defer { client.cancel() }
+            let held = try DaemonClient.sessions(in: client.request(.listSessions)).count
+            guard held > 0 else {
+                throw CLIError.sessionsNotKept("The terminal helper holds no session, so there is none to keep.")
+            }
+            client.requestTimeout = reloadTimeout
+            let isUnderWay = try xpc_dictionary_get_bool(client.request(.reloadHelpers), iGhostVTWireKey.reloading)
+            guard let kept = isUnderWay ? sessionCountOnceHelperAnswers(within: reloadTimeout) : held, kept > 0 else {
+                throw CLIError.sessionsNotKept("The terminal helper did not come back with its sessions.")
+            }
+            print(
+                "The terminal helper \(isUnderWay ? "took" : "already runs") the installed version; "
+                    + "\(kept) of \(held) session(s) keep running.",
+            )
+        #endif
+    }
+
+    #if !os(macOS)
+        private static let reloadTimeout: TimeInterval = 20
+
+        private static func sessionCountOnceHelperAnswers(within seconds: TimeInterval) -> Int? {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                let count = try? DaemonClient.withConnection {
+                    try DaemonClient.sessions(in: $0.request(.listSessions)).count
+                }
+                if let count { return count }
+                usleep(250_000)
+            }
+            return nil
+        }
+    #endif
+
     /// Release id (`<version>-<build>`) of this bundle on disk, reflecting a completed swap.
     private static func bundleVersionOnDisk() -> String? {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }

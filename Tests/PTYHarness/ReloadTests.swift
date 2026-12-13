@@ -94,9 +94,32 @@ func runHandoffFormatTest() {
     )
 }
 
+func runDeviceReloadPolicyTest() {
+    print("what a device's helpers reload into")
+    let ownPath = RuntimeEnvironment.currentExecutablePath() ?? CommandLine.arguments[0]
+    let writableByOthers = NSTemporaryDirectory() + "ighostvt-harness-helper-\(getpid())"
+    FileManager.default.createFile(atPath: writableByOthers, contents: Data(), attributes: [.posixPermissions: 0o777])
+    defer { unlink(writableByOthers) }
+    check(
+        DevicePeerPolicy.judgeReload(daemonPath: "/bin/sh", helperPath: "/bin/ls") == nil,
+        "executables that only root can write are taken",
+    )
+    check(
+        DevicePeerPolicy.judgeReload(daemonPath: "/bin/sh", helperPath: writableByOthers) != nil,
+        "one that others can write is not",
+    )
+    check(
+        DevicePeerPolicy.judgeReload(daemonPath: "/bin/sh", helperPath: "/bin") != nil,
+        "nor is something that is no file",
+    )
+    check(DevicePeerPolicy.judgeRunning(getpid(), helperPath: ownPath) == nil, "a helper is known by the file it runs")
+    check(DevicePeerPolicy.judgeRunning(getpid(), helperPath: "/bin/sh") != nil, "and is not taken for another")
+}
+
 /// Returns only on failure.
 func runReloadTest() {
     runHandoffFormatTest()
+    runDeviceReloadPolicyTest()
     print("reload in place")
     guard let ioBinary = ProcessInfo.processInfo.environment["IGHOSTVT_IO_BINARY"] else { return }
     IOSupervisor.idleExitDelay = .seconds(3600)

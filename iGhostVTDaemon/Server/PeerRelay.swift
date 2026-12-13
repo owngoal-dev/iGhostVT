@@ -12,6 +12,7 @@ final class PeerRelay: IOPeer {
     private let clientPID: Int32
     private let isRemoteHelper: Bool
     private let mcpSender: MCPSupervisor.Sender
+    private let mayReloadHelpers: Bool
     private let queue: DispatchQueue
     private let supervisor: IOSupervisor
     private let remote: RemoteSupervisor
@@ -27,6 +28,7 @@ final class PeerRelay: IOPeer {
         clientPID: Int32,
         isRemoteHelper: Bool,
         mcpSender: MCPSupervisor.Sender,
+        mayReloadHelpers: Bool,
         queue: DispatchQueue,
         supervisor: IOSupervisor,
         remote: RemoteSupervisor,
@@ -39,6 +41,7 @@ final class PeerRelay: IOPeer {
         self.clientPID = clientPID
         self.isRemoteHelper = isRemoteHelper
         self.mcpSender = mcpSender
+        self.mayReloadHelpers = mayReloadHelpers
         self.queue = queue
         self.supervisor = supervisor
         self.remote = remote
@@ -92,8 +95,8 @@ final class PeerRelay: IOPeer {
             return
         }
         if operationCode == iGhostVTOperation.reloadHelpers.rawValue {
-            guard mcpSender == .app else {
-                DaemonFileLog.log("peer \(peerID): operation \(operationCode) is the app's alone, refused")
+            guard mayReloadHelpers else {
+                DaemonFileLog.log("peer \(peerID): operation \(operationCode) is not this client's to ask, refused")
                 if let reply {
                     XPCMessage.stampReply(reply, code: .invalidRequest)
                     xpc_connection_send_message(connection, reply)

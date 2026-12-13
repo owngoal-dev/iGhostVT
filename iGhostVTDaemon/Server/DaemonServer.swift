@@ -115,6 +115,7 @@ final class DaemonServer {
             clientPID: clientPID,
             isRemoteHelper: admission.isRemoteHelper,
             mcpSender: admission.isMCPServer ? .server : (admission.isApp ? .app : .otherClient),
+            mayReloadHelpers: admission.mayReloadHelpers,
             queue: controlQueue,
             supervisor: supervisor,
             remote: remote,
@@ -148,74 +149,80 @@ final class DaemonServer {
         for requester: UInt64,
         answer: @escaping PeerRelay.ReloadAnswer,
     ) {
-        #if os(macOS)
-            guard let listener, let launchPath,
-                  let installed = ProcessImage.Identity(path: launchPath),
-                  let installedHelper = ProcessImage.Identity(path: supervisor.executablePath)
-            else { return answer(XPCMessage.reply(.operationFailed), nil) }
-            let hasOtherBinaries = installed != launchIdentity || installedHelper != supervisor.executableIdentity
-            guard hasOtherBinaries else { return answer(Self.reloadReply(reloading: false), nil) }
-            if let refusal = judgeInstalled(at: launchPath) {
-                DaemonFileLog.log("reload refused: \(refusal)")
-                return answer(XPCMessage.reply(.operationFailed), nil)
-            }
-            DaemonFileLog.log("reload: \(launchPath) is another build now, taking it with io")
-            xpc_connection_suspend(listener)
-            supervisor.reload(keeping: requester) { [self] outcome in
-                switch outcome {
-                case let .refused(code):
-                    DaemonFileLog.log("reload: io stayed as it was (reply code \(code.rawValue))")
+        guard let listener, let launchPath,
+              let installed = ProcessImage.Identity(path: launchPath),
+              let installedHelper = ProcessImage.Identity(path: supervisor.executablePath)
+        else { return answer(XPCMessage.reply(.operationFailed), nil) }
+        let hasOtherBinaries = installed != launchIdentity || installedHelper != supervisor.executableIdentity
+        guard hasOtherBinaries else { return answer(Self.reloadReply(reloading: false), nil) }
+        if let refusal = judgeInstalled(at: launchPath) {
+            DaemonFileLog.log("reload refused: \(refusal)")
+            return answer(XPCMessage.reply(.operationFailed), nil)
+        }
+        DaemonFileLog.log("reload: \(launchPath) is another build now, taking it with io")
+        xpc_connection_suspend(listener)
+        supervisor.reload(keeping: requester) { [self] outcome in
+            switch outcome {
+            case let .refused(code):
+                DaemonFileLog.log("reload: io stayed as it was (reply code \(code.rawValue))")
+                xpc_connection_resume(listener)
+                answer(XPCMessage.reply(code), nil)
+            case let .kept(kept):
+                if let refusal = judgeRunning(kept.pid) {
+                    DaemonFileLog.log("reload: io is ended, \(refusal)")
+                    supervisor.discardReloaded()
                     xpc_connection_resume(listener)
-                    answer(XPCMessage.reply(code), nil)
-                case let .kept(kept):
-                    if let refusal = peerPolicy.judgeRunning(kept.pid) {
-                        DaemonFileLog.log("reload: io is ended, \(refusal)")
-                        supervisor.discardReloaded()
-                        xpc_connection_resume(listener)
-                        return answer(XPCMessage.reply(.operationFailed), nil)
-                    }
-                    answer(Self.reloadReply(reloading: true)) { [self] in
-                        let failure = follow(kept, into: launchPath)
-                        DaemonFileLog.log("reload: this process stays as it is, \(failure)")
-                        xpc_connection_resume(listener)
-                        supervisor.abandonReload()
-                    }
+                    return answer(XPCMessage.reply(.operationFailed), nil)
+                }
+                answer(Self.reloadReply(reloading: true)) { [self] in
+                    let failure = follow(kept, into: launchPath)
+                    DaemonFileLog.log("reload: this process stays as it is, \(failure)")
+                    xpc_connection_resume(listener)
+                    supervisor.abandonReload()
                 }
             }
-        #else
-            answer(XPCMessage.reply(.invalidRequest), nil)
-        #endif
+        }
     }
 
-    #if os(macOS)
-        private static func reloadReply(reloading: Bool) -> xpc_object_t {
-            let reply = XPCMessage.reply(.success)
-            xpc_dictionary_set_bool(reply, iGhostVTWireKey.reloading, reloading)
-            return reply
-        }
+    private static func reloadReply(reloading: Bool) -> xpc_object_t {
+        let reply = XPCMessage.reply(.success)
+        xpc_dictionary_set_bool(reply, iGhostVTWireKey.reloading, reloading)
+        return reply
+    }
 
-        private func judgeInstalled(at launchPath: String) -> String? {
+    private func judgeInstalled(at launchPath: String) -> String? {
+        #if os(macOS)
             peerPolicy.judgeReload(
                 daemonPath: launchPath,
                 helperPath: supervisor.executablePath,
                 notOlderThan: launchVersion,
             )
-        }
+        #else
+            DevicePeerPolicy.judgeReload(daemonPath: launchPath, helperPath: supervisor.executablePath)
+        #endif
+    }
 
-        /// Returns only on failure, with the reason.
-        private func follow(_ kept: IOSupervisor.Kept, into launchPath: String) -> String {
-            if let refusal = judgeInstalled(at: launchPath) {
-                return refusal
-            }
-            ChildLauncher.end([remote.helperProcessID, mcp.serverProcessID])
-            DaemonFileLog.log("reload: taking \(launchPath), io stays pid \(kept.pid)")
-            DaemonFileLog.flush()
-            let failure = ProcessImage.replace(
-                executablePath: launchPath,
-                arguments: [launchPath, IOWire.adoptArgument, kept.argument],
-                keeping: [kept.descriptor],
-            )
-            return "\(launchPath) did not start (\(String(cString: strerror(failure))))"
+    private func judgeRunning(_ helper: pid_t) -> String? {
+        #if os(macOS)
+            peerPolicy.judgeRunning(helper)
+        #else
+            DevicePeerPolicy.judgeRunning(helper, helperPath: supervisor.executablePath)
+        #endif
+    }
+
+    /// Returns only on failure, with the reason.
+    private func follow(_ kept: IOSupervisor.Kept, into launchPath: String) -> String {
+        if let refusal = judgeInstalled(at: launchPath) {
+            return refusal
         }
-    #endif
+        ChildLauncher.end([remote.helperProcessID, mcp.serverProcessID])
+        DaemonFileLog.log("reload: taking \(launchPath), io stays pid \(kept.pid)")
+        DaemonFileLog.flush()
+        let failure = ProcessImage.replace(
+            executablePath: launchPath,
+            arguments: [launchPath, IOWire.adoptArgument, kept.argument],
+            keeping: [kept.descriptor],
+        )
+        return "\(launchPath) did not start (\(String(cString: strerror(failure))))"
+    }
 }

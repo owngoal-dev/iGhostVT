@@ -20,6 +20,7 @@ final class PeerAuthenticator {
         var isRemoteHelper = false
         var isMCPServer = false
         var isApp = false
+        var mayReloadHelpers = false
     }
 
     var remoteHelper: (() -> (pid: pid_t, path: String)?)?
@@ -60,7 +61,8 @@ final class PeerAuthenticator {
                 return nil
             }
             guard let verdict = MacPeerPolicy.shared.judge(clientPath: clientPath, token: &token) else {
-                return Admission(pid: pid, isApp: Self.isAppExecutable(clientPath))
+                let isApp = Self.isAppExecutable(clientPath)
+                return Admission(pid: pid, isApp: isApp, mayReloadHelpers: isApp)
             }
             deny(pid, verdict)
             return nil
@@ -79,12 +81,12 @@ final class PeerAuthenticator {
             }
 
             for installedPath in installedClientPaths {
-                guard isRootOwnedExecutable(installedPath) else {
+                guard DevicePeerPolicy.isRootOwnedExecutable(installedPath) else {
                     DaemonFileLog.log("peer \(pid): candidate \(installedPath) failed the root-owned check")
                     continue
                 }
                 if clientPath == installedPath {
-                    return Admission(pid: pid, isApp: Self.isAppExecutable(clientPath))
+                    return Admission(pid: pid, isApp: Self.isAppExecutable(clientPath), mayReloadHelpers: uid == 0)
                 }
             }
             deny(
@@ -124,14 +126,30 @@ final class PeerAuthenticator {
         }
         return value.map { xpc_get_type($0) == iGhostVTXPC.typeBool && xpc_bool_get_value($0) } ?? false
     }
+}
 
-    private func isRootOwnedExecutable(_ path: String) -> Bool {
+/// A device's package is root's to install: what only root can write, at the paths this daemon runs from, is taken.
+enum DevicePeerPolicy {
+    static func isRootOwnedExecutable(_ path: String) -> Bool {
         var metadata = stat()
         guard stat(path, &metadata) == 0 else { return false }
         return metadata.st_uid == 0
             && metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
             && metadata.st_mode & mode_t(S_IXUSR) != 0
             && metadata.st_mode & mode_t(S_IWGRP | S_IWOTH) == 0
+    }
+
+    /// Returns `nil` when accepted, or the refusal.
+    static func judgeReload(daemonPath: String, helperPath: String) -> String? {
+        [daemonPath, helperPath].first { !isRootOwnedExecutable($0) }
+            .map { "\($0) is not an executable that only root can write" }
+    }
+
+    static func judgeRunning(_ pid: pid_t, helperPath: String) -> String? {
+        guard let running = RuntimeEnvironment.executablePath(pid: pid),
+              running == RuntimeEnvironment.canonicalPath(helperPath)
+        else { return "pid \(pid) does not run \(helperPath)" }
+        return nil
     }
 }
 

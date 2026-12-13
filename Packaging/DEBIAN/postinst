@@ -49,11 +49,10 @@ done
 label=wiki.qaq.ighostvtd
 launch_plist="@PREFIX@/Library/LaunchDaemons/$label.plist"
 
-# A running app is executing the binary dpkg just replaced, attached to the
-# daemon this script is about to restart — kill it so the next launch runs
-# what was installed instead of a stale process on a dead XPC link. Its
-# sessions end with the upgrade either way: they live in ighostvtd-io, which
-# exits when the daemon it is a child of is booted out.
+# A running app is executing the binary dpkg just replaced — kill it so the
+# next launch runs what was installed. Its sessions live in ighostvtd-io and
+# are still there for that launch when the helpers took the upgrade in place,
+# below; they end when the daemon is booted out instead.
 if killall="$(find_tool killall)"; then
     "$killall" -9 iGhostVT 2>/dev/null || true
 fi
@@ -78,7 +77,26 @@ if [ "${1:-}" = configure ] && [ -n "${2:-}" ] &&
     done
 fi
 
-if launchctl="$(find_tool launchctl)"; then
+# Helpers that hold sessions take the binaries dpkg just installed in place
+# and keep them (`ighostvt-cli update --keep-sessions`). launchd sees none of
+# that, so it is only for the job it has loaded: the plist last bootstrapped
+# is kept beside the remote-access switch as the package shipped it, and one
+# that differs is loaded the old way, with every session ending. So is an
+# upgrade off a version that cannot do this, or over helpers that hold
+# nothing. roothide's launchctl rewrites the plist it loads (the program's
+# path inside the jbroot), so the file as it left it is kept too and put back
+# over the one dpkg just unpacked.
+shipped_plist="$remote_access_dir/shipped.plist"
+loaded_plist="$remote_access_dir/loaded.plist"
+kept_sessions=
+if [ "${1:-}" = configure ] && [ -n "${2:-}" ] && [ -f "$shipped_plist" ] && [ -f "$loaded_plist" ] &&
+    [ "$(cat "$launch_plist")" = "$(cat "$shipped_plist")" ] &&
+    cli="$(find_tool ighostvt-cli)" && "$cli" update --keep-sessions 2>/dev/null; then
+    kept_sessions=1
+    cp "$loaded_plist" "$launch_plist"
+fi
+
+if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
     # roothide's launchctl lands jbroot daemons in the per-user domain even
     # when asked for system, so an upgrade that only boots out system/ leaves
     # the old instance running and holding the mach service — the fresh one
@@ -87,6 +105,9 @@ if launchctl="$(find_tool launchctl)"; then
     "$launchctl" bootout "system/$label" 2>/dev/null || true
     "$launchctl" bootout "user/501/$label" 2>/dev/null || true
     "$launchctl" bootout "gui/501/$label" 2>/dev/null || true
+    mkdir -p "$remote_access_dir" &&
+        chmod 0755 "$remote_access_dir" &&
+        cp "$launch_plist" "$shipped_plist"
     # A daemon disabled by an earlier bootout -w (or a failed remove) stays
     # disabled across bootstrap and fails with EPERM; clear the override
     # first.
@@ -100,6 +121,7 @@ if launchctl="$(find_tool launchctl)"; then
         ! "$launchctl" print "gui/501/$label" >/dev/null 2>&1; then
         echo "warning: ighostvtd did not register with launchd; try a reboot" >&2
     fi
+    cp "$launch_plist" "$loaded_plist"
 fi
 
 exit 0

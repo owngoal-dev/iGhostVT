@@ -19,6 +19,7 @@ usage: ighostvt-cli [--host <host>] list
        ighostvt-cli remote name <name>
        ighostvt-cli remote relay (<file.vtrpsc> | --remove)
        ighostvt-cli update [--check]
+       ighostvt-cli update --keep-sessions
        ighostvt-cli drop [--relay <file.vtrpsc>] [ls]
        ighostvt-cli drop [--relay <file.vtrpsc>] put <file>...
        ighostvt-cli drop [--relay <file.vtrpsc>] get <file>... [-o <path>] [-f]
@@ -79,6 +80,11 @@ usage: ighostvt-cli [--host <host>] list
                 notarized download, only when its signature names this
                 copy's team. iGhostVT relaunches and every session on the
                 Mac ends. --check only says whether there is one
+    --keep-sessions
+                what a device's package runs, as root, once it has installed
+                a version: the terminal helper takes it in place and its
+                sessions keep running. It fails when the helper holds no
+                session or cannot, and the package restarts it instead
 
   drop          files on the relay, for every device that uses it: put
                 uploads (compressed), get downloads into the current folder
@@ -106,6 +112,7 @@ enum Command {
     case appAttach(sessionID: UInt64)
     case remote(RemoteCommand)
     case update(checkOnly: Bool)
+    case keepSessions
     case hosts(nearby: Bool)
     case pair(selector: String, code: String?)
     case drop(DropCommand, relayPath: String?)
@@ -115,7 +122,7 @@ enum Command {
     var takesHost: Bool {
         switch self {
         case .list, .capture, .send, .new, .kill: true
-        case .help, .appAttach, .remote, .update, .hosts, .pair, .drop: false
+        case .help, .appAttach, .remote, .update, .keepSessions, .hosts, .pair, .drop: false
         }
     }
 }
@@ -283,7 +290,8 @@ func parse(_ arguments: [String]) throws -> Command {
         switch rest {
         case []: return .update(checkOnly: false)
         case ["--check"]: return .update(checkOnly: true)
-        default: throw CLIError.usage("The update command takes an optional --check.")
+        case ["--keep-sessions"]: return .keepSessions
+        default: throw CLIError.usage("The update command takes an optional --check or --keep-sessions.")
         }
     case "hosts":
         switch rest {
@@ -420,6 +428,8 @@ do {
         try RemoteCommands.run(command)
     case let .update(checkOnly):
         try UpdateCommand.run(checkOnly: checkOnly)
+    case .keepSessions:
+        try UpdateCommand.keepSessions()
     case let .hosts(nearby):
         try nearby ? HostCommands.nearby() : HostCommands.list()
     case let .pair(selector, code):
