@@ -2138,85 +2138,85 @@
         }
       }
     },
-    "A Mac installs the latest iGhostVT on its own and restarts it, which ends its terminals. A jailbroken device updates through its package manager." : {
+    "A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يثبّت جهاز Mac أحدث إصدار من iGhostVT بنفسه ويعيد تشغيله، ما يُنهي طرفياته. أما الجهاز المكسور الحماية فيُحدَّث عبر مدير الحزم."
+            "value" : "يثبّت جهاز Mac أحدث إصدار من iGhostVT بنفسه ويعيد تشغيله. أما الجهاز المكسور الحماية فيُحدَّث عبر مدير الحزم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein Mac installiert das neueste iGhostVT selbst und startet es neu, wodurch seine Terminals beendet werden. Ein Gerät mit Jailbreak wird über seinen Paketmanager aktualisiert."
+            "value" : "Ein Mac installiert das neueste iGhostVT selbst und startet es neu. Ein Gerät mit Jailbreak wird über seinen Paketmanager aktualisiert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Mac installs the latest iGhostVT on its own and restarts it, which ends its terminals. A jailbroken device updates through its package manager."
+            "value" : "A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac instala por sí mismo la versión más reciente de iGhostVT y la reinicia, lo que cierra sus terminales. Un dispositivo con jailbreak se actualiza con su gestor de paquetes."
+            "value" : "Un Mac instala por sí mismo la versión más reciente de iGhostVT y la reinicia. Un dispositivo con jailbreak se actualiza con su gestor de paquetes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac installe lui-même la dernière version d’iGhostVT et la relance, ce qui ferme ses terminaux. Un appareil jailbreaké se met à jour avec son gestionnaire de paquets."
+            "value" : "Un Mac installe lui-même la dernière version d’iGhostVT et la relance. Un appareil jailbreaké se met à jour avec son gestionnaire de paquets."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac installa da sé l’ultima versione di iGhostVT e la riavvia, chiudendo i suoi terminali. Un dispositivo con jailbreak si aggiorna tramite il suo gestore di pacchetti."
+            "value" : "Un Mac installa da sé l’ultima versione di iGhostVT e la riavvia. Un dispositivo con jailbreak si aggiorna tramite il suo gestore di pacchetti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Macは最新のiGhostVTを自分でインストールして再起動するため、そのMacのターミナルは終了します。脱獄済みデバイスはパッケージマネージャでアップデートします。"
+            "value" : "Macは最新のiGhostVTを自分でインストールして再起動します。脱獄済みデバイスはパッケージマネージャでアップデートします。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac은 최신 iGhostVT를 직접 설치하고 다시 시작하며, 이때 터미널이 종료됩니다. 탈옥된 기기는 패키지 관리자로 업데이트합니다."
+            "value" : "Mac은 최신 iGhostVT를 직접 설치하고 다시 시작합니다. 탈옥된 기기는 패키지 관리자로 업데이트합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um Mac instala sozinho a versão mais recente do iGhostVT e a reinicia, o que encerra os terminais dele. Um dispositivo com jailbreak é atualizado pelo gerenciador de pacotes."
+            "value" : "Um Mac instala sozinho a versão mais recente do iGhostVT e a reinicia. Um dispositivo com jailbreak é atualizado pelo gerenciador de pacotes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac сам устанавливает последнюю версию iGhostVT и перезапускает её, при этом его терминалы закрываются. Устройство с джейлбрейком обновляется через менеджер пакетов."
+            "value" : "Mac сам устанавливает последнюю версию iGhostVT и перезапускает её. Устройство с джейлбрейком обновляется через менеджер пакетов."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy Mac tự cài iGhostVT mới nhất và khởi động lại, khiến các terminal của nó kết thúc. Thiết bị đã jailbreak được cập nhật qua trình quản lý gói."
+            "value" : "Máy Mac tự cài iGhostVT mới nhất và khởi động lại. Thiết bị đã jailbreak được cập nhật qua trình quản lý gói."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 会自行安装并重新启动最新的 iGhostVT，其上的终端会因此结束。越狱设备通过包管理器更新。"
+            "value" : "Mac 会自行安装并重新启动最新的 iGhostVT。越狱设备通过包管理器更新。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 會自行安裝並重新啟動最新的 iGhostVT，其上的終端機會因此結束。越獄裝置透過套件管理器更新。"
+            "value" : "Mac 會自行安裝並重新啟動最新的 iGhostVT。越獄裝置透過套件管理器更新。"
           }
         }
       }

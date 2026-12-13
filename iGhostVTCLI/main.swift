@@ -78,8 +78,10 @@ usage: ighostvt-cli [--host <host>] list
                 iGhostVT does; --remove stops using a relay
   update        install the latest release over this copy (Mac only): the
                 notarized download, only when its signature names this
-                copy's team. iGhostVT relaunches and every session on the
-                Mac ends. --check only says whether there is one
+                copy's team. iGhostVT relaunches and the sessions on the
+                Mac keep running; where its terminal helper cannot take
+                the new version in place they end, and the command says
+                so. --check only says whether there is one
     --keep-sessions
                 what a device's package runs, as root, once it has installed
                 a version: the terminal helper takes it in place and its
