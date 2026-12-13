@@ -13,7 +13,7 @@ final class IOChannel {
     private var pendingByteCount = 0
 
     private let queue: DispatchQueue
-    private var descriptor: Int32
+    private(set) var descriptor: Int32
     private var readSource: DispatchSourceRead?
     private var writeSource = ManagedWriteSource()
     private(set) var isReadSuspended = false
@@ -66,14 +66,16 @@ final class IOChannel {
         return true
     }
 
-    /// Blocking drain before process exit so final replies are not lost.
+    /// Blocking drain so final replies are not lost.
     func flushBlocking() {
         guard !isClosed else { return }
-        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL, 0) & ~O_NONBLOCK)
+        let flags = fcntl(descriptor, F_GETFL, 0)
+        _ = fcntl(descriptor, F_SETFL, flags & ~O_NONBLOCK)
         outbound.withUnsafeBytes { bytes in
             let rest = UnsafeRawBufferPointer(rebasing: bytes[outboundOffset...])
             _ = writeFully(descriptor, rest)
         }
+        _ = fcntl(descriptor, F_SETFL, flags)
         outbound.removeAll()
         outboundOffset = 0
         unstartedBoundary = 0

@@ -15,6 +15,7 @@ struct HostUpdateStatus: Sendable {
     var message: String?
     /// Hello was refused due to a release-line mismatch; `installedVersion` holds that line.
     var isOtherLine = false
+    var keepsSessions = false
 }
 
 /// One-shot `hostUpdate` client and status polling helper.
@@ -98,6 +99,7 @@ enum HostUpdateClient {
             progress: xpc_dictionary_get_value(reply, iGhostVTWireKey.updateProgress)
                 .map { Double(min(xpc_uint64_get_value($0), 1000)) / 1000 },
             message: XPCWire.string(iGhostVTWireKey.errorMessage, in: reply),
+            keepsSessions: xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions),
         )
     }
 }
@@ -204,9 +206,16 @@ final class HostUpdateFlow {
 
     private func confirm(_ status: HostUpdateStatus) {
         let version = status.latestVersion ?? ""
-        let message = isRemote
-            ? String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(displayName) ends.")
-            : String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
+        let message = switch (isRemote, status.keepsSessions) {
+        case (true, true):
+            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
+        case (true, false):
+            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(displayName) ends.")
+        case (false, true):
+            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches.")
+        case (false, false):
+            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
+        }
         present(AlertViewController(
             content: AlertViewController.Content(
                 title: isRemote

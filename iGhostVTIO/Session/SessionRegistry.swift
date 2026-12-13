@@ -111,6 +111,28 @@ final class SessionRegistry {
                 + (sourceSessionID.map { " (from session \($0))" } ?? "")
                 + ", \(self.sessions.count)/\(iGhostVTProtocol.maximumSessions) held",
         )
+        begin(session)
+        return session
+    }
+
+    var handoff: [PTYSession.Handoff] {
+        sessions.values.sorted { $0.id < $1.id }.map(\.handoff)
+    }
+
+    func resume(_ handoff: [PTYSession.Handoff]) {
+        for record in handoff {
+            guard let session = PTYSession(resuming: record, queue: queue) else {
+                DaemonFileLog.log("session \(record.id) did not come along with its terminal, ended")
+                continue
+            }
+            sessionIDs.skip(past: session.id)
+            sessions[session.id] = session
+            begin(session)
+        }
+        DaemonFileLog.log("resumed \(sessions.count) of \(handoff.count) session(s) from the build before")
+    }
+
+    private func begin(_ session: PTYSession) {
         session.start(
             onOutput: { [weak self] sessionID, data in
                 self?.attachments[sessionID]?.deliverOutput(sessionID: sessionID, data: data)
@@ -125,7 +147,6 @@ final class SessionRegistry {
         if isOutputPaused {
             session.setOutputPaused(true)
         }
-        return session
     }
 
     func setOutputPaused(_ paused: Bool) {

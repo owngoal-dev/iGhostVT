@@ -20,12 +20,23 @@ final class IOHost {
     let updater = MacUpdater()
     private var peers: [UInt64: PeerSession] = [:]
     private var isOutputPaused = false
+    private let handoff: HelperHandoff?
+    private let executablePath = CommandLine.arguments[0]
 
-    init(descriptor: Int32) {
+    init(descriptor: Int32, resuming handoff: HelperHandoff? = nil) {
         channel = IOChannel(descriptor: descriptor, queue: queue)
+        self.handoff = handoff
     }
 
     func start() {
+        if let handoff {
+            queue.async { [self] in
+                registry.resume(handoff.sessions)
+                if handoff.replyTag != 0 {
+                    send(.reply, peer: IOWire.supervisorPeer, tag: handoff.replyTag, message: XPCMessage.reply(.success))
+                }
+            }
+        }
         channel.onFrame = { [weak self] header, payload in
             self?.handle(header, payload: payload)
         }
@@ -59,6 +70,32 @@ final class IOHost {
         channel.flushBlocking()
         DaemonFileLog.flush()
         exit(EXIT_SUCCESS)
+    }
+
+    /// Returns only on failure, with the reply to give.
+    func reload(answering tag: UInt64) -> iGhostVTReplyCode {
+        guard !updater.isBusy else { return .sessionBusy }
+        updater.waitUntilSettled()
+        let handoff = HelperHandoff(replyTag: tag, sessions: registry.handoff)
+        guard let file = handoff.write() else {
+            DaemonFileLog.log("reload: the sessions could not be written down, staying as is")
+            return .operationFailed
+        }
+        channel.flushBlocking()
+        DaemonFileLog.log("reload: taking \(executablePath) with \(handoff.sessions.count) session(s) held")
+        DaemonFileLog.flush()
+        let link = channel.descriptor
+        let failure = ProcessImage.replace(
+            executablePath: executablePath,
+            arguments: [
+                executablePath, IOWire.socketArgument, String(link),
+                IOWire.resumeArgument, file.argument,
+            ],
+            keeping: [link, file.descriptor] + handoff.sessions.map(\.master),
+        )
+        close(file.descriptor)
+        DaemonFileLog.log("reload: \(executablePath) did not start (\(String(cString: strerror(failure)))), staying as is")
+        return .operationFailed
     }
 
     // MARK: - From the proxy

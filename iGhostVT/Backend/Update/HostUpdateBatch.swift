@@ -121,6 +121,7 @@ final class HostUpdateBatch: ObservableObject {
         let run: Int
         let version: String
         let installed: String
+        let keepsSessions: Bool
     }
 
     private func isCurrent(_ hostID: String, _ run: Int) -> Bool {
@@ -156,7 +157,13 @@ final class HostUpdateBatch: ObservableObject {
         case .available:
             let version = status.latestVersion ?? ""
             phases[hostID] = .available(version: version)
-            return Found(hostID: hostID, run: run, version: version, installed: status.installedVersion)
+            return Found(
+                hostID: hostID,
+                run: run,
+                version: version,
+                installed: status.installedVersion,
+                keepsSessions: status.keepsSessions,
+            )
         case .unsupported:
             phases[hostID] = .unsupported(message: status.message ?? "")
         case .installed:
@@ -178,7 +185,9 @@ final class HostUpdateBatch: ObservableObject {
             let name = Self.name(only.hostID)
             content = AlertViewController.Content(
                 title: String(localized: "Install iGhostVT \(only.version) on \(name)?"),
-                message: String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(name) ends."),
+                message: only.keepsSessions
+                    ? String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
+                    : String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(name) ends."),
             )
         } else {
             let names = ListFormatter.localizedString(byJoining: found.map { Self.name($0.hostID) })
@@ -190,10 +199,15 @@ final class HostUpdateBatch: ObservableObject {
             }
             content = AlertViewController.Content(
                 title: title,
-                message: String(
-                    localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends.",
-                    comment: "Confirming an update of several paired Macs; the list names them",
-                ),
+                message: found.allSatisfy(\.keepsSessions)
+                    ? String(
+                        localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT.",
+                        comment: "Confirming an update of several paired Macs whose terminals all keep running; the list names them",
+                    )
+                    : String(
+                        localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends.",
+                        comment: "Confirming an update of several paired Macs; the list names them",
+                    ),
             )
         }
         let alert = AlertViewController(

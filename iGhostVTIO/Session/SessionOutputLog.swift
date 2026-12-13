@@ -17,6 +17,52 @@ struct SessionOutputLog {
         self.capacity = capacity
     }
 
+    struct Handoff: Codable {
+        var startOffset: UInt64
+        var buffer: Data
+        var startState: Data
+    }
+
+    var handoff: Handoff {
+        Handoff(
+            startOffset: startOffset,
+            buffer: buffer,
+            startState: (try? JSONEncoder().encode(startState)) ?? Data(),
+        )
+    }
+
+    init(resuming handoff: Handoff, capacity: Int = iGhostVTProtocol.sessionReplayByteCount) {
+        self.capacity = capacity
+        buffer = handoff.buffer
+        startOffset = handoff.startOffset
+        startState = Self.decodeState(handoff.startState)
+    }
+
+    private static func decodeState(_ stored: Data) -> TerminalStreamTracker {
+        let decoder = JSONDecoder()
+        if let state = try? decoder.decode(TerminalStreamTracker.self, from: stored) {
+            return state
+        }
+        if let completed = fillingMissingFields(of: stored),
+           let state = try? decoder.decode(TerminalStreamTracker.self, from: completed)
+        {
+            return state
+        }
+        return TerminalStreamTracker()
+    }
+
+    private static func fillingMissingFields(of stored: Data) -> Data? {
+        guard let defaults = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(TerminalStreamTracker())),
+              let older = try? JSONSerialization.jsonObject(with: stored)
+        else { return nil }
+        return try? JSONSerialization.data(withJSONObject: overlay(older, on: defaults))
+    }
+
+    private static func overlay(_ older: Any, on defaults: Any) -> Any {
+        guard let older = older as? [String: Any], let defaults = defaults as? [String: Any] else { return older }
+        return defaults.merging(older) { base, value in overlay(value, on: base) }
+    }
+
     var endOffset: UInt64 {
         startOffset + UInt64(buffer.count)
     }

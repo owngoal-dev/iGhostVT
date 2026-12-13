@@ -474,6 +474,68 @@ do {
     check(replayTime < 0.5, "a replay is rebuilt in under half a second")
 }
 
+print("a log handed to the build that takes the helper's place replays as it would have")
+do {
+    var generator = Generator(state: 0xAD0F7)
+    var mismatches = 0
+    let trials = 200
+    for _ in 0 ..< trials {
+        var stream: [UInt8] = []
+        for _ in 0 ..< 20 + generator.next(400) {
+            stream += bytes(generator.pick(vocabulary))
+            if generator.next(12) == 0 {
+                stream += rawVocabulary[generator.next(rawVocabulary.count)]
+            }
+        }
+        let capacity = 16 + generator.next(max(1, stream.count))
+        let handedAt = generator.next(stream.count + 1)
+        var stayed = SessionOutputLog(capacity: capacity)
+        var offset = 0
+        while offset < handedAt {
+            let size = min(1 + generator.next(64), handedAt - offset)
+            stayed.append(Data(stream[offset ..< offset + size]))
+            offset += size
+        }
+        var resumed = SessionOutputLog(resuming: stayed.handoff, capacity: capacity)
+        while offset < stream.count {
+            let size = min(1 + generator.next(64), stream.count - offset)
+            stayed.append(Data(stream[offset ..< offset + size]))
+            resumed.append(Data(stream[offset ..< offset + size]))
+            offset += size
+        }
+        if rebuilt(stayed).data != rebuilt(resumed).data || stayed.startOffset != resumed.startOffset {
+            mismatches += 1
+        }
+    }
+    check(mismatches == 0, "\(trials) random streams handed over at a random byte (\(mismatches) mismatched)")
+
+    var log = SessionOutputLog(capacity: 1024)
+    log.append(Data(bytes("\u{1B}[?1049h\u{1B}[?2004h\u{1B}]2;kept\u{07}")))
+    for _ in 0 ..< 8 {
+        log.append(Data(filler))
+    }
+    let expected = rebuilt(log).data
+    check(expected.contains("\u{1B}[?1049h"), "the trimmed log's replay re-enters the alternate screen")
+
+    var older = log.handoff
+    var fields = (try? JSONSerialization.jsonObject(with: older.startState)) as? [String: Any] ?? [:]
+    check(fields.removeValue(forKey: "kittyChain") != nil, "the stored state names its fields")
+    fields["aFieldOnlyALaterBuildWrites"] = 1
+    older.startState = (try? JSONSerialization.data(withJSONObject: fields)) ?? Data()
+    check(
+        rebuilt(SessionOutputLog(resuming: older, capacity: 1024)).data == expected,
+        "a state written without a field this build tracks keeps everything it does hold",
+    )
+
+    var unreadable = log.handoff
+    unreadable.startState = Data("not a state".utf8)
+    let fallback = rebuilt(SessionOutputLog(resuming: unreadable, capacity: 1024)).data
+    check(
+        !fallback.isEmpty && !fallback.contains("\u{1B}[?1049h"),
+        "an unreadable state falls back to a fresh one, the raw tail still replayed",
+    )
+}
+
 print("retainedByteCount stays bounded by capacity even before batch compaction")
 do {
     var log = SessionOutputLog(capacity: 1024)

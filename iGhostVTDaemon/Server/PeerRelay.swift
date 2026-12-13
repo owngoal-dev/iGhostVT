@@ -4,6 +4,9 @@ import XPC
 /// Relays one authenticated XPC peer to `IOSupervisor`, routing remote/MCP management operations to their supervisors
 /// and gating privileged operations away from network-facing helpers (`ighostvtd-remote`, `ighostvt-mcp`).
 final class PeerRelay: IOPeer {
+    typealias ReloadAnswer = (_ reply: xpc_object_t, _ afterwards: (() -> Void)?) -> Void
+    typealias Reloader = (_ requester: UInt64, _ answer: @escaping ReloadAnswer) -> Void
+
     let peerID: UInt64
     private let connection: xpc_connection_t
     private let clientPID: Int32
@@ -13,6 +16,7 @@ final class PeerRelay: IOPeer {
     private let supervisor: IOSupervisor
     private let remote: RemoteSupervisor
     private let mcp: MCPSupervisor
+    private let reloadHelpers: Reloader
     private let onInvalidate: (PeerRelay) -> Void
     private var isValid = true
     private var isSuspended = false
@@ -27,6 +31,7 @@ final class PeerRelay: IOPeer {
         supervisor: IOSupervisor,
         remote: RemoteSupervisor,
         mcp: MCPSupervisor,
+        reloadHelpers: @escaping Reloader,
         onInvalidate: @escaping (PeerRelay) -> Void,
     ) {
         self.peerID = peerID
@@ -38,6 +43,7 @@ final class PeerRelay: IOPeer {
         self.supervisor = supervisor
         self.remote = remote
         self.mcp = mcp
+        self.reloadHelpers = reloadHelpers
         self.onInvalidate = onInvalidate
     }
 
@@ -66,6 +72,7 @@ final class PeerRelay: IOPeer {
         let isNetworkHelper = isRemoteHelper || mcpSender == .server
         let isManagement = Self.isRemoteManagement(operationCode)
             || operationCode == iGhostVTOperation.shutdown.rawValue
+            || operationCode == iGhostVTOperation.reloadHelpers.rawValue
             || (mcpSender == .server && operationCode == iGhostVTOperation.hostUpdate.rawValue)
             || (isRemoteHelper && MCPSupervisor.isMCPOperation(operationCode))
         if isNetworkHelper, isManagement {
@@ -81,6 +88,30 @@ final class PeerRelay: IOPeer {
                 guard let self, isValid, let reply else { return }
                 IOCodec.copyEntries(from: result, into: reply)
                 xpc_connection_send_message(connection, reply)
+            }
+            return
+        }
+        if operationCode == iGhostVTOperation.reloadHelpers.rawValue {
+            guard mcpSender == .app else {
+                DaemonFileLog.log("peer \(peerID): operation \(operationCode) is the app's alone, refused")
+                if let reply {
+                    XPCMessage.stampReply(reply, code: .invalidRequest)
+                    xpc_connection_send_message(connection, reply)
+                }
+                return
+            }
+            reloadHelpers(peerID) { [weak self] result, afterwards in
+                guard let self, isValid else {
+                    afterwards?()
+                    return
+                }
+                if let reply {
+                    IOCodec.copyEntries(from: result, into: reply)
+                    xpc_connection_send_message(connection, reply)
+                }
+                if let afterwards {
+                    xpc_connection_send_barrier(connection, afterwards)
+                }
             }
             return
         }

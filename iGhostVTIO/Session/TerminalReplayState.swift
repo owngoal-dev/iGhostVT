@@ -1,6 +1,6 @@
 /// Terminal state tracked across trimmed output (`Terminal.zig` / `stream_handler.zig` parity)
 /// and serialized by `preamble()` so mid-session replays restore exact modes on fresh or reused surfaces.
-struct TerminalReplayState {
+struct TerminalReplayState: Codable {
     // Excludes screen switches (47, 1047, 1049), cursor save (1048), sync frame (2026), and DECCOLM (3).
     static let trackedDECModes: Set<UInt16> = [
         1, 4, 5, 6, 7, 8, 12, 25, 40, 45, 66, 67, 69, 1004, 1007, 1035, 1036, 1039,
@@ -23,7 +23,7 @@ struct TerminalReplayState {
     }
 
     /// G0–G3 slots (0 = Ghostty initial UTF-8, or final byte `B`/`A`/`0`) and active GL/GR indices.
-    struct Charsets: Equatable {
+    struct Charsets: Equatable, Codable {
         var slots: [UInt8] = [0, 0, 0, 0]
         var gl: UInt8 = 0
         var gr: UInt8 = 2
@@ -32,14 +32,14 @@ struct TerminalReplayState {
     typealias Pen = [[UInt8]]
     static let maximumPenSequences = 16
 
-    struct Cursor: Equatable {
+    struct Cursor: Equatable, Codable {
         var pen: Pen = []
         var charsets = Charsets()
         var origin = false
     }
 
     /// Ghostty's 8-slot wrapping kitty keyboard flag stack (`kitty/key.zig`).
-    struct KittyFlags: Equatable {
+    struct KittyFlags: Equatable, Codable {
         var flags: [UInt8] = Array(repeating: 0, count: 8)
         var index = 0
 
@@ -69,6 +69,11 @@ struct TerminalReplayState {
         }
     }
 
+    struct ScrollRegion: Equatable, Codable {
+        var top: UInt16
+        var bottom: UInt16
+    }
+
     var decModes: [UInt16: Bool] = [:]
     var savedDECModes: [UInt16: Bool] = [:]
     var alternateModeBits: [UInt16: Bool] = [:]
@@ -87,7 +92,7 @@ struct TerminalReplayState {
     var charsetsTouched = false
     var hyperlink: [UInt8]?
     var hyperlinkTouched = false
-    var scrollRegion: (top: UInt16, bottom: UInt16)?
+    var scrollRegion: ScrollRegion?
     var scrollRegionTouched = false
     var isAlternateActive = false
     var alternateEntryMode: UInt16 = 1049
@@ -228,7 +233,7 @@ struct TerminalReplayState {
         if top <= 1, bottom == 0 {
             scrollRegion = nil
         } else {
-            scrollRegion = (top, bottom)
+            scrollRegion = ScrollRegion(top: top, bottom: bottom)
         }
     }
 

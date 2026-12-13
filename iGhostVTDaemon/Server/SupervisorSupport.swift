@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 
 /// Confined boolean switch backed by the presence of a file in a root/user-private directory.
 struct FlagFile {
@@ -91,6 +92,34 @@ enum ChildLauncher {
             return nil
         }
         return pid
+    }
+
+    static func end(_ children: [pid_t]) {
+        var left = children.filter { $0 > 0 }
+        for pid in left {
+            kill(pid, SIGTERM)
+        }
+        reap(&left, within: .seconds(1))
+        for pid in left {
+            kill(pid, SIGKILL)
+        }
+        reap(&left, within: .milliseconds(500))
+    }
+
+    private static let reapPollMicroseconds: useconds_t = 20000
+
+    private static func reap(_ children: inout [pid_t], within grace: DispatchTimeInterval) {
+        let deadline = DispatchTime.now() + grace
+        while !children.isEmpty {
+            children.removeAll { pid in
+                var status: Int32 = 0
+                return waitNoHang(pid, status: &status) != 0
+            }
+            if children.isEmpty || DispatchTime.now() >= deadline {
+                return
+            }
+            usleep(reapPollMicroseconds)
+        }
     }
 
     static func spawnWithSocket(

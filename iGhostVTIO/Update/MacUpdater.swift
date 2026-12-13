@@ -29,6 +29,8 @@ final class MacUpdater: @unchecked Sendable {
             false
         }
 
+        func waitUntilSettled() {}
+
         func request(check: Bool, install: Bool, cancel _: Bool) -> Snapshot {
             if install || check {
                 didReject = true
@@ -123,6 +125,10 @@ final class MacUpdater: @unchecked Sendable {
         /// Nil until startup finishes inspecting the installed bundle's signature.
         var updatesItself: Bool? {
             lock.withLock { knownUpdatesItself }
+        }
+
+        func waitUntilSettled() {
+            queue.sync {}
         }
 
         func request(check: Bool, install: Bool, cancel: Bool) -> Snapshot {

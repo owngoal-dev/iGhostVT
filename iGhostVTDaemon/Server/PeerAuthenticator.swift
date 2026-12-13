@@ -153,16 +153,20 @@ final class PeerAuthenticator {
         static let shared = MacPeerPolicy()
 
         // Signing identifiers must stay in sync with `Scripts/package-mac.sh`.
+        private static let app = Client(identifier: "wiki.qaq.iGhostVT", executableName: "iGhostVT")
         private static let clients = [
-            Client(identifier: "wiki.qaq.iGhostVT", executableName: "iGhostVT"),
+            app,
             Client(identifier: "wiki.qaq.ighostvt-cli", executableName: "ighostvt-cli"),
         ]
 
         private let isAdHocSigned: Bool
         private let admissions: [Admission]
+        /// Read at startup: the bundle on disk may change later.
+        private let team: String?
 
         private init() {
             let team = Self.ownTeamIdentifier()
+            self.team = team
             isAdHocSigned = team == nil
 
             var built: [Admission] = []
@@ -235,6 +239,87 @@ final class PeerAuthenticator {
                 return nil
             }
             return code
+        }
+
+        // MARK: - Reload
+
+        func judgeReload(daemonPath: String, helperPath: String, notOlderThan floor: ReleaseVersion?) -> String? {
+            guard let team else { return Self.unsignedVerdict }
+            return Self.judgeInstalled(daemonPath: daemonPath, helperPath: helperPath, team: team, notOlderThan: floor)
+        }
+
+        func judgeRunning(_ pid: pid_t) -> String? {
+            guard let team else { return Self.unsignedVerdict }
+            return Self.judgeRunning(pid, team: team)
+        }
+
+        private static var unsignedVerdict: String? {
+            #if DEBUG
+                nil
+            #else
+                "this copy has no Developer ID signature to hold another against"
+            #endif
+        }
+
+        static func bundlePath(holding executablePath: String) -> String? {
+            guard let range = executablePath.range(of: "/Contents/MacOS/", options: .backwards) else { return nil }
+            let bundle = String(executablePath[..<range.lowerBound])
+            return bundle.hasSuffix(".app") ? bundle : nil
+        }
+
+        static func bundleVersion(holding executablePath: String) -> ReleaseVersion? {
+            guard let bundle = bundlePath(holding: executablePath) else { return nil }
+            return ReleaseVersion(info: NSDictionary(contentsOfFile: bundle + "/Contents/Info.plist") as? [String: Any])
+        }
+
+        static func judgeInstalled(
+            daemonPath: String,
+            helperPath: String,
+            team: String,
+            notOlderThan floor: ReleaseVersion?,
+        ) -> String? {
+            guard let bundle = bundlePath(holding: daemonPath), helperPath.hasPrefix(bundle + "/Contents/MacOS/") else {
+                return "\(daemonPath) and \(helperPath) are not in one app bundle"
+            }
+            let developerID = developerIDRequirement(team: team)
+            let notarizedApp = "\(developerID) and identifier \"\(app.identifier)\" and notarized"
+            for (path, wanted) in [(bundle, notarizedApp), (daemonPath, developerID), (helperPath, developerID)] {
+                var code: SecStaticCode?
+                var requirement: SecRequirement?
+                guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
+                      SecRequirementCreateWithString(wanted as CFString, [], &requirement) == errSecSuccess, let requirement
+                else { return "the signature of \(path) could not be read" }
+                let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+                let status = SecStaticCodeCheckValidity(code, flags, requirement)
+                guard status == errSecSuccess else {
+                    return "\(path) is not an intact, notarized iGhostVT of team \(team) (OSStatus \(status))"
+                }
+            }
+            guard let floor, let installed = bundleVersion(holding: daemonPath) else {
+                return "the version installed, or the one running, is unknown"
+            }
+            guard installed >= floor else {
+                return "iGhostVT \(installed) is older than the \(floor) running"
+            }
+            return nil
+        }
+
+        static func judgeRunning(_ pid: pid_t, team: String) -> String? {
+            let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
+            var code: SecCode?
+            var requirement: SecRequirement?
+            guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code,
+                  SecRequirementCreateWithString(developerIDRequirement(team: team) as CFString, [], &requirement) == errSecSuccess,
+                  let requirement
+            else { return "the kernel named no code for pid \(pid)" }
+            let status = SecCodeCheckValidity(code, [], requirement)
+            return status == errSecSuccess ? nil : "pid \(pid) does not run team \(team)'s code (OSStatus \(status))"
+        }
+
+        // Must stay in sync with `MacUpdater.verify`.
+        private static func developerIDRequirement(team: String) -> String {
+            "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
+                + "and certificate leaf[subject.OU] = \"\(team)\""
         }
 
         private static func ownTeamIdentifier() -> String? {

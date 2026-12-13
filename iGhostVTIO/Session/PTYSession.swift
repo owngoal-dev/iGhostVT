@@ -261,6 +261,61 @@ final class PTYSession {
         _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL, 0) | O_NONBLOCK)
     }
 
+    struct Handoff: Codable {
+        var id: UInt64
+        var command: [String]
+        var columns: UInt16
+        var rows: UInt16
+        var attributes: [String: String]
+        var master: Int32
+        var child: Int32
+        var processName: String
+        var isForegroundShell: Bool
+        var directory: String?
+        var unwrittenInput: Data
+        var output: SessionOutputLog.Handoff
+    }
+
+    var handoff: Handoff {
+        Handoff(
+            id: id,
+            command: command,
+            columns: columns,
+            rows: rows,
+            attributes: attributes,
+            master: master,
+            child: childPID,
+            processName: foregroundProcessName,
+            isForegroundShell: isForegroundShell,
+            directory: reportedDirectory,
+            unwrittenInput: Data(pendingInput[pendingInputOffset...]),
+            output: output.handoff,
+        )
+    }
+
+    init?(resuming handoff: Handoff, queue: DispatchQueue) {
+        guard handoff.child > 1 else { return nil }
+        guard isatty(handoff.master) == 1 else {
+            kill(handoff.child, SIGHUP)
+            return nil
+        }
+        id = handoff.id
+        command = handoff.command
+        columns = handoff.columns
+        rows = handoff.rows
+        attributes = handoff.attributes
+        self.queue = queue
+        master = handoff.master
+        childPID = handoff.child
+        foregroundProcessName = handoff.processName
+        isForegroundShell = handoff.isForegroundShell
+        reportedDirectory = handoff.directory
+        output = SessionOutputLog(resuming: handoff.output)
+        pendingInput = Array(handoff.unwrittenInput)
+        _ = fcntl(master, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL, 0) | O_NONBLOCK)
+    }
+
     func start(
         onOutput: @escaping OutputHandler,
         onExit: @escaping ExitHandler,
@@ -299,6 +354,12 @@ final class PTYSession {
         }
         processNamePoll = namePoll
         namePoll.activate()
+
+        if pendingInputByteCount > 0 {
+            writeSource.arm(descriptor: master, queue: queue) { [weak self] in
+                self?.flushPendingInput()
+            }
+        }
 
         // Catch fast children that exited before `exitSource` registered.
         queue.async { [weak self] in

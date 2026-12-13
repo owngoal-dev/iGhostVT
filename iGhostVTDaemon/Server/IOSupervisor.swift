@@ -24,8 +24,45 @@ final class IOSupervisor {
     static let respawnDelay: DispatchTimeInterval = .seconds(2)
     /// Mutable for test harnesses.
     static var idleExitDelay: DispatchTimeInterval = .seconds(30)
-    /// Reserved peer id for supervisor-originated `hello`/`shutdown`.
-    static let supervisorPeerID = UInt64.max
+    static let supervisorPeerID = IOWire.supervisorPeer
+    static let reloadTimeout: DispatchTimeInterval = .seconds(15)
+
+    struct Kept {
+        var descriptor: Int32
+        var pid: pid_t
+
+        var argument: String {
+            "\(descriptor):\(pid)"
+        }
+
+        init(descriptor: Int32, pid: pid_t) {
+            self.descriptor = descriptor
+            self.pid = pid
+        }
+
+        init?(argument: String) {
+            let parts = argument.split(separator: ":")
+            guard parts.count == 2, let descriptor = Int32(parts[0]), let pid = pid_t(parts[1]),
+                  descriptor > STDERR_FILENO, pid > 1
+            else { return nil }
+            self.init(descriptor: descriptor, pid: pid)
+        }
+
+        var isRunningChild: Bool {
+            var status: Int32 = 0
+            return waitNoHang(pid, status: &status) == 0
+        }
+
+        var holdsSocket: Bool {
+            var link = stat()
+            return fstat(descriptor, &link) == 0 && link.st_mode & S_IFMT == S_IFSOCK
+        }
+    }
+
+    enum Reload {
+        case kept(Kept)
+        case refused(iGhostVTReplyCode)
+    }
 
     private struct PendingReply {
         var peer: UInt64
@@ -33,7 +70,8 @@ final class IOSupervisor {
     }
 
     private let queue: DispatchQueue
-    private let executablePath: String
+    let executablePath: String
+    private(set) var executableIdentity: ProcessImage.Identity?
 
     private var channel: IOChannel?
     private var childPID: pid_t = 0
@@ -43,6 +81,10 @@ final class IOSupervisor {
     private var respawnScheduled = false
     private var shutdownRequested = false
     private var idleTimer: DispatchSourceTimer?
+    private var reloadCompletion: ((Reload) -> Void)?
+    private var reloadDeadline: DispatchWorkItem?
+    /// Nothing may be sent to io while set.
+    private var isReloading = false
 
     private var peers: [UInt64: IOPeer] = [:]
     private var pending: [UInt64: PendingReply] = [:]
@@ -76,6 +118,16 @@ final class IOSupervisor {
         try spawn()
     }
 
+    func adopt(_ kept: Kept) throws {
+        guard kept.isRunningChild, kept.holdsSocket else {
+            throw iGhostVTDaemonError.transportFailure
+        }
+        defer { armIdleTimer() }
+        lastSpawn = .now()
+        attach(pid: kept.pid, link: kept.descriptor)
+        DaemonFileLog.log("io kept as pid \(kept.pid) from \(executablePath)")
+    }
+
     // MARK: - Peers
 
     func register(_ peer: IOPeer) {
@@ -96,15 +148,78 @@ final class IOSupervisor {
             totalInFlight -= bytes
         }
         cancelCongestionTimer(for: peerID)
-        channel?.send(.peerGone, peer: peerID, tag: 0, object: nil)
+        if !isReloading {
+            channel?.send(.peerGone, peer: peerID, tag: 0, object: nil)
+        }
         reconsiderReading()
         armIdleTimer()
     }
 
-    // MARK: - Idle exit
+    // MARK: - Reload
+
+    func reload(keeping requester: UInt64, completion: @escaping (Reload) -> Void) {
+        guard channel != nil, !isReloading else { return completion(.refused(.operationFailed)) }
+        for peer in Array(peers.values) where peer.peerID != requester {
+            peer.cutConnection(reason: "the helpers are taking the installed binaries")
+        }
+        idleTimer?.cancel()
+        idleTimer = nil
+        let ownPeer = SupervisorPeer()
+        forward(from: ownPeer, message: XPCMessage.request(.hello), wantsReply: true) { _ in }
+        forward(from: ownPeer, message: XPCMessage.request(.reloadHelpers), wantsReply: true) { [weak self] reply in
+            let code = iGhostVTReplyCode(rawValue: xpc_dictionary_get_int64(reply, iGhostVTWireKey.code))
+            self?.finishReload(code ?? .operationFailed)
+        }
+        isReloading = true
+        reloadCompletion = completion
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self, reloadCompletion != nil else { return }
+            DaemonFileLog.log("io did not answer the reload in time")
+            finishReload(.operationFailed)
+            cutEveryPeer(reason: "io may have taken the installed binary unannounced")
+        }
+        reloadDeadline = deadline
+        queue.asyncAfter(deadline: .now() + Self.reloadTimeout, execute: deadline)
+    }
+
+    func abandonReload() {
+        guard isReloading, reloadCompletion == nil else { return }
+        isReloading = false
+        cutEveryPeer(reason: "io took the installed binary alone")
+        armIdleTimer()
+    }
+
+    func discardReloaded() {
+        guard isReloading, reloadCompletion == nil else { return }
+        isReloading = false
+        cutEveryPeer(reason: "io took a binary that is not vouched for")
+        if childPID > 0 {
+            kill(childPID, SIGKILL)
+        }
+    }
+
+    private func finishReload(_ code: iGhostVTReplyCode) {
+        guard let completion = reloadCompletion else { return }
+        reloadCompletion = nil
+        reloadDeadline?.cancel()
+        reloadDeadline = nil
+        if code == .success, let channel {
+            return completion(.kept(Kept(descriptor: channel.descriptor, pid: childPID)))
+        }
+        isReloading = false
+        channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
+        armIdleTimer()
+        completion(.refused(code == .success ? .operationFailed : code))
+    }
+
+    private func cutEveryPeer(reason: String) {
+        for peer in Array(peers.values) {
+            peer.cutConnection(reason: reason)
+        }
+    }
 
     private func armIdleTimer() {
-        guard peers.isEmpty, idleTimer == nil else { return }
+        guard peers.isEmpty, idleTimer == nil, !isReloading else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + Self.idleExitDelay)
         timer.setEventHandler { [weak self] in
@@ -140,7 +255,7 @@ final class IOSupervisor {
         wantsReply: Bool,
         completion: @escaping (xpc_object_t) -> Void,
     ) {
-        guard let channel else {
+        guard let channel, !isReloading else {
             if wantsReply {
                 completion(XPCMessage.reply(.operationFailed, message: "The terminal helper is restarting. Try again."))
             }
@@ -251,10 +366,15 @@ final class IOSupervisor {
         // Record attempt time (not success) so repeated spawn failures still pace.
         lastSpawn = .now()
         let (pid, parentEnd) = try ChildLauncher.spawnWithSocket(executablePath: executablePath, logPrefix: "io")
+        attach(pid: pid, link: parentEnd)
+        DaemonFileLog.log("io spawned as pid \(pid) from \(executablePath)")
+    }
 
+    private func attach(pid: pid_t, link: Int32) {
+        executableIdentity = ProcessImage.Identity(path: executablePath)
         childPID = pid
         exitStatus = nil
-        let channel = IOChannel(descriptor: parentEnd, queue: queue)
+        let channel = IOChannel(descriptor: link, queue: queue)
         channel.onFrame = { [weak self] header, payload in
             self?.handleFrame(header, payload: payload)
         }
@@ -273,7 +393,6 @@ final class IOSupervisor {
         }
         self.exitSource = exitSource
         exitSource.activate()
-        DaemonFileLog.log("io spawned as pid \(pid) from \(executablePath)")
     }
 
     private func handleFrame(_ header: IOWire.Header, payload: UnsafeRawBufferPointer) {

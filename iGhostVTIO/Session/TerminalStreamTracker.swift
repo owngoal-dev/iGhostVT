@@ -1,9 +1,9 @@
 /// Tracks Ghostty's VT parser state (`Parser.zig` / `stream.zig` parity), `TerminalReplayState`,
 /// and side-effecting ranges (queries, clipboard, notifications, ZMODEM) to excise from replays.
-struct TerminalStreamTracker {
+struct TerminalStreamTracker: Codable {
     private(set) var terminal = TerminalReplayState()
 
-    private enum ParserState {
+    private enum ParserState: UInt8, Codable {
         case ground
         case escape
         case escapeIntermediate
@@ -25,16 +25,44 @@ struct TerminalStreamTracker {
         case cancelled
     }
 
-    private enum ZmodemPhase: Equatable {
+    private enum ZmodemPhase: Equatable, Codable {
         case idle
         case data(cancels: Int)
         case afterCancel
         case finishHex
         case finishTrailer
         case finishFirstO
+
+        /// One number, not synthesized: `SessionOutputLog` merges stored states key by key.
+        private var code: Int {
+            switch self {
+            case .idle: 0
+            case let .data(cancels): cancels + 1
+            case .afterCancel: -1
+            case .finishHex: -2
+            case .finishTrailer: -3
+            case .finishFirstO: -4
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            switch try decoder.singleValueContainer().decode(Int.self) {
+            case -1: self = .afterCancel
+            case -2: self = .finishHex
+            case -3: self = .finishTrailer
+            case -4: self = .finishFirstO
+            case let code where code > 0: self = .data(cancels: code - 1)
+            default: self = .idle
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(code)
+        }
     }
 
-    private enum KittyChain {
+    private enum KittyChain: UInt8, Codable {
         case none
         case keep
         case excise
@@ -75,7 +103,7 @@ struct TerminalStreamTracker {
     private var kittyChain = KittyChain.none
 
     /// A byte range omitted from replay plus any terminator (`ST` or `CAN`) needed to close what its introducer interrupted.
-    struct Excision {
+    struct Excision: Codable {
         var range: Range<Int64>
         var replacement: [UInt8] = []
     }

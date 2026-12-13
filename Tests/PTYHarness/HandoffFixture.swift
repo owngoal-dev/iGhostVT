@@ -1,0 +1,94 @@
+// Written by the first build with `HelperHandoff`. Never regenerate: later builds must still read it.
+let firstHandoffPropertyList = """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>replyTag</key>
+	<integer>31</integer>
+	<key>sessions</key>
+	<array>
+		<dict>
+			<key>attributes</key>
+			<dict>
+				<key>title</key>
+				<string>kept</string>
+			</dict>
+			<key>child</key>
+			<integer>4242</integer>
+			<key>columns</key>
+			<integer>100</integer>
+			<key>command</key>
+			<array>
+				<string>/bin/sh</string>
+				<string>-c</string>
+				<string>exec cat</string>
+			</array>
+			<key>directory</key>
+			<string>/private/tmp</string>
+			<key>id</key>
+			<integer>7</integer>
+			<key>isForegroundShell</key>
+			<false/>
+			<key>master</key>
+			<integer>9</integer>
+			<key>output</key>
+			<dict>
+				<key>buffer</key>
+				<data>
+				LW92ZXIgc2Vzc2lvbg0KbGluZSA0IG9mIGEgaGFuZGVk
+				LW92ZXIgc2Vzc2lvbg0KbGluZSA1IG9mIGEgaGFuZGVk
+				LW92ZXIgc2Vzc2lvbg0K
+				</data>
+				<key>startOffset</key>
+				<integer>142</integer>
+				<key>startState</key>
+				<data>
+				eyJ1dGY4UmVtYWluaW5nIjowLCJ6bW9kZW1TdGFydCI6
+				MCwicGFyYW1EaWdpdHMiOjAsInV0ZjhVcHBlciI6MTkx
+				LCJyZWNlbnQiOjY5OTg3MDg1ODg2MDY5NDA1MTYsInRl
+				cm1pbmFsIjp7ImFsdGVybmF0ZUV2ZXJVc2VkIjp0cnVl
+				LCJraXR0eVRvdWNoZWQiOltmYWxzZSxmYWxzZV0sInNj
+				cm9sbFJlZ2lvblRvdWNoZWQiOmZhbHNlLCJhbnNpTW9k
+				ZXMiOltdLCJhbHRlcm5hdGVFbnRyeU1vZGUiOjEwNDks
+				InBhbGV0dGUiOltdLCJjdXJzb3IiOnsiY2hhcnNldHMi
+				Onsic2xvdHMiOlswLDAsMCwwXSwiZ2wiOjAsImdyIjoy
+				fSwib3JpZ2luIjpmYWxzZSwicGVuIjpbXX0sInNhdmVk
+				REVDTW9kZXMiOltdLCJoeXBlcmxpbmtUb3VjaGVkIjpm
+				YWxzZSwia2l0dHkiOlt7ImluZGV4IjowLCJmbGFncyI6
+				WzAsMCwwLDAsMCwwLDAsMF19LHsiaW5kZXgiOjAsImZs
+				YWdzIjpbMCwwLDAsMCwwLDAsMCwwXX1dLCJkZWNNb2Rl
+				cyI6WzIwMDQsdHJ1ZV0sImR5bmFtaWNDb2xvcnMiOltd
+				LCJ0aXRsZSI6WzEwNywxMDEsMTEyLDExNl0sInNhdmVk
+				Q3Vyc29yIjpbeyJwZW4iOltdLCJvcmlnaW4iOmZhbHNl
+				LCJjaGFyc2V0cyI6eyJnciI6MiwiZ2wiOjAsInNsb3Rz
+				IjpbMCwwLDAsMF19fSxudWxsXSwiY2hhcnNldHNUb3Vj
+				aGVkIjpmYWxzZSwiYWx0ZXJuYXRlTW9kZUJpdHMiOlsx
+				MDQ5LHRydWVdLCJpc0FsdGVybmF0ZUFjdGl2ZSI6dHJ1
+				ZX0sInBheWxvYWRPdmVyZmxvd2VkIjpmYWxzZSwiY29s
+				b25zIjowLCJwcm9tcHRNYXJrUHJvZ3Jlc3MiOjAsImtp
+				dHR5Q2hhaW4iOjAsImludGVybWVkaWF0ZXMiOltdLCJw
+				YXJhbVZhbHVlIjowLCJ0ZXJtaW5hdG9yUGVuZGluZyI6
+				ZmFsc2UsInNlcXVlbmNlU3RhcnQiOjE2LCJwYXJhbXMi
+				OltdLCJ6bW9kZW0iOjAsImRjc0ludGVybWVkaWF0ZXMi
+				OltdLCJzZXF1ZW5jZVN0YW5kSW4iOlsyNyw5Ml0sInBh
+				cmFtc092ZXJmbG93ZWQiOmZhbHNlLCJzdGF0ZSI6MCwi
+				aGVhZCI6WzI3LDkzLDUwLDU5LDEwNywxMDEsMTEyLDEx
+				Niw3XSwicGF5bG9hZCI6WzUwLDU5LDEwNywxMDEsMTEy
+				LDExNl0sImRjc0ZpbmFsIjowLCJ1dGY4TG93ZXIiOjEy
+				OH0=
+				</data>
+			</dict>
+			<key>processName</key>
+			<string>cat</string>
+			<key>rows</key>
+			<integer>30</integer>
+			<key>unwrittenInput</key>
+			<data>
+			cGVuZGluZw==
+			</data>
+		</dict>
+	</array>
+</dict>
+</plist>
+"""

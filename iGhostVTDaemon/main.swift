@@ -5,8 +5,16 @@ signal(SIGPIPE, SIG_IGN)
 // Keep SIGCHLD default: SIG_IGN auto-reaps children and can deadlock waitpid.
 signal(SIGCHLD, SIG_DFL)
 
+var adopted: IOSupervisor.Kept?
+var arguments = CommandLine.arguments.dropFirst()
+while let argument = arguments.popFirst() {
+    if argument == IOWire.adoptArgument, let value = arguments.popFirst() {
+        adopted = IOSupervisor.Kept(argument: value)
+    }
+}
+
 autoreleasepool {
-    let server = DaemonServer()
+    let server = DaemonServer(adopting: adopted)
     // Paced retries ride out brief mach-service handover during upgrades instead of triggering launchd throttling.
     var started = false
     for attempt in 1 ... 10 {

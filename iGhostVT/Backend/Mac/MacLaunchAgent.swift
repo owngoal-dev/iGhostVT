@@ -102,7 +102,15 @@ final class MacLaunchAgent: ObservableObject {
             let digest = Self.helperDigest
             if service.status != .notRegistered, digest != Self.registeredHelperDigest {
                 status = .rebinding
-                rebindTask = Task { await rebind(service, helperDigest: digest) }
+                let holdsRegistration = service.status == .enabled
+                rebindTask = Task {
+                    if holdsRegistration, await Self.helperKeptItsSessions() {
+                        rebindTask = nil
+                        status = .enabled
+                        return
+                    }
+                    await rebind(service, helperDigest: digest)
+                }
                 return
             }
             register(service, helperDigest: digest)
@@ -192,11 +200,43 @@ final class MacLaunchAgent: ObservableObject {
         }
 
         private static func helperAnswers() async -> Bool {
+            await heldSessionCount(timeout: 6) != nil
+        }
+
+        private static func heldSessionCount(timeout: TimeInterval) async -> Int? {
             await withCheckedContinuation { continuation in
-                XPCDaemonTransport.listSessions(timeout: 6) { rows in
-                    continuation.resume(returning: rows != nil)
+                XPCDaemonTransport.listSessions(timeout: timeout) { rows in
+                    continuation.resume(returning: rows?.count)
                 }
             }
+        }
+
+        private static func helperKeptItsSessions() async -> Bool {
+            guard let held = await heldSessionCount(timeout: 3), held > 0 else { return false }
+            guard let reload = await XPCDaemonTransport.reloadHelpers() else {
+                AppLog.info(.app, "launch agent: the helper cannot take the installed binaries in place, \(held) session(s) end")
+                return false
+            }
+            guard let kept = await heldSessionCountOnceHelperAnswers(within: 10) else {
+                AppLog.warning(.app, "launch agent: the helper did not answer after taking the installed binaries")
+                return false
+            }
+            AppLog.info(
+                .app,
+                "launch agent: the helper \(reload == .underWay ? "took" : "already runs") the installed binaries, \(kept) of \(held) session(s) kept",
+            )
+            return true
+        }
+
+        private static func heldSessionCountOnceHelperAnswers(within seconds: TimeInterval) async -> Int? {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                if let count = await heldSessionCount(timeout: 3) {
+                    return count
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            return nil
         }
 
         private static var registrationFailure: String {

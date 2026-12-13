@@ -15,6 +15,7 @@ enum UpdateCommand {
         }
         var shown = ""
         let installed = DaemonClient.string(reply, iGhostVTWireKey.appVersion)
+        let keepsSessions = xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions)
         let end = Date().addingTimeInterval(deadline)
         while true {
             let state = HostUpdateState(rawValue: DaemonClient.string(reply, iGhostVTWireKey.updateState) ?? "") ?? .failed
@@ -41,11 +42,11 @@ enum UpdateCommand {
             do {
                 reply = try client.request(.hostUpdate, again ?? { _ in })
             } catch {
-                // After the swap the helper restarts under this connection; check disk version to confirm install.
+                // After the swap the helper drops this connection; check disk version to confirm install.
                 guard !checkOnly, let installed, let onDisk = bundleVersionOnDisk(), onDisk != installed else {
                     throw error
                 }
-                print("iGhostVT \(onDisk) is installed. iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac.")
+                print("iGhostVT \(onDisk) is installed. \(aftermath(keepsSessions: keepsSessions))")
                 return
             }
         }
@@ -62,6 +63,12 @@ enum UpdateCommand {
         return ReleaseVersion(info: plist)?.id
     }
 
+    private static func aftermath(keepsSessions: Bool) -> String {
+        keepsSessions
+            ? "iGhostVT relaunches and its terminal helper takes the new version in place; every session on this Mac keeps running."
+            : "iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac."
+    }
+
     private static func describe(_ state: HostUpdateState, _ reply: xpc_object_t) -> String {
         let installed = DaemonClient.string(reply, iGhostVTWireKey.appVersion) ?? "?"
         let latest = DaemonClient.string(reply, iGhostVTWireKey.updateVersion) ?? "?"
@@ -76,7 +83,9 @@ enum UpdateCommand {
             return "Downloading iGhostVT \(latest)… \(permille / 10)%"
         case .verifying: return "Checking the signature of iGhostVT \(latest)…"
         case .installing: return "Installing iGhostVT \(latest)…"
-        case .installed: return "iGhostVT \(latest) is installed. iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac."
+        case .installed:
+            let keepsSessions = xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions)
+            return "iGhostVT \(latest) is installed. \(aftermath(keepsSessions: keepsSessions))"
         case .failed: return message ?? "The update failed."
         }
     }
