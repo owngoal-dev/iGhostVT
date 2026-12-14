@@ -230,7 +230,10 @@ final class RemoteFrameConnection: @unchecked Sendable {
         return true
     }
 
-    /// Sends a reply-less `ping` receipt every `linkReceiptByteCount` bytes to advance the host's link window.
+    /// Sends a reply-less `ping` receipt every `linkReceiptByteCount` bytes to advance the host's link window,
+    /// as 1.6 does, naming that spacing (from 1.7) so a 1.7 host may widen the window past 1.6's
+    /// (`RemoteOutputWindow`); a 1.6 host reads only `received`. Call it as each frame is handed out:
+    /// the receipt then names the end of the frame that just arrived, which times the round trip.
     func acknowledgeReceived() {
         guard receivedByteCount - acknowledgedByteCount >= RemoteAccess.linkReceiptByteCount else { return }
         acknowledgedByteCount = receivedByteCount
@@ -238,6 +241,7 @@ final class RemoteFrameConnection: @unchecked Sendable {
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.version, iGhostVTProtocol.version)
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.operation, iGhostVTOperation.ping.rawValue)
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.received, receivedByteCount)
+        xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.receiptByteCount, RemoteAccess.linkReceiptByteCount)
         send(.request, tag: 0, object: receipt)
     }
 

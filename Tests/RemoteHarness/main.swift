@@ -178,6 +178,30 @@ if let server = queue.sync(execute: { serverSide }) {
     queue.sync { device.0.acknowledgeReceived() }
     Thread.sleep(forTimeInterval: 0.3)
     check(queue.sync { serverReceived.count } == framesBefore + 1, "with nothing new arrived, no second receipt")
+
+    // 1.7 acknowledges as 1.6 does, every 256 KiB, so a 1.6 host's link
+    // runs as it did, and names that spacing, which a 1.6 host never reads
+    // and a 1.7 host takes as leave to size the window to the path.
+    /// The receipt `byteCount` more bytes bring, if any, and whether it
+    /// names every byte received, the spacing, and nothing else.
+    func acknowledgement(after byteCount: Int) -> Bool? {
+        let event = xpc_dictionary_create(nil, nil, 0)
+        let bytes = [UInt8](repeating: 0x43, count: byteCount)
+        xpc_dictionary_set_data(event, "data", bytes, bytes.count)
+        queue.sync { _ = server.send(.event, tag: 0, object: event) }
+        let sent = queue.sync { server.sentByteCount }
+        guard waitUntil(5, { queue.sync { device.0.receivedByteCount == sent } }) else { return nil }
+        let before = queue.sync { serverReceived.count }
+        queue.sync { device.0.acknowledgeReceived() }
+        guard waitUntil(0.5, { queue.sync { serverReceived.count > before } }) else { return nil }
+        let receipt = queue.sync { serverReceived.last! }
+        return xpc_dictionary_get_uint64(receipt, iGhostVTWireKey.operation) == iGhostVTOperation.ping.rawValue
+            && xpc_dictionary_get_uint64(receipt, iGhostVTWireKey.received) == sent
+            && xpc_dictionary_get_uint64(receipt, iGhostVTWireKey.receiptByteCount) == RemoteAccess.linkReceiptByteCount
+            && xpc_dictionary_get_count(receipt) == 4
+    }
+    check(acknowledgement(after: 200_000) == nil, "200 KB on, no receipt yet, as 1.6")
+    check(acknowledgement(after: 70000) == true, "270 KB on, a receipt naming every byte and 1.6's 256 KiB spacing")
 }
 
 // Frame compression: host to device only, and only to a device that took it.
@@ -303,6 +327,121 @@ check(
     "a patch release tells other devices its line with patch 0, which 1.4.0's whole-string check accepts",
 )
 check(RemoteAccess.lineDescription("1.4.1") == "1.4", "a mismatch names the release line")
+
+print("output window")
+// `RemoteOutputWindow` on simulated paths (OutputWindowPath.swift), each
+// against a 1.6 device's link on the same path.
+for (rate, roundTrip) in [(1e6, 0.2), (20e6, 0.15), (20e6, 0.001)] {
+    let path = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
+    check(
+        path.run(30).onlyLegacyBand,
+        "a 1.6 device's link stays at 1 MiB, resuming below 768 KiB (\(Int(rate / 1e6)) MB/s, \(Int(roundTrip * 1000)) ms)",
+    )
+}
+
+/// A path for a 1.7 device: receipts up to `jitter` seconds late, the
+/// device not reading for `stall` of every `stallEvery`, frames of any size.
+func path(_ rate: Double, _ roundTrip: Double, jitter: Double = 0, stall: Double = 0, every stallEvery: Double = 0, varied: Bool = false) -> OutputWindowPath {
+    let path = OutputWindowPath(rate: rate, roundTrip: roundTrip)
+    path.receiptJitter = UInt64(jitter * 1e9)
+    path.stall = UInt64(stall * 1e9)
+    path.stallEvery = UInt64(stallEvery * 1e9)
+    path.variedFrames = varied
+    return path
+}
+
+// Paths 1.6's window keeps busy — late receipts, a device that stalls,
+// frames of every size: a 1.7 device's link stays exactly as a 1.6 device's.
+for (name, busy) in [
+    ("1 MB/s, 200 ms", path(1e6, 0.2)),
+    ("75 KB/s, 700 ms", path(75e3, 0.7)),
+    ("5 MB/s, 100 ms", path(5e6, 0.1)),
+    ("6 MB/s, 80 ms", path(6e6, 0.08)),
+    ("6 MB/s, 50 ms, receipts up to 50 ms late", path(6e6, 0.05, jitter: 0.05)),
+    ("3 MB/s, 50 ms, receipts up to 100 ms late, frames of any size", path(3e6, 0.05, jitter: 0.1, varied: true)),
+    ("30 MB/s, 2 ms, receipts up to 20 ms late", path(30e6, 0.002, jitter: 0.02)),
+    ("8 MB/s, 50 ms, the device stalling 30 ms in 100", path(8e6, 0.05, stall: 0.03, every: 0.1, varied: true)),
+    ("2 MB/s, 20 ms, the device stalling 1 s in 5", path(2e6, 0.02, stall: 1, every: 5)),
+] {
+    check(busy.run(60).onlyLegacyBand, "a 1.7 device's link stays at 1.6's window where that keeps the path busy (\(name))")
+}
+
+/// 1.6's and a 1.7 device's link on the same path, after `settling` seconds.
+func compared(rate: Double, roundTrip: Double, varied: Bool = false, settling: Double = 5, seconds: Double = 40) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span) {
+    let legacy = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
+    let sized = path(rate, roundTrip, varied: varied)
+    legacy.variedFrames = varied
+    legacy.run(settling)
+    sized.run(settling)
+    return (legacy.run(seconds), sized.run(seconds))
+}
+func rate(_ span: OutputWindowPath.Span) -> String {
+    String(format: "%.1f MB/s", span.throughput / 1e6)
+}
+
+let fat = compared(rate: 20e6, roundTrip: 0.15, varied: true)
+check(
+    fat.sized.throughput >= 3 * fat.legacy.throughput && fat.sized.throughput >= 0.95 * 20e6,
+    "20 MB/s, 150 ms, frames of any size: the window widens to the path (\(rate(fat.sized)); 1.6's \(rate(fat.legacy)))",
+)
+let wide = compared(rate: 20e6, roundTrip: 0.05)
+check(
+    wide.sized.throughput >= 0.95 * 20e6 && wide.sized.largestWindow < 2 << 20,
+    "20 MB/s, 50 ms: to what keeps it busy (\(rate(wide.sized)); 1.6's \(rate(wide.legacy))), and not past it (\(wide.sized.largestWindow >> 10) KiB)",
+)
+let huge = compared(rate: 100e6, roundTrip: 0.15)
+check(huge.sized.largestWindow == RemoteOutputWindow.maximumByteCount, "and no further than 8 MiB")
+
+// Output that stops and starts again: never slower than 1.6's in any
+// half second, and back at the path's rate within 3 s.
+let idle = path(20e6, 0.15)
+let idleLegacy = OutputWindowPath(rate: 20e6, roundTrip: 0.15, legacyDevice: true)
+for link in [idle, idleLegacy] {
+    link.run(10)
+    link.hasOutput = false
+    link.run(60)
+    link.hasOutput = true
+}
+let resumed = (0 ..< 6).map { _ in (idle.run(0.5).throughput, idleLegacy.run(0.5).throughput) }
+check(
+    resumed.allSatisfy { $0.0 >= 0.95 * $0.1 } && idle.run(10).throughput >= 0.95 * 20e6,
+    "output after a minute without any starts at no less than 1.6's rate (\(resumed.map { String(format: "%.1f", $0.0 / 1e6) }.joined(separator: ", ")) MB/s a half second) and is back at the path's within 3 s",
+)
+
+// Floods of 4 s, 2 s apart, as a build log comes: each widens as the first
+// did, however many came before.
+let floods = path(20e6, 0.15, varied: true)
+let floodsLegacy = OutputWindowPath(rate: 20e6, roundTrip: 0.15, legacyDevice: true)
+floodsLegacy.variedFrames = true
+let gains = (0 ..< 8).map { _ in
+    let gain = floods.run(4).throughput / floodsLegacy.run(4).throughput
+    for link in [floods, floodsLegacy] {
+        link.hasOutput = false
+        link.run(2)
+        link.hasOutput = true
+    }
+    return gain
+}
+check(
+    gains.allSatisfy { $0 >= 2.5 },
+    "20 MB/s, 150 ms, eight floods with pauses: each at 2.5× 1.6's rate or more (\(gains.map { String(format: "%.1f", $0) }.joined(separator: ", ")))",
+)
+
+let shorter = path(20e6, 0.15)
+shorter.run(10)
+shorter.roundTrip = 20_000_000
+shorter.run(10)
+check(shorter.run(10).largestWindow == RemoteAccess.linkWindowByteCount, "a path whose round trip shortens is back to 1.6's window within 10 s")
+for slowerRate in [2e6, 150e3] {
+    let slower = path(20e6, 0.15)
+    slower.run(10)
+    slower.rate = slowerRate
+    slower.run(5)
+    check(
+        slower.run(20).largestWindow == RemoteAccess.linkWindowByteCount,
+        "and so is one that slows to \(slowerRate >= 1e6 ? "\(Int(slowerRate / 1e6)) MB/s" : "\(Int(slowerRate / 1e3)) KB/s") within 5 s",
+    )
+}
 
 print(failures == 0 ? "remote harness passed" : "remote harness: \(failures) failure(s)")
 exit(failures == 0 ? 0 : 1)
