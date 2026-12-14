@@ -285,7 +285,8 @@ private final class TimedLink {
     }
 
     /// `openSession` as a new tab sends it, for `argv` or the login shell;
-    /// the session it opens goes in the ledger, however late the answer.
+    /// the ledger knows of it before it leaves, and of the session it opens
+    /// however late the answer.
     func openSession(_ argv: [String]? = nil) -> Answer {
         let open = message(.openSession)
         xpc_dictionary_set_uint64(open, iGhostVTWireKey.columns, UInt64(iGhostVTProtocol.defaultColumns))
@@ -297,10 +298,9 @@ private final class TimedLink {
             }
             xpc_dictionary_set_value(open, iGhostVTWireKey.command, array)
         }
+        let request = Ledger.sending()
         return ask(open) { reply, at in
-            if code(of: reply) == .success {
-                Ledger.opened(sessionID(of: reply), at: at)
-            }
+            Ledger.answered(request, reply, at: at)
         }
     }
 
@@ -349,7 +349,7 @@ private final class TimedLink {
     /// an unanswered `openSession` may still open a session.
     func giveUp(after answer: Answer) {
         if answer.reply == nil {
-            Ledger.park(self, until: answer)
+            Ledger.park(self)
         } else {
             close()
         }
@@ -366,40 +366,72 @@ private final class TimedLink {
 
 // MARK: - Sessions left open
 
-/// The sessions this run opened and has not closed, and the links kept up
-/// for an `openSession` still unanswered.
+/// The sessions this run opened and has not closed, the `openSession`s
+/// still unanswered, and the links kept up for them.
 private enum Ledger {
     private static let lock = NSLock()
-    private nonisolated(unsafe) static var open: [UInt64: DispatchTime] = [:]
-    private nonisolated(unsafe) static var parked: [(link: TimedLink, answer: Answer)] = []
+    private nonisolated(unsafe) static var sessions: [UInt64: DispatchTime] = [:]
+    private nonisolated(unsafe) static var awaited: Set<Int> = []
+    private nonisolated(unsafe) static var lastRequest = 0
+    /// `openSession`s whose link went away before they were answered: the
+    /// host may have opened a session nobody here knows the id of.
+    private nonisolated(unsafe) static var lost = 0
+    private nonisolated(unsafe) static var parked: [TimedLink] = []
+    private nonisolated(unsafe) static var isSettling = false
 
-    static func opened(_ sessionID: UInt64, at moment: DispatchTime) {
-        lock.withLock { open[sessionID] = moment }
+    /// An `openSession` about to be sent. Once the run is settling (Ctrl-C),
+    /// nothing more is opened: the caller waits here for the exit.
+    static func sending() -> Int {
+        let request: Int? = lock.withLock {
+            guard !isSettling else { return nil }
+            lastRequest += 1
+            awaited.insert(lastRequest)
+            return lastRequest
+        }
+        guard let request else {
+            while true {
+                sleep(60)
+            }
+        }
+        return request
+    }
+
+    static func answered(_ request: Int, _ reply: xpc_object_t, at moment: DispatchTime) {
+        lock.withLock {
+            awaited.remove(request)
+            switch code(of: reply) {
+            case .success?: sessions[sessionID(of: reply)] = moment
+            case nil: lost += 1
+            default: break
+            }
+        }
     }
 
     static func closed(_ sessionID: UInt64) {
-        lock.withLock { open[sessionID] = nil }
+        lock.withLock { sessions[sessionID] = nil }
     }
 
     static func openedAt(_ sessionID: UInt64) -> DispatchTime? {
-        lock.withLock { open[sessionID] }
+        lock.withLock { sessions[sessionID] }
     }
 
-    static func park(_ link: TimedLink, until answer: Answer) {
-        lock.withLock { parked.append((link, answer)) }
+    static func park(_ link: TimedLink) {
+        lock.withLock { parked.append(link) }
     }
 
-    /// Closes `only`, or every session still open once parked opens had
-    /// 10 s to answer, over a link of its own straight to the path, past
-    /// the shaper. False, having said which, if any may stay open.
+    /// Closes `only`, or every session open once the `openSession`s in
+    /// flight had 10 s to answer, over a link of its own straight to the
+    /// path, past the shaper. False, having said why, if one may stay open:
+    /// a close that failed, or an `openSession` never answered.
     static func settle(_ only: [UInt64]? = nil) -> Bool {
         if only == nil {
+            lock.withLock { isSettling = true }
             let deadline = Date().addingTimeInterval(10)
-            while Date() < deadline, lock.withLock({ parked.contains { $0.answer.reply == nil } }) {
+            while Date() < deadline, lock.withLock({ !awaited.isEmpty }) {
                 usleep(100_000)
             }
         }
-        let left = only ?? lock.withLock { open.keys.sorted() }
+        let left = only ?? lock.withLock { sessions.keys.sorted() }
         var settled = true
         if !left.isEmpty {
             if let cleanup = TimedLink.connect(loadedDevice, to: path.target) {
@@ -410,21 +442,25 @@ private enum Ledger {
             } else {
                 settled = false
             }
-            let stillOpen = lock.withLock { left.filter { open[$0] != nil } }
-            if !stillOpen.isEmpty {
-                say("error: could not close session(s) \(stillOpen) on the host")
-            }
         }
-        guard only == nil else { return settled }
-        let links = lock.withLock {
-            defer { parked.removeAll() }
-            return parked
-        }
-        for (link, answer) in links {
-            if answer.reply == nil {
-                say("error: an openSession never answered; the host may hold a session this run could not close")
-                settled = false
+        let (stillOpen, unanswered, links) = lock.withLock {
+            defer {
+                if only == nil {
+                    parked.removeAll()
+                }
             }
+            let open = sessions.keys.filter { only?.contains($0) ?? true }.sorted()
+            return (open, only == nil ? awaited.count + lost : 0, only == nil ? parked : [])
+        }
+        if !stillOpen.isEmpty {
+            say("error: could not close session(s) \(stillOpen) on the host")
+            settled = false
+        }
+        if unanswered > 0 {
+            say("error: \(unanswered) openSession(s) went unanswered; the host may hold a session this run could not close")
+            settled = false
+        }
+        for link in links {
             link.close()
         }
         return settled
