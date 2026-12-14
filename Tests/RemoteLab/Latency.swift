@@ -6,6 +6,7 @@ import Network
 //                    (--direct HOST:PORT | --service NAME | --relay FILE [--via HOST:PORT])
 //                    [--measure LIST] [--rtt MS] [--runs N] [--tabs N] [--keys N]
 //                    [--cut S] [--session SID] [--pipeline 0|1] [--compress 0|1]
+//                    [--flood S] [--bulk MIB]
 //
 // What a person waits for on one path to the host, each timed `--runs`
 // times (default 10) on fresh links made as the 1.7 app makes them — TLS
@@ -31,6 +32,12 @@ import Network
 //             gave the old one up (as the app's does, after
 //             `RemoteAccess.linkReplyLimit`), dialled again 0.5 s after
 //             each attempt that fails
+//   interrupt Ctrl-C into a shell's `base64 -i /dev/urandom` once it has
+//             flooded for `--flood` seconds (default 4): from the key until
+//             the shell's trap prints, behind everything queued before it
+//             (the backlog), with the flood's rate over its last second
+//   bulk      `--bulk` MiB of random bytes (default 32) printed as base64:
+//             from the open's answer until the last line, and the rate
 //
 // `--measure` takes a comma list (default `connect,tab,reattach,tabs,echo`).
 // `--rtt MS` puts `Shaper` in front of the path to add that round trip;
@@ -802,6 +809,189 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
     return false
 }
 
+// MARK: - Floods
+
+/// A flooding session's output: counted, its marker looked for in what
+/// arrives, and only a tail kept — never the stream, which runs to tens of
+/// megabytes.
+private final class FloodWatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private let changed = DispatchSemaphore(value: 0)
+    private var tail = Data()
+    private var total = 0
+    private var marker: Data?
+    private var found: (at: DispatchTime, total: Int)?
+    /// (when, total) every 10 ms or so, for the last two seconds: a flood
+    /// brings tens of thousands of events a second.
+    private var recent: [(at: DispatchTime, total: Int)] = []
+
+    func received(_ bytes: Data) {
+        let now = DispatchTime.now()
+        lock.withLock {
+            total += bytes.count
+            if let last = recent.last, milliseconds(last.at, now) < 10 {
+                recent[recent.count - 1].total = total
+            } else {
+                recent.append((now, total))
+            }
+            while let first = recent.first, milliseconds(first.at, now) > 2000 {
+                recent.removeFirst()
+            }
+            guard let marker, found == nil else { return }
+            tail.append(bytes)
+            if tail.range(of: marker) != nil {
+                found = (now, total)
+            }
+            if tail.count >= marker.count {
+                tail.removeFirst(tail.count - (marker.count - 1))
+            }
+        }
+        changed.signal()
+    }
+
+    /// Looks for `text` in what arrives from now on; how much came before.
+    func expect(_ text: String) -> Int {
+        lock.withLock {
+            marker = Data(text.utf8)
+            tail.removeAll()
+            found = nil
+            return total
+        }
+    }
+
+    func found(within timeout: TimeInterval) -> (at: DispatchTime, total: Int)? {
+        let deadline = DispatchTime.now() + timeout
+        while true {
+            if let found = lock.withLock({ found }) {
+                return found
+            }
+            if changed.wait(timeout: deadline) == .timedOut {
+                return lock.withLock { found }
+            }
+        }
+    }
+
+    /// Bytes a second over the last `seconds`.
+    func rate(over seconds: Double) -> Double {
+        lock.withLock {
+            let now = DispatchTime.now()
+            guard let from = recent.first(where: { milliseconds($0.at, now) <= seconds * 1000 }),
+                  let last = recent.last, last.total > from.total
+            else { return 0 }
+            return Double(last.total - from.total) / max(milliseconds(from.at, last.at) / 1000, 0.001)
+        }
+    }
+}
+
+extension TimedLink {
+    /// Sends this link's output to `watch` rather than `output`.
+    fileprivate func watchFlood(_ watch: FloodWatch) {
+        link.queue.sync {
+            link.onEvent = { event in
+                if xpc_dictionary_get_uint64(event, iGhostVTWireKey.event) == iGhostVTEvent.output.rawValue,
+                   let bytes = data(iGhostVTWireKey.data, in: event)
+                {
+                    watch.received(bytes)
+                }
+            }
+        }
+    }
+}
+
+private func mebibytes(_ bytes: Double) -> Double {
+    bytes / 1_048_576
+}
+
+private func measureInterrupt(runs: Int) -> Bool {
+    let flood = Double(options["flood"] ?? "") ?? 4
+    var answered: [Double] = []
+    var backlogs: [Double] = []
+    var rates: [Double] = []
+    for run in 1 ... runs {
+        guard let timed = TimedLink.connect(loadedDevice) else { return false }
+        let watch = FloodWatch()
+        timed.watchFlood(watch)
+        let answer = timed.openSession([
+            "/bin/sh", "-c", "trap 'printf \"\\nINTR-%s\\n\" DONE; exit 0' INT; base64 -b 76 -i /dev/urandom",
+        ])
+        guard let reply = answer.success(within: 30) else {
+            say("openSession: \(answer.failure)")
+            timed.giveUp(after: answer)
+            return false
+        }
+        let session = sessionID(of: reply)
+        usleep(UInt32(flood * 1_000_000))
+        let rate = watch.rate(over: 1)
+        let before = watch.expect("INTR-DONE")
+        let sent = DispatchTime.now()
+        timed.write("\u{03}", to: session)
+        guard let found = watch.found(within: 180) else {
+            say("interrupt \(run): the shell did not answer Ctrl-C within 180 s")
+            _ = timed.closeSession(session)
+            timed.close()
+            return false
+        }
+        answered.append(milliseconds(sent, found.at))
+        backlogs.append(Double(found.total - before) / 1024)
+        rates.append(mebibytes(rate))
+        say(String(
+            format: "interrupt %2d  flood %6.2f MiB/s  backlog %8.1f KiB  answered %8.1f ms",
+            run, rates.last!, backlogs.last!, answered.last!,
+        ))
+        let closed = timed.closeSession(session)
+        timed.close()
+        guard closed else { return false }
+        usleep(500_000)
+    }
+    print(
+        "SUMMARY interrupt \(label) runs=\(runs) flood=\(flood)s  answered \(spread(answered)) ms"
+            + "  backlog \(spread(backlogs)) KiB  flood \(spread(rates)) MiB/s",
+    )
+    return true
+}
+
+private func measureBulk(runs: Int) -> Bool {
+    let size = max(1, Int(options["bulk"] ?? "") ?? 32)
+    var seconds: [Double] = []
+    var rates: [Double] = []
+    var received = 0
+    for run in 1 ... runs {
+        guard let timed = TimedLink.connect(loadedDevice) else { return false }
+        let watch = FloodWatch()
+        timed.watchFlood(watch)
+        _ = watch.expect("BULK-DONE")
+        let answer = timed.openSession([
+            "/bin/sh", "-c", "head -c \(size << 20) /dev/urandom | base64 -b 76; printf '\\nBULK-%s\\n' DONE",
+        ])
+        guard let reply = answer.success(within: 30) else {
+            say("openSession: \(answer.failure)")
+            timed.giveUp(after: answer)
+            return false
+        }
+        let session = sessionID(of: reply)
+        guard let found = watch.found(within: 600) else {
+            say("bulk \(run): the output did not end within 600 s")
+            _ = timed.closeSession(session)
+            timed.close()
+            return false
+        }
+        received = found.total
+        let elapsed = milliseconds(answer.at, found.at) / 1000
+        seconds.append(elapsed)
+        rates.append(mebibytes(Double(found.total)) / elapsed)
+        say(String(format: "bulk %2d  %.1f MiB in %6.2f s  %6.2f MiB/s", run, mebibytes(Double(found.total)), elapsed, rates.last!))
+        let closed = timed.closeSession(session)
+        timed.close()
+        guard closed else { return false }
+        usleep(500_000)
+    }
+    print(String(
+        format: "SUMMARY bulk     %@ runs=%d  %.1f MiB  seconds %@  rate %@ MiB/s",
+        label, runs, mebibytes(Double(received)), spread(seconds), spread(rates),
+    ))
+    return true
+}
+
 func runLatency() -> Int32 {
     let measures = (options["measure"] ?? (options["session"] != nil ? "reattach" : "connect,tab,reattach,tabs,echo"))
         .split(separator: ",").map(String.init)
@@ -823,6 +1013,8 @@ func runLatency() -> Int32 {
         case "reattach": ok = measureReattach(runs: runs)
         case "tabs": ok = measureTabs(runs: runs, count: max(1, Int(options["tabs"] ?? "") ?? 10))
         case "echo": ok = measureEcho(keys: max(1, Int(options["keys"] ?? "") ?? 40))
+        case "interrupt": ok = measureInterrupt(runs: runs)
+        case "bulk": ok = measureBulk(runs: runs)
         case "recover":
             let cut = Double(options["cut"] ?? "") ?? 6
             ok = (1 ... runs).allSatisfy { measureRecover(cut: cut, run: $0) }
