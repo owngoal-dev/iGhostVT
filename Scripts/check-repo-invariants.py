@@ -1256,24 +1256,30 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
             )
 
     # 13g. A host's tab mirroring a device's session closes if that session is gone when it attaches:
-    # the device can end it first, and a tab that reopened would leave a shell nobody asked for.
+    # the device can end it first, and a tab that reopened would leave a shell nobody asked for. Tabs
+    # adopted from the watcher always mirror; tabs resumed at launch mirror the sessions a device holds.
     tab_manager_rel = 'iGhostVT/Backend/Session/TabManager.swift'
     tab_manager_path = repo.root / tab_manager_rel
+    mirror_rules = (
+        ('adoptHeldSession', r'\bclosesIfSessionIsGone\s*:\s*true\b', '`closesIfSessionIsGone: true`'),
+        ('resumeLeftovers', r'\bclosesIfSessionIsGone\s*:[^,)]*\bholder\b', '`closesIfSessionIsGone:` set from the session\'s holder'),
+    )
     if not tab_manager_path.is_file():
         violations.append(f'[{rule}] {tab_manager_rel}: file is missing')
     else:
         code = repo.swift_code(tab_manager_path)
-        adopt_fn = re.search(r'\bfunc\s+adoptHeldSession\s*\([^)]*\)\s*\{', code)
-        if not adopt_fn:
-            violations.append(f'[{rule}] {tab_manager_rel}: could not locate `adoptHeldSession(_:)`')
-        else:
-            fn_open = code.index('{', adopt_fn.start())
+        for name, required, spelled in mirror_rules:
+            fn = re.search(rf'\bfunc\s+{name}\s*\([^)]*\)\s*\{{', code)
+            if not fn:
+                violations.append(f'[{rule}] {tab_manager_rel}: could not locate `{name}`')
+                continue
+            fn_open = code.index('{', fn.start())
             fn_end = find_matching_delimiter(code, fn_open, '{', '}')
             fn_body = code[fn_open : fn_end if fn_end is not None else len(code)]
-            if not re.search(r'\bclosesIfSessionIsGone\s*:\s*true\b', fn_body):
+            if not re.search(required, fn_body):
                 violations.append(
-                    f'[{rule}] {tab_manager_rel}:{line_of(code, adopt_fn.start())}: `adoptHeldSession(_:)` must make its tab with '
-                    '`closesIfSessionIsGone: true`, or a device session ended before the tab attaches leaves a fresh shell'
+                    f'[{rule}] {tab_manager_rel}:{line_of(code, fn.start())}: `{name}` must make its tabs with {spelled}, '
+                    'or a device session ended before its tab attaches leaves a fresh shell'
                 )
 
 
