@@ -465,35 +465,6 @@ jobs:
       - name: Test
         run: go test -race -count=1 ./...
 
-      # TEMPORARY, removed before merge: the relay's benchmarks on main, on
-      # io.Copy (471ab2e) and on this commit, interleaved on one runner.
-      - name: Benchmark against main
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch -q --no-tags --depth=1 origin main 471ab2e091d703e0a59d833fd6eeabcb19b2d540
-          declare -A rev=([main]=origin/main [io-copy]=471ab2e091d703e0a59d833fd6eeabcb19b2d540 [head]=HEAD)
-          out="$RUNNER_TEMP/bench"
-          mkdir -p "$out"
-          for name in main io-copy head; do
-            git worktree add -q --detach "$out/$name" "${rev[$name]}"
-            cp internal/relay/bench_test.go internal/relay/relay_test.go internal/relay/drop_test.go "$out/$name/Relay/internal/relay/"
-          done
-          uname -a; nproc; sysctl fs.pipe-max-size fs.pipe-user-pages-soft; id
-          for round in 1 2 3 4 5 6; do
-            for name in main io-copy head; do
-              (
-                cd "$out/$name/Relay"
-                go test -run '^$' -bench 'Throughput|RoundTrip|Drop' -benchtime 1s -count 1 ./internal/relay
-                go test -run '^$' -bench 'Connect' -benchtime 2000x -count 1 ./internal/relay
-                go test -run '^$' -bench 'IdleSplice' -benchtime 300x -count 1 ./internal/relay
-              ) | grep '^Benchmark' >> "$out/$name.txt"
-            done
-          done
-          cd "$out"
-          for name in main io-copy head; do echo "== $name"; cat "$name.txt"; done
-          GOTOOLCHAIN=auto go run golang.org/x/perf/cmd/benchstat@latest main.txt io-copy.txt head.txt | tee -a "$GITHUB_STEP_SUMMARY"
-
       # The release id the packages are named for, 1.6.43-456, so
       # `ighostvt-relay version` inside the image says which release it
       # shipped in: a routine release changes the build alone.

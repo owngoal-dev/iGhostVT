@@ -22,7 +22,12 @@ import (
 // CPU: the relay's share plus a load generator's that no relay change
 // touches.
 //
-//	go test -run '^$' -bench . -benchtime 2s ./internal/relay
+//	go test -run '^$' -bench 'Throughput|RoundTrip|Drop' ./internal/relay
+//	go test -run '^$' -bench Connect -benchtime 2000x ./internal/relay
+//	go test -run '^$' -bench IdleSplice -benchtime 300x ./internal/relay
+//
+// Connect and IdleSplice take fixed counts: the connections they open, and
+// those they leave in TIME_WAIT, use up ports and descriptors.
 
 func benchLimits() Limits {
 	l := DefaultLimits()
@@ -225,7 +230,7 @@ func (h *harness) benchAccept(b *testing.B, ticket string, key *ecdsa.PrivateKey
 }
 
 // What an open, quiet splice costs: a terminal left open through the
-// relay. Run with a fixed count, e.g. -benchtime 500x.
+// relay.
 func BenchmarkIdleSplice(b *testing.B) {
 	h := start(b, benchLimits())
 	hs := h.register(hostA, newKey(b), "")

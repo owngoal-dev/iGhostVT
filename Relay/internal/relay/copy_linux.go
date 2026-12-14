@@ -80,14 +80,19 @@ func spliceConn(dst, src *net.TCPConn) error {
 	if err != nil {
 		return err
 	}
+	// The pipe is taken to try a splice and given back when the socket
+	// has nothing, so none is held across a wait. The callback runs before
+	// any wait and after every wake.
+	var p kernelPipe
+	held := false
+	defer func() {
+		if held {
+			p.giveBack()
+		}
+	}()
 	for {
-		var p kernelPipe
-		held := false
 		var n int
 		var spliceErr error
-		// The callback runs before any wait and after every wake. It takes
-		// a pipe only to try a splice, and gives it back when the socket
-		// has nothing, so no pipe is held across the wait.
 		err := in.Read(func(fd uintptr) bool {
 			if !held {
 				if p, spliceErr = takePipe(); spliceErr != nil {
@@ -114,18 +119,15 @@ func spliceConn(dst, src *net.TCPConn) error {
 			err = spliceErr
 		}
 		if err != nil || n == 0 {
-			// Nothing was moved: the pipe, if held, is empty. Zero is the
+			// Nothing was moved, so the pipe is empty. Zero is the
 			// source's end.
-			if held {
-				p.giveBack()
-			}
 			return err
 		}
 		if err := pump(out, p.r, n); err != nil {
 			p.close() // it may still hold bytes
+			held = false
 			return err
 		}
-		p.giveBack()
 	}
 }
 
