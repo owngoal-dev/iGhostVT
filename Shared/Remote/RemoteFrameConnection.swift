@@ -41,6 +41,8 @@ final class RemoteFrameConnection: @unchecked Sendable {
     /// used only on `queue`.
     private var decodeScratch: UnsafeMutableRawPointer?
     private var acknowledgedByteCount: UInt64 = 0
+    /// When the last receipt left, in uptime nanoseconds.
+    private var acknowledgedAt: UInt64 = 0
     private var buffer: [UInt8] = []
     private var isClosed = false
     private var isReady = false
@@ -230,14 +232,25 @@ final class RemoteFrameConnection: @unchecked Sendable {
         return true
     }
 
-    /// Sends a reply-less `ping` receipt every `linkReceiptByteCount` bytes to advance the host's link window.
+    /// Sends a reply-less `ping` receipt to advance the host's link window,
+    /// at the spacing `RemoteOutputWindow` sets out and naming it, so a 1.7
+    /// host sizes the window to the path; a 1.6 host reads only `received`.
+    /// Call it as each frame is handed out: the receipt then names the end
+    /// of the frame that just arrived, which times the round trip.
     func acknowledgeReceived() {
-        guard receivedByteCount - acknowledgedByteCount >= RemoteAccess.linkReceiptByteCount else { return }
+        let unacknowledged = receivedByteCount - acknowledgedByteCount
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard unacknowledged >= RemoteOutputWindow.receiptByteCount
+            || (unacknowledged >= RemoteOutputWindow.receiptMinimumByteCount
+                && now &- acknowledgedAt >= RemoteOutputWindow.receiptInterval)
+        else { return }
         acknowledgedByteCount = receivedByteCount
+        acknowledgedAt = now
         let receipt = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.version, iGhostVTProtocol.version)
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.operation, iGhostVTOperation.ping.rawValue)
         xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.received, receivedByteCount)
+        xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.receiptByteCount, RemoteOutputWindow.receiptByteCount)
         send(.request, tag: 0, object: receipt)
     }
 
