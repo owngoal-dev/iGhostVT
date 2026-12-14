@@ -32,6 +32,18 @@ const (
 	RoleHost   = "host"
 	RoleAccept = "accept"
 	RoleList   = "list"
+	// RolePark leaves a registered host's leg waiting at the relay, so an
+	// app's connection is joined to it at once instead of waiting for the
+	// host to dial back. `hostSig` signs the role, the relay, this
+	// connection's nonce and the host id with the key the host registered.
+	// After `{"ok":true}` the relay sends nothing until it joins a client:
+	// then a Message `incoming` with `from` and no ticket, and the client's
+	// bytes behind it, as after an accept's `ok`. The relay closes a leg it
+	// no longer wants; one closed after its `incoming` but before the
+	// host's first byte has its client offered a ticket instead. Only a
+	// relay whose Hello names ParkLegs takes the role; older ones refuse it
+	// as `invalid`.
+	RolePark = "park"
 )
 
 // Reasons an `{"ok":false}` answer carries.
@@ -50,6 +62,9 @@ type Hello struct {
 	Version int    `json:"version"`
 	RelayID string `json:"relayID"`
 	Nonce   string `json:"nonce"`
+	// ParkLegs is how many legs one host may park (RolePark); absent from
+	// a relay that takes none. Peers that do not park ignore it.
+	ParkLegs int `json:"parkLegs,omitempty"`
 }
 
 // HelloRelay is Hello.Relay's only value.
@@ -88,7 +103,7 @@ type HostInfo struct {
 }
 
 // Message is a frame on a registered host's connection: `ping`, `pong`,
-// `incoming`, `superseded`.
+// `incoming`, `superseded`; and the `incoming` that joins a parked leg.
 type Message struct {
 	Type   string `json:"type"`
 	Ticket string `json:"ticket,omitempty"`

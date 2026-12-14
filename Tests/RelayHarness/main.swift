@@ -211,6 +211,23 @@ if isExternal {
 RelayLink.pingInterval = 3
 RelayLink.pongTimeout = 3 * slowFactor
 
+/// Every line the host side logs.
+final class LogLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    func append(_ line: String) {
+        lock.withLock { lines.append(line) }
+    }
+
+    func contains(_ text: String) -> Bool {
+        lock.withLock { lines.contains { $0.localizedCaseInsensitiveContains(text) } }
+    }
+}
+
+let remoteLog = LogLines()
+RemoteLog.sink = { remoteLog.append($0) }
+
 /// Registered as far as the relay is concerned, not only as the link
 /// believes: a link held open by a proxy can believe it long after the
 /// relay forgot it.
@@ -399,6 +416,31 @@ func makeLink(_ host: FakeHost, key: Data, configuration: RelayConfiguration = c
 
 func state(of link: RelayLink, on host: FakeHost) -> RelayState {
     host.queue.sync { link.state }
+}
+
+// Built with `-D LEGACY_HOST` against a 1.6 tag's `RelayLink.swift`, to
+// run a 1.6 host against this relay: it parks nothing.
+#if LEGACY_HOST
+    let isLegacyHost = true
+#else
+    let isLegacyHost = false
+#endif
+
+/// The legs `link` has dialling or parked, and the app connections that
+/// came through one.
+func legs(of link: RelayLink, on host: FakeHost) -> (parked: Int, joined: Int) {
+    #if LEGACY_HOST
+        (0, 0)
+    #else
+        host.queue.sync { (link.parkedLegCount, link.joinedLegCount) }
+    #endif
+}
+
+/// Every host's legs the relay holds, when its status can be asked.
+func relayParkedLegs() -> Int? {
+    guard let relayProcess else { return nil }
+    let line = relayProcess.status().split(separator: "\n").first { $0.hasPrefix("parked ") }
+    return line?.split(separator: " ").dropFirst().first.flatMap { Int($0) }
 }
 
 // MARK: - Clients
@@ -697,6 +739,9 @@ check(
     refusal.first?["version"] as? Int == RelayControl.protocolVersion && refusal.last?["reason"] as? String == "version",
     "another protocol version gets the relay's hello and a version refusal",
 )
+/// A 1.6 relay's hello offers no parking.
+let relayOffersParking = (refusal.first?["parkLegs"] as? Int ?? 0) > 0
+print("  (this relay \(relayOffersParking ? "takes" : "offers no") parked legs)")
 
 print("data path")
 let client = Client(hostID: host.relayHostID)
@@ -717,6 +762,31 @@ let nobodyStart = Date()
 check(!nobody.waitReady(), "an unregistered host id goes nowhere")
 check(Date().timeIntervalSince(nobodyStart) < 5 * slowFactor, "and says so at once, not after a timeout")
 
+print("parked legs")
+if isLegacyHost {
+    print("  skip (a 1.6 host parks none)")
+} else if relayOffersParking {
+    let parkedBoth = waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 2 && relayParkedLegs() ?? 2 == 2 }
+    check(parkedBoth, "the host keeps two legs parked at the relay")
+    let joinedBefore = legs(of: link, on: host).joined
+    let parkedClient = Client(hostID: host.relayHostID)
+    check(parkedClient.waitReady() && parkedClient.roundTrip(1 << 20).ok, "a client joined to one gets through, a mebibyte there and back")
+    check(legs(of: link, on: host).joined == joinedBefore + 1, "with no call back")
+    check(host.queue.sync { host.arrivals.last.flatMap { $0 }?.isEmpty == false }, "and the host learns where it came from")
+    parkedClient.close()
+    check(
+        waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 2 && relayParkedLegs() ?? 2 == 2 },
+        "the host parks another in its place",
+    )
+} else {
+    Thread.sleep(forTimeInterval: 1)
+    check(legs(of: link, on: host).parked == 0, "a relay that offers no parking is never asked to park")
+    let fallback = Client(hostID: host.relayHostID)
+    check(fallback.waitReady() && fallback.roundTrip(64 * 1024).ok, "and clients get through by call back")
+    fallback.close()
+}
+check(!remoteLog.contains("park"), "nothing about parking is logged")
+
 print("bursts")
 let burst = (0 ..< 20).map { _ in Client(hostID: host.relayHostID) }
 check(burst.map { $0.waitReady(20 * slowFactor) }.allSatisfy { $0 }, "twenty clients at once all get through (call backs past sixteen wait their turn)")
@@ -725,8 +795,10 @@ burst.forEach { $0.close() }
 // Loopback hides Nagle (macOS acknowledges at once), so no timing here
 // would catch it coming back on the splice's hop into the relay listener;
 // its parameters can.
-let loopbackTCP = RelaySplice.loopbackParameters().defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options
-check(loopbackTCP?.noDelay == true, "the splice into the relay listener sends small writes at once, without Nagle")
+#if !LEGACY_HOST
+    let loopbackTCP = RelaySplice.loopbackParameters().defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options
+    check(loopbackTCP?.noDelay == true, "the splice into the relay listener sends small writes at once, without Nagle")
+#endif
 
 print("bursts over a slow link")
 // Tabs restored together, 75 ms between the app and the relay and 75 ms
@@ -753,10 +825,11 @@ if isExternal {
             format: "    %2d at once: hello answered after %4.0f ms (first), %4.0f (median), %4.0f (last)",
             count, times.first!, percentile(times, 0.5), times.last!,
         ))
-        if count == 16 {
+        if count == 16, !isLegacyHost {
             // In waves of four the last is answered about a second after
             // the first; together, they differ only by the round trip the
-            // TLS session cache saves the one that resumes a session.
+            // TLS session cache saves the one that resumes a session, and
+            // the two the host's parked legs save the first two.
             let spread = times.last! - times.first!
             check(spread < 3 * roundTrip * slowFactor, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
         }
@@ -766,6 +839,50 @@ if isExternal {
     slowHost.queue.sync { slowHostLink.stop() }
     slowHost.stop()
     slowLink.stop()
+}
+
+print("cold connect over slow links")
+// One tab at a time, as a person opens one, the app and the host each on a
+// link of its own: TCP and TLS to the host through the relay, then the
+// hello and its answer.
+if isExternal {
+    print("  skip (this relay's link has latency of its own)")
+} else {
+    for (appOneWay, hostOneWay) in [(0.0375, 0.0375), (0.075, 0.075)] {
+        let appLink = DelayProxy(to: configuration.endpoint, oneWay: appOneWay)
+        let hostLink = DelayProxy(to: configuration.endpoint, oneWay: hostOneWay)
+        var hostConfiguration = configuration
+        hostConfiguration.port = hostLink.port
+        let coldHost = FakeHost()
+        let coldLink = makeLink(coldHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: hostConfiguration)
+        let label = "\(Int(appOneWay * 2000)) ms app–relay, \(Int(hostOneWay * 2000)) ms relay–host round trips"
+        check(waitUntil(10 * slowFactor) { state(of: coldLink, on: coldHost) == .registered }, "a host registers (\(label))")
+        Thread.sleep(forTimeInterval: 1)
+        let joinedBefore = legs(of: coldLink, on: coldHost).joined
+        var times: [Double] = []
+        for _ in 0 ..< 10 {
+            guard let time = burst(1, to: coldHost, through: appLink)?.first else { break }
+            times.append(time)
+            _ = waitUntil(10) { coldHost.queue.sync { coldHost.open } == 0 }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        check(times.count == 10, "ten clients one after another all get through")
+        let joined = legs(of: coldLink, on: coldHost).joined - joinedBefore
+        if relayOffersParking, !isLegacyHost {
+            check(joined == times.count, "each joined to a parked leg (\(joined) of \(times.count))")
+        }
+        if !times.isEmpty {
+            let sorted = times.sorted()
+            print(String(
+                format: "    %@: hello answered after %4.0f ms (median), %4.0f (fastest), %4.0f (slowest); %d of %d joined to a parked leg",
+                label, percentile(sorted, 0.5), sorted.first!, sorted.last!, joined, times.count,
+            ))
+        }
+        coldHost.queue.sync { coldLink.stop() }
+        coldHost.stop()
+        appLink.stop()
+        hostLink.stop()
+    }
 }
 
 print("identity")

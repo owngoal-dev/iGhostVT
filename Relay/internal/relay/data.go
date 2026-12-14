@@ -18,20 +18,28 @@ import (
 // on Linux bulk in the kernel, with nothing held while the splice is quiet.
 const holdBuffer = 4 * 1024
 
-// splice is one app connection from its ClientHello on: first a ticket
-// waiting for the host's accept, then the two legs copied both ways. It holds
-// one of the Splices slots for its whole life, and finish gives it back
-// exactly once, however it ends.
+// splice is one app connection from its ClientHello on: first joined to a
+// parked leg (park.go) or a ticket waiting for the host's accept, then the
+// two legs copied both ways. A join that fails before the host answers on
+// it falls back to a ticket. It holds one of the Splices slots for its
+// whole life, and finish gives it back exactly once, however it ends.
 type splice struct {
 	s      *Server
-	ticket string
-	host   *hostConn // the registration the ticket was offered to
 	client net.Conn
-	timer  *time.Timer
+	from   string // the client's address, for the host
 
-	mu      sync.Mutex
-	pending []byte   // client bytes read before the accept
-	leg     net.Conn // the host's accepted connection, once there is one
+	// Guarded by Server.mu.
+	ticket   string      // "" until one is offered
+	host     *hostConn   // the registration the ticket was offered to, or whose leg it was joined to
+	timer    *time.Timer // the ticket's life; nil before one is offered
+	finished bool
+
+	mu sync.Mutex
+	// Client bytes read before the accept, or before the host answered on
+	// a joined leg, which has been sent them too.
+	pending []byte
+	trial   net.Conn // a joined leg the host has not answered on yet
+	leg     net.Conn // the host's connection, once it is the splice's for good
 	done    bool
 
 	once sync.Once
@@ -54,16 +62,35 @@ func (s *Server) handleData(conn net.Conn, first byte) {
 		return
 	}
 
-	ticket := newTicket()
-	sp := &splice{s: s, ticket: ticket, client: conn, pending: record}
+	sp := &splice{s: s, client: conn, pending: record}
+	if ip := remoteIP(conn); ip.IsValid() {
+		sp.from = ip.String()
+	}
 	s.mu.Lock()
 	h := s.hosts[id]
-	if h == nil || len(h.tickets) >= s.limits.TicketsPerHost || s.splices >= s.limits.Splices || s.closed {
+	if h == nil || s.splices >= s.limits.Splices || s.closed {
 		s.mu.Unlock()
 		conn.Close()
 		return
 	}
 	sp.host = h
+	if pl := s.takeParkedLocked(h); pl != nil {
+		s.splices++
+		sp.trial = pl.conn
+		s.joinLocked(pl, sp)
+		s.mu.Unlock()
+		conn.SetDeadline(time.Time{})
+		s.join(pl, sp)
+		go sp.readClient()
+		return
+	}
+	if len(h.tickets) >= s.limits.TicketsPerHost {
+		s.mu.Unlock()
+		conn.Close()
+		return
+	}
+	ticket := newTicket()
+	sp.ticket = ticket
 	s.splices++
 	s.tickets[ticket] = sp
 	h.tickets[ticket] = sp
@@ -72,11 +99,33 @@ func (s *Server) handleData(conn net.Conn, first byte) {
 
 	conn.SetDeadline(time.Time{})
 	go sp.readClient()
-	from := ""
-	if ip := remoteIP(conn); ip.IsValid() {
-		from = ip.String()
+	if err := h.send(protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
+		s.dropHost(h)
 	}
-	if err := h.send(protocol.Message{Type: "incoming", Ticket: ticket, From: from}); err != nil {
+}
+
+// offerTicket sends a client whose join fell through the way clients go
+// without parking: a ticket offered to its host's current registration,
+// which dials back for it and is sent every byte the client has sent.
+func (sp *splice) offerTicket() {
+	sp.mu.Lock()
+	sp.trial = nil
+	sp.mu.Unlock()
+	s := sp.s
+	s.mu.Lock()
+	h := s.hosts[sp.host.key]
+	if sp.finished || h == nil || s.closed || len(h.tickets) >= s.limits.TicketsPerHost {
+		s.mu.Unlock()
+		sp.finish()
+		return
+	}
+	ticket := newTicket()
+	sp.host, sp.ticket = h, ticket
+	s.tickets[ticket] = sp
+	h.tickets[ticket] = sp
+	sp.timer = time.AfterFunc(s.limits.TicketLife, sp.finish)
+	s.mu.Unlock()
+	if err := h.send(protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
 		s.dropHost(h)
 	}
 }
@@ -90,7 +139,8 @@ func newTicket() string {
 }
 
 // readClient is the client→host half. Before the accept it only holds what
-// arrives (and notices the client leaving, which kills the ticket); once a
+// arrives (and notices the client leaving, which kills the ticket), and
+// while a joined leg is unanswered it holds it and passes it on; once a
 // read finds the host's leg, the rest is copied straight to it.
 func (sp *splice) readClient() {
 	defer sp.finish()
@@ -101,14 +151,16 @@ func (sp *splice) readClient() {
 
 // holdClient reads the client into pending until a read finds the host's
 // leg attached, writes that read to the leg, and returns it; nil when the
-// splice ends first.
+// splice ends first. What it holds while a joined leg is unanswered also
+// goes to that leg at once, in case the host needs it to answer; a leg
+// that cannot take it is about to be given up, which serveParked sees to.
 func (sp *splice) holdClient() net.Conn {
 	buf := make([]byte, holdBuffer)
 	for {
 		n, err := sp.client.Read(buf)
 		if n > 0 {
 			sp.mu.Lock()
-			leg := sp.leg
+			leg, trial := sp.leg, sp.trial
 			if leg == nil {
 				if len(sp.pending)+n > sp.s.limits.PendingBytes {
 					sp.mu.Unlock()
@@ -117,6 +169,9 @@ func (sp *splice) holdClient() net.Conn {
 				sp.pending = append(sp.pending, buf[:n]...)
 			}
 			sp.mu.Unlock()
+			if leg == nil && trial != nil {
+				trial.Write(buf[:n])
+			}
 			if leg != nil {
 				if _, werr := leg.Write(buf[:n]); werr != nil || err != nil {
 					return nil
@@ -162,20 +217,28 @@ func (sp *splice) finish() {
 	sp.once.Do(func() {
 		s := sp.s
 		s.mu.Lock()
-		if s.tickets[sp.ticket] == sp {
-			delete(s.tickets, sp.ticket)
+		sp.finished = true
+		if sp.ticket != "" {
+			if s.tickets[sp.ticket] == sp {
+				delete(s.tickets, sp.ticket)
+			}
+			delete(sp.host.tickets, sp.ticket)
 		}
-		delete(sp.host.tickets, sp.ticket)
+		if sp.timer != nil {
+			sp.timer.Stop()
+		}
 		s.splices--
 		s.mu.Unlock()
-		sp.timer.Stop()
 		sp.mu.Lock()
 		sp.done = true
-		leg := sp.leg
+		leg, trial := sp.leg, sp.trial
 		sp.mu.Unlock()
 		sp.client.Close()
 		if leg != nil {
 			leg.Close()
+		}
+		if trial != nil {
+			trial.Close()
 		}
 	})
 }

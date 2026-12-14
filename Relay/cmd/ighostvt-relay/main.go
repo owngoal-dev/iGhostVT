@@ -259,6 +259,7 @@ func status(dir store.Dir) error {
 		fmt.Println("endpoint   unknown (set RELAY_PUBLIC_HOST)")
 	}
 	fmt.Printf("splices    %d active, %d waiting for their host\n", st.Splices, st.PendingTickets)
+	fmt.Printf("parked     %d legs waiting for a client\n", st.ParkedLegs)
 	fmt.Printf("hosts      %d online, %d bound\n", len(st.Hosts), st.BoundHosts)
 	if st.DropEnabled {
 		fmt.Printf("drop zone  %d files, %d of %d bytes\n", st.DropFiles, st.DropBytes, st.DropLimit)
