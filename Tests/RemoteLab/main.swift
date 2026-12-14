@@ -573,8 +573,10 @@ case "scenario":
     exit(runScenario(option("name")))
 case "latency":
     exit(runLatency())
+case "shaper-check":
+    exit(runShaperCheck())
 default:
-    fail("usage: remote-lab pair|sz|scenario|latency …")
+    fail("usage: remote-lab pair|sz|scenario|latency|shaper-check …")
 }
 
 /// Holds a chunk back and lets the next one overtake it, at `count` random

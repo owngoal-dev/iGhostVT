@@ -21,7 +21,8 @@ import Network
 //   tabs      `--tabs` new tabs at once (default 10), a link each: when
 //             the first, the median and the last showed its shell
 //   echo      `--keys` keystrokes into `cat` (default 40), one at a time,
-//             each until the terminal echoes it
+//             each until the terminal echoes it; a return every 64 keeps
+//             the line short of the terminal's 1024-byte limit
 //   recover   alone, `--runs` default 1: keys every 0.2 s while the path
 //             delivers nothing for `--cut` seconds (default 6; 6 and 60 are
 //             `netem-proxy.py`'s `flapping` and `deadzone` blackouts): from
@@ -36,8 +37,10 @@ import Network
 // `recover` always goes through it. `--session SID` times reattach on that
 // session, detached after the last run, instead of a shell of its own.
 // `--pipeline 0` attaches only after the hello's answer; `--compress 0`
-// does not offer compression. Every measure ends with a `SUMMARY` line;
-// sessions it opens it closes, none sooner than `adoptionGrace`.
+// does not offer compression. Every measure ends with a `SUMMARY` line.
+// Sessions it opens it closes, none sooner than `adoptionGrace`: as it
+// goes, and through `Ledger` whatever is left at the end, after a failure,
+// or on Ctrl-C; a session it could not close fails the run.
 
 private func milliseconds(_ start: DispatchTime, _ end: DispatchTime = .now()) -> Double {
     (Double(end.uptimeNanoseconds) - Double(start.uptimeNanoseconds)) / 1_000_000
@@ -86,19 +89,40 @@ private var label: String {
 
 /// A request's answer, and when it came.
 private final class Answer: @unchecked Sendable {
+    private let lock = NSLock()
     private let done = DispatchSemaphore(value: 0)
-    private(set) var reply: xpc_object_t?
-    private(set) var at = DispatchTime.now()
+    /// Runs as the answer lands, whether or not anyone still waits for it.
+    private let onAnswer: ((xpc_object_t, DispatchTime) -> Void)?
+    private var answered: (reply: xpc_object_t, at: DispatchTime)?
+
+    init(onAnswer: ((xpc_object_t, DispatchTime) -> Void)? = nil) {
+        self.onAnswer = onAnswer
+    }
 
     func set(_ reply: xpc_object_t) {
-        self.reply = reply
-        at = .now()
+        let now = DispatchTime.now()
+        lock.withLock { answered = (reply, now) }
+        onAnswer?(reply, now)
         done.signal()
+    }
+
+    var reply: xpc_object_t? {
+        lock.withLock { answered?.reply }
+    }
+
+    var at: DispatchTime {
+        lock.withLock { answered?.at } ?? .now()
+    }
+
+    /// The answer, whatever it says, or nil if none came within `timeout`.
+    func wait(within timeout: TimeInterval) -> xpc_object_t? {
+        guard done.wait(timeout: .now() + timeout) == .success else { return nil }
+        return reply
     }
 
     /// The answer when it is a success, or nil.
     func success(within timeout: TimeInterval) -> xpc_object_t? {
-        guard done.wait(timeout: .now() + timeout) == .success, let reply, code(of: reply) == .success else { return nil }
+        guard let reply = wait(within: timeout), code(of: reply) == .success else { return nil }
         return reply
     }
 
@@ -185,9 +209,14 @@ private final class TimedLink {
     }
 
     /// TLS up, or nil — the attempt closed — after `timeout`.
-    static func open(_ device: LabDevice, start: DispatchTime = .now(), timeout: TimeInterval = 20) -> TimedLink? {
+    static func open(
+        _ device: LabDevice,
+        to endpoint: NWEndpoint = dialled,
+        start: DispatchTime = .now(),
+        timeout: TimeInterval = 20,
+    ) -> TimedLink? {
         let key = RemoteTLS.Key(identity: Data(device.deviceID.utf8), secret: device.deviceKey)
-        let link = LabLink(to: dialled, hostID: device.hostID, key: key, isRelayed: path.isRelayed)
+        let link = LabLink(to: endpoint, hostID: device.hostID, key: key, isRelayed: path.isRelayed)
         link.frames.acceptsCompressedInput = compress
         let timed = TimedLink(device: device, link: link, start: start)
         link.onEvent = { [output = timed.output] event in
@@ -206,8 +235,8 @@ private final class TimedLink {
     }
 
     /// TLS and the hello answered, or nil.
-    static func connect(_ device: LabDevice, start: DispatchTime = .now()) -> TimedLink? {
-        guard let timed = open(device, start: start) else {
+    static func connect(_ device: LabDevice, to endpoint: NWEndpoint = dialled, start: DispatchTime = .now()) -> TimedLink? {
+        guard let timed = open(device, to: endpoint, start: start) else {
             say("TLS did not come up")
             return nil
         }
@@ -249,13 +278,14 @@ private final class TimedLink {
         return true
     }
 
-    func ask(_ request: xpc_object_t) -> Answer {
-        let answer = Answer()
+    func ask(_ request: xpc_object_t, onAnswer: ((xpc_object_t, DispatchTime) -> Void)? = nil) -> Answer {
+        let answer = Answer(onAnswer: onAnswer)
         link.send(request) { answer.set($0) }
         return answer
     }
 
-    /// `openSession` as a new tab sends it, for `argv` or the login shell.
+    /// `openSession` as a new tab sends it, for `argv` or the login shell;
+    /// the session it opens goes in the ledger, however late the answer.
     func openSession(_ argv: [String]? = nil) -> Answer {
         let open = message(.openSession)
         xpc_dictionary_set_uint64(open, iGhostVTWireKey.columns, UInt64(iGhostVTProtocol.defaultColumns))
@@ -267,7 +297,11 @@ private final class TimedLink {
             }
             xpc_dictionary_set_value(open, iGhostVTWireKey.command, array)
         }
-        return ask(open)
+        return ask(open) { reply, at in
+            if code(of: reply) == .success {
+                Ledger.opened(sessionID(of: reply), at: at)
+            }
+        }
     }
 
     func attach(_ sessionID: UInt64) -> Answer {
@@ -290,13 +324,35 @@ private final class TimedLink {
         _ = link.request(request, timeout: 10)
     }
 
-    /// Closes a session opened at `openedAt`, once `adoptionGrace` is up.
-    func closeSession(_ sessionID: UInt64, openedAt: DispatchTime) {
-        let wait = milliseconds(.now(), openedAt + adoptionGrace)
-        if wait > 0 {
-            usleep(UInt32(wait * 1000))
+    /// Closes a session this run opened, once `adoptionGrace` from its
+    /// opening is up; false, having said why, if the host did not.
+    func closeSession(_ sessionID: UInt64) -> Bool {
+        if let openedAt = Ledger.openedAt(sessionID) {
+            let wait = milliseconds(.now(), openedAt + adoptionGrace)
+            if wait > 0 {
+                usleep(UInt32(wait * 1000))
+            }
         }
-        finish(.closeSession, sessionID)
+        let close = message(.closeSession)
+        xpc_dictionary_set_uint64(close, iGhostVTWireKey.sessionID, sessionID)
+        let answer = ask(close)
+        let answerCode = answer.wait(within: 10).flatMap { code(of: $0) }
+        guard answerCode == .success || answerCode == .unknownSession else {
+            say("closeSession \(sessionID): \(answer.failure)")
+            return false
+        }
+        Ledger.closed(sessionID)
+        return true
+    }
+
+    /// Done with this link after `answer` failed: closed, or kept up while
+    /// an unanswered `openSession` may still open a session.
+    func giveUp(after answer: Answer) {
+        if answer.reply == nil {
+            Ledger.park(self, until: answer)
+        } else {
+            close()
+        }
     }
 
     var isClosed: Bool {
@@ -306,6 +362,89 @@ private final class TimedLink {
     func close() {
         link.close()
     }
+}
+
+// MARK: - Sessions left open
+
+/// The sessions this run opened and has not closed, and the links kept up
+/// for an `openSession` still unanswered.
+private enum Ledger {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var open: [UInt64: DispatchTime] = [:]
+    private nonisolated(unsafe) static var parked: [(link: TimedLink, answer: Answer)] = []
+
+    static func opened(_ sessionID: UInt64, at moment: DispatchTime) {
+        lock.withLock { open[sessionID] = moment }
+    }
+
+    static func closed(_ sessionID: UInt64) {
+        lock.withLock { open[sessionID] = nil }
+    }
+
+    static func openedAt(_ sessionID: UInt64) -> DispatchTime? {
+        lock.withLock { open[sessionID] }
+    }
+
+    static func park(_ link: TimedLink, until answer: Answer) {
+        lock.withLock { parked.append((link, answer)) }
+    }
+
+    /// Closes `only`, or every session still open once parked opens had
+    /// 10 s to answer, over a link of its own straight to the path, past
+    /// the shaper. False, having said which, if any may stay open.
+    static func settle(_ only: [UInt64]? = nil) -> Bool {
+        if only == nil {
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline, lock.withLock({ parked.contains { $0.answer.reply == nil } }) {
+                usleep(100_000)
+            }
+        }
+        let left = only ?? lock.withLock { open.keys.sorted() }
+        var settled = true
+        if !left.isEmpty {
+            if let cleanup = TimedLink.connect(loadedDevice, to: path.target) {
+                for sessionID in left {
+                    settled = cleanup.closeSession(sessionID) && settled
+                }
+                cleanup.close()
+            } else {
+                settled = false
+            }
+            let stillOpen = lock.withLock { left.filter { open[$0] != nil } }
+            if !stillOpen.isEmpty {
+                say("error: could not close session(s) \(stillOpen) on the host")
+            }
+        }
+        guard only == nil else { return settled }
+        let links = lock.withLock {
+            defer { parked.removeAll() }
+            return parked
+        }
+        for (link, answer) in links {
+            if answer.reply == nil {
+                say("error: an openSession never answered; the host may hold a session this run could not close")
+                settled = false
+            }
+            link.close()
+        }
+        return settled
+    }
+}
+
+/// Ctrl-C closes what this run opened before it exits; a second one
+/// leaves at once.
+private nonisolated(unsafe) var interruption: DispatchSourceSignal?
+
+private func settleOnInterrupt() {
+    signal(SIGINT, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: DispatchQueue(label: "remote-lab.interrupt"))
+    source.setEventHandler {
+        signal(SIGINT, SIG_DFL)
+        say("interrupted: closing the sessions this run opened (Ctrl-C again leaves them)")
+        exit(Ledger.settle() ? 130 : 1)
+    }
+    source.resume()
+    interruption = source
 }
 
 private let loadedDevice = loadDevice()
@@ -342,17 +481,18 @@ private func measureTab(runs: Int) -> Bool {
         let answer = timed.openSession()
         guard let reply = answer.success(within: 30) else {
             say("openSession: \(answer.failure)")
-            timed.close()
+            timed.giveUp(after: answer)
             return false
         }
         let session = sessionID(of: reply)
         let first = timed.output.arrival(after: asked, within: 30)
-        timed.closeSession(session, openedAt: answer.at)
+        let closed = timed.closeSession(session)
         timed.close()
         guard let first else {
             say("session \(session) printed nothing in 30 s")
             return false
         }
+        guard closed else { return false }
         hello.append(timed.hello)
         opened.append(milliseconds(timed.start, answer.at))
         shown.append(milliseconds(timed.start, first))
@@ -371,35 +511,30 @@ private func measureTab(runs: Int) -> Bool {
 /// tab that lost its connection left behind.
 private func filledShell() -> UInt64? {
     guard let timed = TimedLink.connect(loadedDevice) else { return nil }
-    defer { timed.close() }
     let asked = DispatchTime.now()
     let answer = timed.openSession()
     guard let reply = answer.success(within: 30) else {
         say("openSession: \(answer.failure)")
+        timed.giveUp(after: answer)
         return nil
     }
     let session = sessionID(of: reply)
     _ = timed.output.arrival(after: asked, within: 30)
     timed.output.expect("\r\n999\r\n1000\r\n")
     timed.write("seq 1 1000\r", to: session)
-    guard timed.output.found(within: 30) != nil else {
+    let filled = timed.output.found(within: 30) != nil
+    if filled {
+        usleep(500_000)
+    } else {
         say("session \(session) did not print its lines")
-        timed.closeSession(session, openedAt: answer.at)
-        return nil
     }
-    usleep(500_000)
-    return session
+    timed.close()
+    return filled ? session : nil
 }
 
 private func measureReattach(runs: Int) -> Bool {
     let given = options["session"].flatMap { UInt64($0) }
     guard let session = given ?? filledShell() else { return false }
-    defer {
-        if given == nil, let timed = TimedLink.connect(loadedDevice) {
-            timed.finish(.closeSession, session)
-            timed.close()
-        }
-    }
     var hello: [Double] = []
     var attached: [Double] = []
     var replay = 0
@@ -441,14 +576,13 @@ private func measureReattach(runs: Int) -> Bool {
         "SUMMARY reattach \(label) runs=\(runs) pipeline=\(pipeline ? 1 : 0) compress=\(compress ? 1 : 0)"
             + "  hello \(spread(hello))  attach \(spread(attached)) ms  replay \(replay) B  wire \(wire) B",
     )
-    return true
+    return given != nil || Ledger.settle([session])
 }
 
 /// One of `measureTabs`'s tabs; written by its thread before the group is left.
 private final class TabRun: @unchecked Sendable {
     var timed: TimedLink?
     var session: UInt64 = 0
-    var openedAt = DispatchTime.now()
     var hello: Double?
     var shown: Double?
 }
@@ -481,10 +615,11 @@ private func measureTabs(runs: Int, count: Int) -> Bool {
                 let answer = timed.openSession()
                 guard let reply = answer.success(within: 30) else {
                     say("openSession: \(answer.failure)")
+                    tab.timed = nil
+                    timed.giveUp(after: answer)
                     return
                 }
                 tab.session = sessionID(of: reply)
-                tab.openedAt = answer.at
                 if let first = timed.output.arrival(after: asked, within: 30) {
                     tab.shown = milliseconds(start.at, first)
                 }
@@ -495,13 +630,15 @@ private func measureTabs(runs: Int, count: Int) -> Bool {
             go.signal()
         }
         group.wait()
+        var closed = true
         for tab in tabs {
             guard let timed = tab.timed else { continue }
             if tab.session != 0 {
-                timed.closeSession(tab.session, openedAt: tab.openedAt)
+                closed = timed.closeSession(tab.session) && closed
             }
             timed.close()
         }
+        guard closed else { return false }
         let shown = tabs.compactMap(\.shown).sorted()
         failed += count - shown.count
         guard let first = shown.first, let last = shown.last else {
@@ -526,14 +663,14 @@ private func measureTabs(runs: Int, count: Int) -> Bool {
 
 private func measureEcho(keys: Int) -> Bool {
     guard let timed = TimedLink.connect(loadedDevice) else { return false }
-    defer { timed.close() }
     let answer = timed.openSession(["/bin/cat"])
     guard let reply = answer.success(within: 30) else {
         say("openSession: \(answer.failure)")
+        timed.giveUp(after: answer)
         return false
     }
     let session = sessionID(of: reply)
-    defer { timed.closeSession(session, openedAt: answer.at) }
+    defer { timed.close() }
     var times: [Double] = []
     for index in 0 ..< keys {
         let token = "k\(index)z"
@@ -545,11 +682,16 @@ private func measureEcho(keys: Int) -> Bool {
             return false
         }
         times.append(milliseconds(sent, echoed))
+        // A line holds at most 1024 bytes (MAX_CANON); past it the
+        // terminal stops echoing.
+        if (index + 1) % 64 == 0 {
+            timed.write("\r", to: session)
+        }
         usleep(50000)
     }
     say("echo  " + times.map { String(format: "%.1f", $0) }.joined(separator: " "))
     print(String(format: "SUMMARY echo     %@ keys=%d  %@  max %.1f ms", label, keys, spread(times), times.max() ?? 0))
-    return true
+    return timed.closeSession(session)
 }
 
 /// One cut: how long after the path came back a key echoed again.
@@ -559,7 +701,7 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
     let opened = timed.openSession(["/bin/cat"])
     guard let reply = opened.success(within: 30) else {
         say("openSession: \(opened.failure)")
-        timed.close()
+        timed.giveUp(after: opened)
         return false
     }
     let session = sessionID(of: reply)
@@ -614,17 +756,13 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
                 label, cut, run, lostAfter.map { String(format: "replaced (given up at %.1f s)", $0) } ?? "kept",
                 attempts, backIn, echoIn,
             ))
-            timed.finish(.closeSession, session)
+            let closed = timed.closeSession(session)
             timed.close()
-            return true
+            return closed
         }
     }
     say("recover \(run): no key echoed within 90 s of the path coming back")
     timed.close()
-    if let cleanup = TimedLink.connect(loadedDevice) {
-        cleanup.finish(.closeSession, session)
-        cleanup.close()
-    }
     return false
 }
 
@@ -638,7 +776,9 @@ func runLatency() -> Int32 {
         guard added.start() else { fail("the shaper could not listen") }
         shaper = added
     }
+    settleOnInterrupt()
     say("latency: \(label) version \(wireVersion) pipeline \(pipeline ? 1 : 0) compress \(compress ? 1 : 0)")
+    var status: Int32 = 0
     for measure in measures {
         let ok: Bool
         switch measure {
@@ -654,8 +794,12 @@ func runLatency() -> Int32 {
         }
         guard ok else {
             say("\(measure) failed")
-            return 1
+            status = 1
+            break
         }
     }
-    return 0
+    if !Ledger.settle() {
+        status = 1
+    }
+    return status
 }

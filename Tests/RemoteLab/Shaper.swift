@@ -10,7 +10,10 @@ import Network
 ///
 /// `cut(for:)` delivers nothing either way for a while, both legs left up,
 /// as `netem-proxy.py`'s blackouts do; a connection made meanwhile reaches
-/// the target only once it is over.
+/// the target only once it is over. A client that gives a connection up
+/// ends it at once, what it still had queued dropped: what it sent into a
+/// cut never arrives, and no handshake it abandoned reaches the target
+/// later to take one of the host's unauthenticated slots.
 final class Shaper: @unchecked Sendable {
     private let queue = DispatchQueue(label: "remote-lab.shaper")
     private let target: NWEndpoint
@@ -100,8 +103,8 @@ final class Shaper: @unchecked Sendable {
             self.upstream = upstream
             self.shaper = shaper
             dial = DispatchSource.makeTimerSource(flags: .strict, queue: shaper.queue)
-            up = Lane(from: client, to: upstream, splice: self, notBefore: handshakeUntil)
-            down = Lane(from: upstream, to: client, splice: self, notBefore: 0)
+            up = Lane(from: client, to: upstream, splice: self, notBefore: handshakeUntil, endsWithSender: true)
+            down = Lane(from: upstream, to: client, splice: self, notBefore: 0, endsWithSender: false)
         }
 
         func start(dialAt: UInt64) {
@@ -158,31 +161,41 @@ final class Shaper: @unchecked Sendable {
         private let to: NWConnection
         private unowned let splice: Splice
         private let notBefore: UInt64
+        /// The client's lane: its close ends the splice at once rather than
+        /// reaching the target in turn.
+        private let endsWithSender: Bool
         private let timer: DispatchSourceTimer
         /// `nil` data: the sender closed.
         private var items: [(due: UInt64, data: Data?)] = []
         private var lastDue: UInt64 = 0
+        /// Queued here or handed to `to` and not yet processed by it.
         private var queuedByteCount = 0
         private var isReading = false
         private var isPaused = false
         private var isWritable = false
+        private var isStopped = false
 
-        init(from: NWConnection, to: NWConnection, splice: Splice, notBefore: UInt64) {
+        init(from: NWConnection, to: NWConnection, splice: Splice, notBefore: UInt64, endsWithSender: Bool) {
             self.from = from
             self.to = to
             self.splice = splice
             self.notBefore = notBefore
+            self.endsWithSender = endsWithSender
             timer = DispatchSource.makeTimerSource(flags: .strict, queue: splice.shaper.queue)
             timer.setEventHandler { [weak self] in self?.drain() }
             timer.activate()
         }
 
         func read() {
-            guard !isReading, !isPaused else { return }
+            guard !isReading, !isPaused, !isStopped else { return }
             isReading = true
             from.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-                guard let self else { return }
+                guard let self, !isStopped else { return }
                 isReading = false
+                if isComplete || error != nil, endsWithSender {
+                    splice.end()
+                    return
+                }
                 if let data, !data.isEmpty {
                     enqueue(data)
                 }
@@ -202,6 +215,7 @@ final class Shaper: @unchecked Sendable {
         }
 
         func stop() {
+            isStopped = true
             timer.cancel()
             items.removeAll()
         }
@@ -231,14 +245,20 @@ final class Shaper: @unchecked Sendable {
                     splice.end()
                     return
                 }
-                queuedByteCount -= data.count
-                to.send(content: data, completion: .contentProcessed { _ in })
+                to.send(content: data, completion: .contentProcessed { [weak self] _ in
+                    self?.sent(data.count)
+                })
             }
+            arm()
+        }
+
+        /// `to` took `count` bytes off this lane's hands.
+        private func sent(_ count: Int) {
+            queuedByteCount -= count
             if isPaused, queuedByteCount < Self.pauseByteCount / 2 {
                 isPaused = false
                 read()
             }
-            arm()
         }
     }
 }
