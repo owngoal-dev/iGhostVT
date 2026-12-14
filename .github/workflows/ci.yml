@@ -491,7 +491,8 @@ jobs:
             done
           done
           cd "$out"
-          go run golang.org/x/perf/cmd/benchstat@latest main.txt io-copy.txt head.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          for name in main io-copy head; do echo "== $name"; cat "$name.txt"; done
+          GOTOOLCHAIN=auto go run golang.org/x/perf/cmd/benchstat@latest main.txt io-copy.txt head.txt | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The release id the packages are named for, 1.6.43-456, so
       # `ighostvt-relay version` inside the image says which release it
