@@ -29,6 +29,12 @@ type hostConn struct {
 	pub        *ecdsa.PublicKey
 	conn       net.Conn
 	tickets    map[string]*splice // offered and not yet accepted
+	// Its legs (park.go), all guarded by Server.mu: parked ones, how many
+	// are parked or being parked, and those joined to a client that the
+	// host has not answered on yet.
+	parked      []*parkedLeg
+	parkedCount int
+	joining     map[*parkedLeg]struct{}
 
 	wmu sync.Mutex
 }
@@ -68,11 +74,15 @@ func (s *Server) handleControl(conn net.Conn) {
 	}
 	nonce := base64.StdEncoding.EncodeToString(raw[:])
 	relayID := s.currentRelayID()
-	hello := protocol.Hello{Relay: protocol.HelloRelay, Version: protocol.Version, RelayID: relayID, Nonce: nonce}
+	hello := protocol.Hello{
+		Relay: protocol.HelloRelay, Version: protocol.Version, RelayID: relayID, Nonce: nonce,
+		ParkLegs: s.limits.ParkedPerHost,
+	}
 	if err := protocol.WriteFrame(conn, hello); err != nil {
 		conn.Close()
 		return
 	}
+	helloSent := time.Now()
 	if version != protocol.Version {
 		refuse(conn, protocol.ReasonVersion)
 		return
@@ -99,6 +109,10 @@ func (s *Server) handleControl(conn net.Conn) {
 		s.list(conn, relayID, nonce, req)
 	case protocol.RoleDrop:
 		s.handleDrop(conn, relayID, nonce, req)
+	case protocol.RolePark:
+		// A park is signed over the nonce, so it cannot leave before the
+		// hello arrives: the wait is a round trip and the signing.
+		s.park(conn, relayID, nonce, req, time.Since(helloSent))
 	default:
 		refuse(conn, protocol.ReasonInvalid)
 	}
@@ -150,6 +164,7 @@ func (s *Server) register(conn net.Conn, relayID, nonce string, req protocol.Req
 		pub:        hostPub,
 		conn:       conn,
 		tickets:    map[string]*splice{},
+		joining:    map[*parkedLeg]struct{}{},
 	}
 	// Holding the new host's write lock across install and `ok` keeps an
 	// `incoming` from reaching it before its answer.
@@ -224,7 +239,9 @@ func (s *Server) serveHost(h *hostConn) {
 }
 
 // dropHost forgets a registration, if it is still the current one, closes
-// it, and ends every ticket it was offered.
+// it, ends every ticket it was offered, and closes its legs: a client
+// joined to one that the host has not answered on yet is offered a ticket
+// by the current registration, if there is one.
 func (s *Server) dropHost(h *hostConn) {
 	s.mu.Lock()
 	current := s.hosts[h.key] == h
@@ -235,10 +252,20 @@ func (s *Server) dropHost(h *hostConn) {
 	for _, sp := range h.tickets {
 		offered = append(offered, sp)
 	}
+	legs := append(make([]*parkedLeg, 0, len(h.parked)+len(h.joining)), h.parked...)
+	for _, pl := range legs {
+		s.unparkLocked(pl)
+	}
+	for pl := range h.joining {
+		legs = append(legs, pl)
+	}
 	s.mu.Unlock()
 	h.conn.Close()
 	for _, sp := range offered {
 		sp.finish()
+	}
+	for _, pl := range legs {
+		pl.conn.Close()
 	}
 	if current {
 		s.log.Printf("host %s dropped", h.key)

@@ -18,6 +18,9 @@ enum RelayControl {
         case list
         /// The drop zone; only `ighostvt-cli drop` speaks it.
         case drop
+        /// A host's leg left waiting for an app's connection; only relays
+        /// whose hello offers `parkLegs` take it.
+        case park
     }
 
     /// What a signature covers: the role, which relay, its challenge (empty
@@ -66,6 +69,9 @@ final class RelayControlConnection: @unchecked Sendable {
     private var isStarted = false
     private var isClosed = false
     private var onReady: (@Sendable (Result<Void, RelayError>) -> Void)?
+    /// How many legs the relay lets one host park, from its hello: 0 until
+    /// the hello is in, and from a relay that takes none.
+    private(set) var parkLegs = 0
 
     init(configuration: RelayConfiguration, queue: DispatchQueue) {
         connection = NWConnection(to: configuration.endpoint, using: RelayControl.parameters())
@@ -159,7 +165,10 @@ final class RelayControlConnection: @unchecked Sendable {
         expecting relayID: String,
         _ completion: @escaping @Sendable (Result<String, RelayError>) -> Void,
     ) {
-        receiveFrame { result in
+        receiveFrame { [weak self] result in
+            if case let .success(hello) = result, let parkLegs = hello["parkLegs"] as? Int {
+                self?.parkLegs = max(0, parkLegs)
+            }
             completion(result.flatMap { hello in
                 guard hello["relay"] as? String == "ighostvt-relay", let version = hello["version"] as? Int else {
                     return .failure(.malformed("no relay hello"))
