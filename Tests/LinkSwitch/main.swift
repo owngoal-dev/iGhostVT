@@ -1,0 +1,364 @@
+import CryptoKit
+import Dispatch
+import Foundation
+import Network
+import XPC
+
+// A remote link (RemoteDaemonLink) when the network changes under it, on
+// loopback and an ephemeral port — never RemoteAccess.port, and never the
+// user's own daemon — against a TLS-PSK host that can go quiet, answer late,
+// stop reading, or drop the connection: when the link dials a replacement,
+// when it gives the old connection up, that the owner reattaches over the
+// replacement with a hello as its first frame, and that a connection the
+// host still answers on is kept.
+
+var failures = 0
+
+func check(_ condition: Bool, _ description: String) {
+    if condition {
+        print("  ok   \(description)")
+    } else {
+        failures += 1
+        print("  FAIL \(description)")
+    }
+}
+
+func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if condition() {
+            return true
+        }
+        Thread.sleep(forTimeInterval: 0.005)
+    }
+    return condition()
+}
+
+func milliseconds(_ seconds: TimeInterval) -> String {
+    String(format: "%.0f ms", seconds * 1000)
+}
+
+let deviceKey = Data(SHA256.hash(data: Data("device".utf8)))
+let deviceID = "DEVICE-1"
+let hostID = "HOST-1"
+
+LoopbackHost.paired = PairedRemoteHost(
+    id: hostID,
+    name: "loopback",
+    deviceID: deviceID,
+    deviceKey: deviceKey,
+    pairedAt: Date(),
+)
+
+/// Answers every request with success, as a host answers hello and ping.
+final class Host: @unchecked Sendable {
+    enum Answer {
+        case now
+        case never
+        case after(TimeInterval)
+    }
+
+    final class Client {
+        let frames: RemoteFrameConnection
+        var answer: Answer
+        var operations: [UInt64] = []
+        var isReady = false
+        var isClosed = false
+
+        init(frames: RemoteFrameConnection, answer: Answer) {
+            self.frames = frames
+            self.answer = answer
+        }
+    }
+
+    /// Confined to `queue`, as is everything below.
+    let queue = DispatchQueue(label: "link-switch.host")
+    private let listener: NWListener
+    private(set) var clients: [Client] = []
+    /// Holds a new connection's TLS handshake back, as a real path's round
+    /// trips would.
+    var handshakeDelay: TimeInterval = 0
+    private var isListening = false
+
+    init() {
+        let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
+        listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
+        listener.newConnectionHandler = { [unowned self] connection in
+            accept(connection)
+        }
+        listener.stateUpdateHandler = { [unowned self] state in
+            if case .ready = state {
+                isListening = true
+            }
+        }
+        listener.start(queue: queue)
+        _ = waitUntil(5) { queue.sync { isListening } }
+        LoopbackHost.endpoint = .hostPort(host: "127.0.0.1", port: listener.port!)
+    }
+
+    private func accept(_ connection: NWConnection) {
+        let frames = RemoteFrameConnection(connection: connection, queue: queue)
+        let client = Client(frames: frames, answer: .now)
+        clients.append(client)
+        frames.onReady = { client.isReady = true }
+        frames.onClosed = { _ in client.isClosed = true }
+        frames.onFrame = { [unowned self] header, object in
+            client.operations.append(xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation))
+            guard header.tag != 0 else { return }
+            let reply = xpc_dictionary_create(nil, nil, 0)
+            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
+            xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
+            switch client.answer {
+            case .now:
+                frames.send(.reply, tag: header.tag, object: reply)
+            case .never:
+                break
+            case let .after(delay):
+                queue.asyncAfter(deadline: .now() + delay) {
+                    frames.send(.reply, tag: header.tag, object: reply)
+                }
+            }
+        }
+        if handshakeDelay > 0 {
+            queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
+        } else {
+            frames.start()
+        }
+    }
+
+    func read<T>(_ body: (Host) -> T) -> T {
+        queue.sync { body(self) }
+    }
+
+    func stop() {
+        queue.sync {
+            for client in clients {
+                client.frames.close(reason: "done")
+            }
+            listener.cancel()
+        }
+    }
+}
+
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) {
+        stored = value
+    }
+
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
+/// When the answer came, and whether it was the host's success.
+func request(_ link: DaemonLink, _ operation: iGhostVTOperation) -> Locked<(at: Date, isSuccess: Bool)?> {
+    let answer = Locked<(at: Date, isSuccess: Bool)?>(nil)
+    link.send(XPCWire.message(operation)) { reply in
+        answer.value = (Date(), XPCWire.validReplyCode(of: reply) == .success)
+    }
+    return answer
+}
+
+/// A link that said hello, owned as XPCDaemonTransport owns one: on
+/// `.lost`, on the link's queue, it takes the replacement.
+struct Owned {
+    let link: RemoteDaemonLink
+    let lostAt = Locked<Date?>(nil)
+    let replacement = Locked<DaemonLink?>(nil)
+    let messages = Locked(0)
+}
+
+func own(dialsReplacement: Bool) -> Owned {
+    let link = RemoteDaemonLink(
+        hostID: hostID,
+        queue: DispatchQueue(label: "link-switch.link"),
+        dialsReplacement: dialsReplacement,
+    )!
+    let owned = Owned(link: link)
+    link.activate { [link] event in
+        switch event {
+        case .lost:
+            owned.replacement.value = link.takeReplacement()
+            owned.lostAt.value = Date()
+        case .message:
+            owned.messages.value += 1
+        }
+    }
+    let hello = request(link, .hello)
+    precondition(waitUntil(5) { hello.value?.isSuccess == true }, "the loopback host answers a hello")
+    // Settle, so the doubt below starts on a quiet link.
+    Thread.sleep(forTimeInterval: 0.2)
+    return owned
+}
+
+/// What NetworkPathWatcher posts once the device's network settles.
+func networkChanged(isSatisfied: Bool = true) -> Date {
+    let at = Date()
+    NotificationCenter.default.post(
+        name: NetworkPathWatcher.pathDidChange,
+        object: nil,
+        userInfo: [NetworkPathWatcher.isSatisfiedKey: isSatisfied],
+    )
+    return at
+}
+
+print("link-switch: the host stops answering, then the network changes")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    host.read { $0.clients[0].answer = .never }
+    let changed = networkChanged()
+    check(waitUntil(8) { owned.lostAt.value != nil }, "the link gives the old connection up")
+    let lost = (owned.lostAt.value ?? .distantFuture).timeIntervalSince(changed)
+    print("        \(milliseconds(lost)) after the change")
+    check(lost < 2, "long before the 5 s it took when it only asked")
+    let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
+    check(second != nil, "a replacement was dialled meanwhile")
+    check(host.read { _ in second?.isReady == true && second?.operations.isEmpty == true }, "through, with no frame on it")
+    if let replacement = owned.replacement.value {
+        check(true, "the owner takes it in its .lost handler")
+        let replacementLost = Locked(false)
+        replacement.activate { event in
+            if case .lost = event {
+                replacementLost.value = true
+            }
+        }
+        let hello = request(replacement, .hello)
+        let attach = request(replacement, .ping)
+        check(
+            waitUntil(3) { hello.value?.isSuccess == true && attach.value?.isSuccess == true },
+            "a hello and a request pipelined behind it are answered over it",
+        )
+        if let answered = attach.value?.at {
+            print("        \(milliseconds(answered.timeIntervalSince(changed))) after the change")
+        }
+        check(
+            host.read { _ in second?.operations.first } == iGhostVTOperation.hello.rawValue,
+            "the hello is the first frame the host sees on it",
+        )
+        // The old connection answering now reaches no one.
+        host.read { $0.clients[0].answer = .now }
+        Thread.sleep(forTimeInterval: 0.3)
+        check(owned.messages.value == 0, "nothing from the old connection surfaces")
+        check(!replacementLost.value, "the replacement stays up")
+        check(host.read { $0.clients.count } == 2, "no third connection")
+        replacement.cancel()
+    } else {
+        check(false, "the owner takes it in its .lost handler")
+    }
+    host.stop()
+}
+
+print("link-switch: the host still answers when the network changes")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    _ = networkChanged()
+    Thread.sleep(forTimeInterval: 2)
+    check(owned.lostAt.value == nil, "the link is kept")
+    check(host.read { $0.clients.count } == 1, "nothing else is dialled")
+    let ping = request(owned.link, .ping)
+    check(waitUntil(2) { ping.value?.isSuccess == true }, "and it still carries requests")
+    owned.link.cancel()
+    host.stop()
+}
+
+print("link-switch: the host answers late, before a new connection is through")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    host.read {
+        $0.clients[0].answer = .after(1.2)
+        $0.handshakeDelay = 1.5
+    }
+    _ = networkChanged()
+    Thread.sleep(forTimeInterval: 3)
+    check(owned.lostAt.value == nil, "the link is kept")
+    let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
+    check(second != nil, "a replacement was dialled while it waited")
+    check(host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true }, "and closed unused once the host answered")
+    owned.link.cancel()
+    host.stop()
+}
+
+print("link-switch: the question is queued behind a large upload")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    // The host reads nothing for a while: the upload fills every buffer on
+    // the way and the link's own queue holds the rest, the ping behind it.
+    host.read { $0.clients[0].frames.setReceivingPaused(true) }
+    let chunk = XPCWire.message(.write, sessionID: 1)
+    XPCWire.setData(Data(count: 1 << 20), iGhostVTWireKey.data, in: chunk)
+    for _ in 0 ..< 48 {
+        owned.link.send(chunk)
+    }
+    Thread.sleep(forTimeInterval: 0.3)
+    _ = networkChanged()
+    Thread.sleep(forTimeInterval: 2)
+    check(owned.lostAt.value == nil, "the link is kept while its own frames are still leaving")
+    check(host.read { $0.clients.count } == 1, "nothing else is dialled")
+    host.read { $0.clients[0].frames.setReceivingPaused(false) }
+    Thread.sleep(forTimeInterval: 1)
+    check(owned.lostAt.value == nil, "and once the upload is through, the host's answer keeps it")
+    check(host.read { $0.clients.count } == 1, "still on one connection")
+    owned.link.cancel()
+    host.stop()
+}
+
+print("link-switch: a link whose owner takes no replacement")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: false)
+    host.read { $0.clients[0].answer = .never }
+    let changed = networkChanged()
+    check(waitUntil(8) { owned.lostAt.value != nil }, "the link gives the old connection up")
+    let lost = (owned.lostAt.value ?? .distantFuture).timeIntervalSince(changed)
+    print("        \(milliseconds(lost)) after the change")
+    check(lost >= 4.9, "only after the 5 s reply limit, as before")
+    check(host.read { $0.clients.count } == 1 && owned.replacement.value == nil, "having dialled nothing")
+    host.stop()
+}
+
+print("link-switch: the connection closes while the link waits for an answer")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    host.read { $0.clients[0].answer = .never }
+    _ = networkChanged()
+    Thread.sleep(forTimeInterval: 0.1)
+    host.read { $0.clients[0].frames.close(reason: "dropped") }
+    check(waitUntil(3) { owned.lostAt.value != nil }, "the link gives up at once")
+    if let replacement = owned.replacement.value {
+        check(true, "handing over a replacement dialled as it closed")
+        replacement.activate { _ in }
+        let hello = request(replacement, .hello)
+        check(waitUntil(3) { hello.value?.isSuccess == true }, "which carries the next hello")
+        replacement.cancel()
+    } else {
+        check(false, "handing over a replacement dialled as it closed")
+    }
+    host.stop()
+}
+
+print("link-switch: the network goes away")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    _ = networkChanged(isSatisfied: false)
+    check(waitUntil(1) { owned.lostAt.value != nil }, "the link gives up at once, as before")
+    Thread.sleep(forTimeInterval: 0.3)
+    check(owned.replacement.value == nil && host.read { $0.clients.count } == 1, "dialling nothing")
+    host.stop()
+}
+
+if failures == 0 {
+    print("link-switch: all passed")
+} else {
+    print("link-switch: \(failures) failed")
+    exit(1)
+}

@@ -234,12 +234,18 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     func connect(takingOver: Bool = false) {
+        connect(takingOver: takingOver, reusing: nil)
+    }
+
+    /// `reused`: the transport whose link was just lost, reattaching over
+    /// the replacement that link dialled (`canReconnectInPlace`).
+    private func connect(takingOver: Bool, reusing reused: TerminalTransport?) {
         let takingOver = takingOver || takesOverOnFirstConnect
         takesOverOnFirstConnect = false
         reconnectGeneration &+= 1
         processExitStatus = nil
         titleTracker.reset()
-        let transport = makeTransport()
+        let transport = reused.flatMap { $0.canReconnectInPlace ? $0 : nil } ?? makeTransport()
         AppLog.info(
             .session,
             "connecting via \(transport.endpointDescription) sceneActive=\(isSceneActive) hasViewport=\(relay.hasViewport)",
@@ -593,12 +599,19 @@ final class TerminalSessionStore: ObservableObject {
         status = .connecting
         reconnectGeneration &+= 1
         let generation = reconnectGeneration
-        AppLog.info(.session, "reconnect attempt \(reconnectAttempt) scheduled")
-        let delay = reconnectsPatiently ? Self.patientReconnectDelay(attempt: reconnectAttempt) : Self.reconnectDelay
+        // The lost link already dialled a replacement when the network
+        // changed under it: reattach over it now. Any other connect drops it.
+        let inPlace = relay.transport.flatMap { $0.canReconnectInPlace ? $0 : nil }
+        AppLog.info(.session, "reconnect attempt \(reconnectAttempt) scheduled\(inPlace != nil ? " now, over the link's replacement" : "")")
+        let delay: UInt64 = inPlace != nil
+            ? 0
+            : reconnectsPatiently ? Self.patientReconnectDelay(attempt: reconnectAttempt) : Self.reconnectDelay
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: delay)
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
             guard let self, reconnectGeneration == generation else { return }
-            connect()
+            connect(takingOver: false, reusing: inPlace)
         }
     }
 

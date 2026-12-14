@@ -96,9 +96,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     deinit {
-        if let connection = lock.withLock({ self.connection }) {
-            connection.cancel()
-        }
+        let (connection, standby) = lock.withLock { (self.connection, self.standby) }
+        connection?.cancel()
+        standby?.cancel()
     }
 
     // Queued operations capture `self` strongly so a caller dropping its reference right after
@@ -414,6 +414,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     /// Under `lock`; applied to links created later.
     private var isReceivingPaused = false
+    /// The connection the lost link dialled before it gave up
+    /// (`DaemonLink.takeReplacement()`); the next `connect` reattaches over
+    /// it. Under `lock`.
+    private var standby: DaemonLink?
+
+    var canReconnectInPlace: Bool {
+        lock.withLock { connection == nil && standby != nil }
+    }
 
     func setReceivingPaused(_ paused: Bool) {
         let connection: DaemonLink? = lock.withLock {
@@ -424,7 +432,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     private func establish() {
-        guard let connection = endpoint.makeLink(queue: queue) else {
+        let standby = lock.withLock { () -> DaemonLink? in
+            defer { self.standby = nil }
+            return self.standby
+        }
+        guard let connection = standby ?? endpoint.makeLink(queue: queue, dialsReplacement: endpoint.isRemote) else {
             emit(.state(.disconnected(
                 reason: endpoint.isRemote
                     ? String(localized: "This device is no longer paired. Pair it again in Settings.")
@@ -666,11 +678,18 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     private func handle(_ linkEvent: DaemonLinkEvent) {
         guard case let .message(event) = linkEvent else {
             let wasEnding = deferredEnd != nil
-            guard dropConnection() else { return }
+            let replacement = lock.withLock { self.connection }?.takeReplacement()
+            guard dropConnection() else {
+                replacement?.cancel()
+                return
+            }
             if wasEnding {
+                replacement?.cancel()
                 emit(.state(.disconnected(reason: nil)))
                 return
             }
+            // Set before the event: the owner reconnects at once over it.
+            lock.withLock { standby = replacement }
             emit(.state(.interrupted(
                 reason: String(localized: "The terminal connection was interrupted. Try again."),
             )))
@@ -734,12 +753,15 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     @discardableResult
     private func dropConnection() -> Bool {
-        let connection: DaemonLink? = lock.withLock {
-            let current = self.connection
-            self.connection = nil
-            self.sessionID = nil
-            return current
+        let (connection, standby): (DaemonLink?, DaemonLink?) = lock.withLock {
+            defer {
+                self.connection = nil
+                self.standby = nil
+                self.sessionID = nil
+            }
+            return (self.connection, self.standby)
         }
+        standby?.cancel()
         appliedViewport = nil
         deferredEnd = nil
         retainedForDeferredEnd = nil

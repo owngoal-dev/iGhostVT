@@ -1,0 +1,78 @@
+import Foundation
+import Network
+import XPC
+
+// What RemoteDaemonLink reads from the rest of the app, reduced to the one
+// loopback host this harness serves.
+
+enum AppLog {
+    enum Category: String {
+        case transport
+    }
+
+    /// Printed only with LINK_SWITCH_VERBOSE set.
+    private static let isVerbose = ProcessInfo.processInfo.environment["LINK_SWITCH_VERBOSE"] != nil
+    private static let start = Date()
+
+    static func info(_ category: Category, _ line: @autoclosure () -> String) {
+        say("\(category.rawValue): \(line())")
+    }
+
+    static func warning(_ category: Category, _ line: @autoclosure () -> String) {
+        say("\(category.rawValue) warning: \(line())")
+    }
+
+    static func error(_ category: Category, _ line: @autoclosure () -> String) {
+        say("\(category.rawValue) error: \(line())")
+    }
+
+    private static func say(_ line: @autoclosure () -> String) {
+        guard isVerbose else { return }
+        print("        \(String(format: "%7.3f", Date().timeIntervalSince(start))) \(line())")
+    }
+}
+
+enum AppEdition {
+    static let isRemoteOnly = true
+}
+
+enum RemoteDeviceIdentity {
+    static let deviceName = "link-switch"
+}
+
+enum NetworkPathWatcher {
+    static let pathDidChange = Notification.Name("link-switch.network-path-changed")
+    static let isSatisfiedKey = "isSatisfied"
+}
+
+/// The paired host and where it listens; set before a link is made.
+enum LoopbackHost {
+    nonisolated(unsafe) static var paired: PairedRemoteHost?
+    nonisolated(unsafe) static var endpoint: NWEndpoint?
+}
+
+enum PairedRemoteHostStore {
+    static func host(id: String) -> PairedRemoteHost? {
+        LoopbackHost.paired.flatMap { $0.id == id ? $0 : nil }
+    }
+
+    static func noteReached(_: NWConnection, forHostID _: String, viaRelay _: Bool) {}
+}
+
+enum RemoteHostDirectory {
+    static func endpoint(forHostID _: String) -> NWEndpoint? {
+        LoopbackHost.endpoint
+    }
+
+    static func mismatchedVersion(ofHostID _: String) -> String? {
+        nil
+    }
+}
+
+enum RemoteHostVersions {
+    static func note(_: xpc_object_t, fromHostID _: String) {}
+}
+
+enum RelayConfigurationStore {
+    static let current: RelayConfiguration? = nil
+}
