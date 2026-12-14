@@ -82,6 +82,7 @@ func (s *Server) handleControl(conn net.Conn) {
 		conn.Close()
 		return
 	}
+	helloSent := time.Now()
 	if version != protocol.Version {
 		refuse(conn, protocol.ReasonVersion)
 		return
@@ -109,7 +110,9 @@ func (s *Server) handleControl(conn net.Conn) {
 	case protocol.RoleDrop:
 		s.handleDrop(conn, relayID, nonce, req)
 	case protocol.RolePark:
-		s.park(conn, relayID, nonce, req)
+		// A park is signed over the nonce, so it cannot leave before the
+		// hello arrives: the wait is a round trip and the signing.
+		s.park(conn, relayID, nonce, req, time.Since(helloSent))
 	default:
 		refuse(conn, protocol.ReasonInvalid)
 	}

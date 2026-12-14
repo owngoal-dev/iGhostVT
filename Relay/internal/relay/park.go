@@ -19,14 +19,15 @@ import (
 // a client that named that host, and closes with the registration. A join
 // is tentative until the host's first byte comes back on the leg: until
 // then the splice keeps every client byte, and a leg that ends, or stays
-// silent for JoinWait, has its client offered a ticket the old way. So a
-// leg dying never costs a client its connection.
+// silent for JoinWait and two of its round trips, has its client offered
+// a ticket the old way. So a leg dying never costs a client its connection.
 
 // parkedLeg is one host connection waiting for a client, then joined to one
 // until the host answers on it.
 type parkedLeg struct {
 	host *hostConn // the registration it was parked under
 	conn net.Conn
+	rtt  time.Duration // from the relay's hello to the host's request
 
 	// Guarded by Server.mu.
 	parked  bool        // in host.parked, waiting for a client
@@ -36,8 +37,9 @@ type parkedLeg struct {
 }
 
 // park takes a registered host's leg. The signature covers this
-// connection's nonce, so a request seen once is no use on another.
-func (s *Server) park(conn net.Conn, relayID, nonce string, req protocol.Request) {
+// connection's nonce, so a request seen once is no use on another; rtt is
+// how long the request took after the hello.
+func (s *Server) park(conn net.Conn, relayID, nonce string, req protocol.Request, rtt time.Duration) {
 	if !clienthello.IsUUID(req.HostID) || req.HostSig == "" {
 		refuse(conn, protocol.ReasonInvalid)
 		return
@@ -77,7 +79,7 @@ func (s *Server) park(conn net.Conn, relayID, nonce string, req protocol.Request
 	err := protocol.WriteFrame(conn, protocol.Answer{OK: true})
 	conn.SetDeadline(time.Time{})
 
-	pl := &parkedLeg{host: h, conn: conn}
+	pl := &parkedLeg{host: h, conn: conn, rtt: rtt}
 	s.mu.Lock()
 	if err != nil || s.closed || s.hosts[key] != h {
 		h.parkedCount--
@@ -125,7 +127,9 @@ func (s *Server) joinLocked(pl *parkedLeg, sp *splice) {
 }
 
 // join sends the host the joined client: `incoming` with where it comes
-// from, then the bytes it has sent. Then the host has JoinWait to answer.
+// from, then the bytes it has sent. Then the host has JoinWait to answer,
+// and two of the leg's round trips more: the answer takes one, and a host
+// farther away than JoinWait would otherwise never be answered in time.
 func (s *Server) join(pl *parkedLeg, sp *splice) {
 	frame, _ := protocol.EncodeFrame(protocol.Message{Type: "incoming", From: sp.from})
 	sp.mu.Lock()
@@ -140,7 +144,7 @@ func (s *Server) join(pl *parkedLeg, sp *splice) {
 	}
 	s.mu.Lock()
 	if !pl.settled {
-		pl.timer = time.AfterFunc(s.limits.JoinWait, func() { s.expire(pl, true) })
+		pl.timer = time.AfterFunc(s.limits.JoinWait+2*pl.rtt, func() { s.expire(pl, true) })
 	}
 	s.mu.Unlock()
 }

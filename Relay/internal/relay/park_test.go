@@ -499,3 +499,32 @@ func TestParkChurn(t *testing.T) {
 		return st.Splices == 0 && st.PendingTickets == 0 && st.ParkedLegs == 0
 	})
 }
+
+// A leg parked over a slow link gets that link's round trips on top of
+// JoinWait to answer: otherwise every join to a host farther away than
+// JoinWait would be given up, and its client would wait JoinWait longer
+// than a call back takes.
+func TestJoinWaitAllowsForTheLegsRoundTrip(t *testing.T) {
+	l := fastLimits()
+	l.JoinWait = 200 * time.Millisecond
+	h := start(t, l)
+	key := newKey(t)
+	hs := h.register(hostA, key, "")
+	const roundTrip = 300 * time.Millisecond
+	leg, hello := h.control(protocol.Version)
+	time.Sleep(roundTrip)
+	send(t, leg, h.parkRequest(hostA, key, hello.Nonce))
+	if a := answer(t, leg); !a.OK {
+		t.Fatalf("%+v", a)
+	}
+	waitFor(t, func() bool { return h.joinable(leg) })
+	client, sent := h.client(hostA, nil)
+	joined(t, leg)
+	readExactly(t, leg, len(sent))
+	time.Sleep(roundTrip + 100*time.Millisecond)
+	leg.Write([]byte("answer"))
+	if got := readExactly(t, client, len("answer")); string(got) != "answer" {
+		t.Fatalf("client got %q", got)
+	}
+	expectQuiet(t, hs.conn, 200*time.Millisecond)
+}

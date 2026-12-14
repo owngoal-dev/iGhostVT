@@ -36,7 +36,7 @@ type Limits struct {
 	ParkedPerHost    int           // legs one host may keep parked; 0 turns parking off
 	ParkedLegs       int           // parked legs together
 	ParkLife         time.Duration // a leg parked this long is closed; its host parks another
-	JoinWait         time.Duration // a joined leg the host has not answered on in this long is given up for a ticket
+	JoinWait         time.Duration // a joined leg the host has not answered on in this long, and two of its round trips, is given up for a ticket
 
 	DropBytes     int64         // the drop zone's stored bytes together; 0 turns it off
 	DropFileBytes int64         // one file's stored bytes
