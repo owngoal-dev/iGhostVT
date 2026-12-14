@@ -120,6 +120,14 @@ final class Host: @unchecked Sendable {
         frames.start()
     }
 
+    /// Output on the client's connection, as a session sends it.
+    func sendOutput(toClient index: Int) {
+        let event = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_uint64(event, iGhostVTWireKey.version, iGhostVTProtocol.version)
+        xpc_dictionary_set_uint64(event, iGhostVTWireKey.event, iGhostVTEvent.output.rawValue)
+        clients[index].frames.send(.event, tag: 0, object: event)
+    }
+
     func read<T>(_ body: (Host) -> T) -> T {
         queue.sync { body(self) }
     }
@@ -292,6 +300,24 @@ do {
     check(owned.lostAt.value == nil, "the link is kept: it answered within the reply limit")
     check(host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true }, "and the replacement closed unused")
     owned.link.cancel()
+    host.stop()
+}
+
+print("link-switch: heard after asking but never answered, then the network changes again")
+do {
+    let host = Host()
+    let owned = own(dialsReplacement: true)
+    host.read { $0.clients[0].answer = .never }
+    _ = networkChanged()
+    Thread.sleep(forTimeInterval: 0.5)
+    host.read { $0.sendOutput(toClient: 0) }
+    Thread.sleep(forTimeInterval: 0.5)
+    let changedAgain = networkChanged()
+    check(waitUntil(8) { owned.lostAt.value != nil }, "the second change asks again, and the link gives up")
+    let lost = (owned.lostAt.value ?? .distantFuture).timeIntervalSince(changedAgain)
+    print("        \(milliseconds(lost)) after the second change")
+    check(lost >= 4.9 && lost < 8, "at the reply limit after it, as before")
+    owned.replacement.value?.cancel()
     host.stop()
 }
 

@@ -701,11 +701,16 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         !isViable || connectionPath?.status == .unsatisfied
     }
 
-    /// Asks the host whether this connection still works, once per doubt;
-    /// `reconsider` decides from what follows (`LinkDoubt`). Every host on
-    /// the release line answers the ping, direct or relayed.
+    /// Asks the host whether this connection still works; `reconsider`
+    /// decides from what follows (`LinkDoubt`). Every host on the release
+    /// line answers the ping, direct or relayed.
     private func enterDoubt(_ why: String) {
         guard !isFinished, isReady, let frames else { return }
+        // A doubt the host has spoken in since can no longer run out: a new
+        // change asks again, as every change always did.
+        if let doubt, lastHeard.timeIntervalSinceReferenceDate >= doubt.since {
+            self.doubt = nil
+        }
         if doubt == nil {
             doubtGeneration &+= 1
             let generation = doubtGeneration

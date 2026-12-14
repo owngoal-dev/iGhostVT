@@ -138,10 +138,19 @@ final class TerminalSessionStore: ObservableObject {
 
     private var reconnectAttempt = 0
     private var reconnectGeneration: UInt64 = 0
-    /// Reattaching over the replacement the lost link dialled: the network
-    /// and foreground hooks leave it be rather than start over on a fresh
-    /// connection. Until the transport reports anything but `.connecting`.
-    private var isReattachingInPlace = false
+    /// When a reattach over the replacement the lost link dialled began;
+    /// nil once the transport reports anything but `.connecting`.
+    private var reattachingInPlaceSince: Date?
+    /// A reattach over a connection that is already through takes a round
+    /// trip; one still going after this gets no more shelter from the hooks.
+    private static let inPlaceReattachGrace: TimeInterval = 3
+
+    /// The network and foreground hooks leave a reattach over the lost
+    /// link's replacement be for a moment rather than start over on a fresh
+    /// connection.
+    private var isReattachingInPlace: Bool {
+        reattachingInPlaceSince.map { Date().timeIntervalSince($0) < Self.inPlaceReattachGrace } ?? false
+    }
     private static let reconnectAttemptLimit = 5
     private static let reconnectDelay: UInt64 = 1_000_000_000
 
@@ -250,7 +259,7 @@ final class TerminalSessionStore: ObservableObject {
         processExitStatus = nil
         titleTracker.reset()
         let inPlace = reused.flatMap { $0.canReconnectInPlace ? $0 : nil }
-        isReattachingInPlace = inPlace != nil
+        reattachingInPlaceSince = inPlace.map { _ in Date() }
         let transport = inPlace ?? makeTransport()
         AppLog.info(
             .session,
@@ -549,7 +558,7 @@ final class TerminalSessionStore: ObservableObject {
 
     private func apply(_ state: TerminalTransportState) {
         if state != .connecting {
-            isReattachingInPlace = false
+            reattachingInPlaceSince = nil
         }
         switch state {
         case .connecting:
@@ -611,6 +620,9 @@ final class TerminalSessionStore: ObservableObject {
         // The lost link already dialled a replacement when the network
         // changed under it: reattach over it now. Any other connect drops it.
         let inPlace = relay.transport.flatMap { $0.canReconnectInPlace ? $0 : nil }
+        if inPlace != nil {
+            reattachingInPlaceSince = Date()
+        }
         AppLog.info(.session, "reconnect attempt \(reconnectAttempt) scheduled\(inPlace != nil ? " now, over the link's replacement" : "")")
         let delay: UInt64 = inPlace != nil
             ? 0
@@ -641,8 +653,9 @@ final class TerminalSessionStore: ObservableObject {
             connect()
             return
         }
-        guard reconnectAttempt > 0, status == .connecting, !isReattachingInPlace else { return }
+        guard reconnectAttempt > 0, status == .connecting else { return }
         reconnectStartedAt = nil
+        guard !isReattachingInPlace else { return }
         connect()
     }
 
