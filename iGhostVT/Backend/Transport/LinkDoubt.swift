@@ -3,18 +3,17 @@ import Foundation
 /// A remote link's connection after the network changed under it, from the
 /// moment the link asked the host whether it is still there.
 ///
-/// The change alone decides nothing: a connection the host still answers on
-/// is kept. Gone is decided from what happened since — the connection's
-/// route went away, or it stayed silent for longer than a live one would —
-/// and only once a replacement connection to the same host is ready to take
-/// over (make before break). With no replacement, the host gets
-/// `replyLimit` to say anything at all.
+/// The change alone decides nothing, and neither does a slow answer: as
+/// before, the connection is given up when nothing at all came from the
+/// host within `replyLimit` of asking. What is new is the connection's own
+/// word that its route is gone (its interface went away), on which it is
+/// given up as soon as a replacement connection to the same host is
+/// through (make before break). A replacement is dialled at once when the
+/// route is gone, and otherwise halfway to `replyLimit`, so that it is
+/// through by the time the old connection is given up.
 struct LinkDoubt: Equatable {
     /// When the link asked.
     let since: TimeInterval
-    /// How long a connection the host still answers on may stay silent
-    /// (`patience(roundTrip:)`).
-    let patience: TimeInterval
     /// Nothing at all from the host this long after asking: the connection
     /// is gone, replacement or not.
     let replyLimit: TimeInterval
@@ -37,56 +36,43 @@ struct LinkDoubt: Equatable {
         var nextLook: TimeInterval?
     }
 
-    /// A few of the link's round trips, never under half a second (a phone's
-    /// Wi-Fi in power save answers late) nor past half of `replyLimit`.
-    static func patience(roundTrip: TimeInterval?, replyLimit: TimeInterval) -> TimeInterval {
-        min(max(4 * (roundTrip ?? 0.25), 0.5), replyLimit / 2)
+    /// When a replacement is dialled for a connection whose route still
+    /// looks up but that has not been heard from since the link asked.
+    var dialsAt: TimeInterval {
+        since + replyLimit / 2
     }
 
     /// - Parameters:
     ///   - heard: when the host last sent anything on this connection.
-    ///   - listening: when an answer could last start reaching the link —
-    ///     it resumed reading, or the question left behind the link's own
-    ///     queued frames; silence before it says nothing about the host.
     ///   - routeLost: the connection itself says reads and writes cannot
     ///     succeed now (its interface went away).
-    ///   - answerHeldUp: an answer cannot reach the link yet whatever the
-    ///     connection: it is holding output back, or the question is still
-    ///     queued behind its own frames (a large upload).
     func verdict(
         now: TimeInterval,
         heard: TimeInterval,
-        listening: TimeInterval,
         routeLost: Bool,
-        answerHeldUp: Bool,
         replacement: Replacement,
     ) -> Verdict {
         let isUnanswered = heard < since
-        if isUnanswered, now - since >= replyLimit {
+        if isUnanswered, now >= since + replyLimit {
             return Verdict(isLost: true)
         }
-        let quietSince = max(since, heard, listening)
-        let silenceCounts = !answerHeldUp
-        let isSilentTooLong = silenceCounts && now - quietSince >= patience
-        let isSuspect = routeLost || isSilentTooLong
         var verdict = Verdict()
-        switch replacement {
-        case .ready where isSuspect:
-            verdict.isLost = true
-            return verdict
-        case .none where isSuspect:
+        if routeLost {
+            switch replacement {
+            case .ready:
+                verdict.isLost = true
+                return verdict
+            case .none:
+                verdict.dialsReplacement = true
+            case .dialling, .unavailable:
+                break
+            }
+        } else if isUnanswered, replacement == .none, now >= dialsAt {
             verdict.dialsReplacement = true
-        default:
-            break
         }
-        var looks: [TimeInterval] = []
-        if isUnanswered {
-            looks.append(since + replyLimit)
-        }
-        if silenceCounts, !isSilentTooLong {
-            looks.append(quietSince + patience)
-        }
-        verdict.nextLook = looks.min()
+        guard isUnanswered else { return verdict }
+        let isWaitingToDial = !routeLost && replacement == .none && now < dialsAt
+        verdict.nextLook = isWaitingToDial ? dialsAt : since + replyLimit
         return verdict
     }
 }

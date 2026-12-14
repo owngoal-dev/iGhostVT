@@ -7,10 +7,11 @@ import XPC
 // A remote link (RemoteDaemonLink) when the network changes under it, on
 // loopback and an ephemeral port — never RemoteAccess.port, and never the
 // user's own daemon — against a TLS-PSK host that can go quiet, answer late,
-// stop reading, or drop the connection: when the link dials a replacement,
-// when it gives the old connection up, that the owner reattaches over the
-// replacement with a hello as its first frame, and that a connection the
-// host still answers on is kept.
+// or drop the connection: when the link dials a replacement, when it gives
+// the old connection up, that the owner reattaches over the replacement with
+// a hello as its first frame, and that a connection the host still answers
+// on is kept, however late. (A connection whose route goes away cannot be
+// staged on loopback; LinkDoubt's own test covers that decision.)
 
 var failures = 0
 
@@ -75,9 +76,6 @@ final class Host: @unchecked Sendable {
     let queue = DispatchQueue(label: "link-switch.host")
     private let listener: NWListener
     private(set) var clients: [Client] = []
-    /// Holds a new connection's TLS handshake back, as a real path's round
-    /// trips would.
-    var handshakeDelay: TimeInterval = 0
     private var isListening = false
 
     init() {
@@ -119,11 +117,7 @@ final class Host: @unchecked Sendable {
                 }
             }
         }
-        if handshakeDelay > 0 {
-            queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
-        } else {
-            frames.start()
-        }
+        frames.start()
     }
 
     func read<T>(_ body: (Host) -> T) -> T {
@@ -212,10 +206,13 @@ do {
     let owned = own(dialsReplacement: true)
     host.read { $0.clients[0].answer = .never }
     let changed = networkChanged()
+    Thread.sleep(forTimeInterval: 2)
+    check(host.read { $0.clients.count } == 1, "nothing is dialled in the first half of the reply limit")
     check(waitUntil(8) { owned.lostAt.value != nil }, "the link gives the old connection up")
-    let lost = (owned.lostAt.value ?? .distantFuture).timeIntervalSince(changed)
+    let lostAt = owned.lostAt.value ?? .distantFuture
+    let lost = lostAt.timeIntervalSince(changed)
     print("        \(milliseconds(lost)) after the change")
-    check(lost < 2, "long before the 5 s it took when it only asked")
+    check(lost >= 4.9, "not before the reply limit, as before")
     let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
     check(second != nil, "a replacement was dialled meanwhile")
     check(host.read { _ in second?.isReady == true && second?.operations.isEmpty == true }, "through, with no frame on it")
@@ -234,7 +231,9 @@ do {
             "a hello and a request pipelined behind it are answered over it",
         )
         if let answered = attach.value?.at {
-            print("        \(milliseconds(answered.timeIntervalSince(changed))) after the change")
+            let after = answered.timeIntervalSince(lostAt)
+            print("        answered \(milliseconds(after)) after the link gave up")
+            check(after < 0.5, "with no backoff and no connect left to wait for")
         }
         check(
             host.read { _ in second?.operations.first } == iGhostVTOperation.hello.rawValue,
@@ -267,45 +266,31 @@ do {
     host.stop()
 }
 
-print("link-switch: the host answers late, before a new connection is through")
+print("link-switch: the host answers after a second, a new connection would be through at once")
 do {
     let host = Host()
     let owned = own(dialsReplacement: true)
-    host.read {
-        $0.clients[0].answer = .after(1.2)
-        $0.handshakeDelay = 1.5
-    }
+    host.read { $0.clients[0].answer = .after(1) }
     _ = networkChanged()
-    Thread.sleep(forTimeInterval: 3)
+    Thread.sleep(forTimeInterval: 2)
     check(owned.lostAt.value == nil, "the link is kept")
-    let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
-    check(second != nil, "a replacement was dialled while it waited")
-    check(host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true }, "and closed unused once the host answered")
+    check(host.read { $0.clients.count } == 1, "nothing else is dialled")
     owned.link.cancel()
     host.stop()
 }
 
-print("link-switch: the question is queued behind a large upload")
+print("link-switch: the host answers after 3.5 s, with a replacement through meanwhile")
 do {
     let host = Host()
     let owned = own(dialsReplacement: true)
-    // The host reads nothing for a while: the upload fills every buffer on
-    // the way and the link's own queue holds the rest, the ping behind it.
-    host.read { $0.clients[0].frames.setReceivingPaused(true) }
-    let chunk = XPCWire.message(.write, sessionID: 1)
-    XPCWire.setData(Data(count: 1 << 20), iGhostVTWireKey.data, in: chunk)
-    for _ in 0 ..< 48 {
-        owned.link.send(chunk)
-    }
-    Thread.sleep(forTimeInterval: 0.3)
+    host.read { $0.clients[0].answer = .after(3.5) }
     _ = networkChanged()
-    Thread.sleep(forTimeInterval: 2)
-    check(owned.lostAt.value == nil, "the link is kept while its own frames are still leaving")
-    check(host.read { $0.clients.count } == 1, "nothing else is dialled")
-    host.read { $0.clients[0].frames.setReceivingPaused(false) }
-    Thread.sleep(forTimeInterval: 1)
-    check(owned.lostAt.value == nil, "and once the upload is through, the host's answer keeps it")
-    check(host.read { $0.clients.count } == 1, "still on one connection")
+    Thread.sleep(forTimeInterval: 3)
+    let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
+    check(host.read { _ in second?.isReady } == true, "a replacement is dialled and through")
+    Thread.sleep(forTimeInterval: 1.5)
+    check(owned.lostAt.value == nil, "the link is kept: it answered within the reply limit")
+    check(host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true }, "and the replacement closed unused")
     owned.link.cancel()
     host.stop()
 }

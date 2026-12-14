@@ -138,6 +138,10 @@ final class TerminalSessionStore: ObservableObject {
 
     private var reconnectAttempt = 0
     private var reconnectGeneration: UInt64 = 0
+    /// Reattaching over the replacement the lost link dialled: the network
+    /// and foreground hooks leave it be rather than start over on a fresh
+    /// connection. Until the transport reports anything but `.connecting`.
+    private var isReattachingInPlace = false
     private static let reconnectAttemptLimit = 5
     private static let reconnectDelay: UInt64 = 1_000_000_000
 
@@ -245,7 +249,9 @@ final class TerminalSessionStore: ObservableObject {
         reconnectGeneration &+= 1
         processExitStatus = nil
         titleTracker.reset()
-        let transport = reused.flatMap { $0.canReconnectInPlace ? $0 : nil } ?? makeTransport()
+        let inPlace = reused.flatMap { $0.canReconnectInPlace ? $0 : nil }
+        isReattachingInPlace = inPlace != nil
+        let transport = inPlace ?? makeTransport()
         AppLog.info(
             .session,
             "connecting via \(transport.endpointDescription) sceneActive=\(isSceneActive) hasViewport=\(relay.hasViewport)",
@@ -542,6 +548,9 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     private func apply(_ state: TerminalTransportState) {
+        if state != .connecting {
+            isReattachingInPlace = false
+        }
         switch state {
         case .connecting:
             isShellInForeground = false
@@ -621,7 +630,7 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     func reconnectNowIfWaiting() {
-        guard reconnectAttempt > 0, status == .connecting else { return }
+        guard reconnectAttempt > 0, status == .connecting, !isReattachingInPlace else { return }
         connect()
     }
 
@@ -632,7 +641,7 @@ final class TerminalSessionStore: ObservableObject {
             connect()
             return
         }
-        guard reconnectAttempt > 0, status == .connecting else { return }
+        guard reconnectAttempt > 0, status == .connecting, !isReattachingInPlace else { return }
         reconnectStartedAt = nil
         connect()
     }

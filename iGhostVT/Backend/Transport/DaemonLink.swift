@@ -326,10 +326,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     /// Confined to `queue`.
     private var isReceivingPaused = false
-    /// When an answer could last start reaching the link: reading resumed
-    /// after a pause, or the doubt's ping left behind the link's own queued
-    /// frames. Silence before it is not the host's.
-    private var listeningSince = Date.distantPast
     /// Identifies `queue` so mid-delivery pauses apply synchronously before the next frame.
     private let queueKey = DispatchSpecificKey<Void>()
 
@@ -341,11 +337,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// (`NWConnection.viabilityUpdateHandler`).
     private var isViable = true
     private var connectionPath: NWPath?
-    private var roundTrip: TimeInterval?
-    private var helloSentAt: Date?
     private var doubt: LinkDoubt?
-    /// The doubt's ping has left the link's send queue (`onPendingChange`).
-    private var isProbeOut = false
     private var doubtGeneration = 0
     private var lookGeneration = 0
     /// Dialled while `doubt` stands; the owner takes it when this link is lost.
@@ -372,14 +364,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     func setReceivingPaused(_ paused: Bool) {
         let apply = { [self] in
-            if isReceivingPaused, !paused {
-                listeningSince = Date()
-            }
             isReceivingPaused = paused
             frames?.setReceivingPaused(paused)
-            if !paused, doubt != nil {
-                reconsider()
-            }
         }
         if DispatchQueue.getSpecific(key: queueKey) != nil {
             apply()
@@ -529,8 +515,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
         // The connection's own word, at once and undebounced: its route
         // went away (Wi-Fi off, the VPN it ran through down), or its path
-        // moved. Delivered on `queue`, the connection's.
+        // moved. Delivered on `queue`, the connection's; neither handler
+        // reports the state a ready connection is already in.
         guard dialsReplacement, let frames else { return }
+        connectionPath = frames.connection.currentPath
         frames.connection.viabilityUpdateHandler = { [weak self, weak frames] isViable in
             guard let self, let frames, self.frames === frames else { return }
             viabilityChanged(isViable)
@@ -538,12 +526,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         frames.connection.pathUpdateHandler = { [weak self, weak frames] path in
             guard let self, let frames, self.frames === frames else { return }
             connectionPathChanged(path)
-        }
-        // Everything queued before the ping has gone with it: a large
-        // upload delays the answer by as long as it takes to leave.
-        frames.onPendingChange = { [weak self, weak frames] pending in
-            guard pending == 0, let self, let frames, self.frames === frames else { return }
-            probeWentOut()
         }
     }
 
@@ -596,11 +578,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                 // Every link says hello — a tab's, a menu's, an update's —
                 // and its answer says what the host runs.
                 let hostID = hostID
-                pendingReplies[tag] = { [weak self] answer in
+                pendingReplies[tag] = { answer in
                     RemoteHostVersions.note(answer, fromHostID: hostID)
-                    if let self, let sent = helloSentAt {
-                        noteRoundTrip(answer, sent: sent)
-                    }
                     reply(answer)
                 }
             } else {
@@ -652,7 +631,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                 frames.close(reason: "no exporter secret")
                 return
             }
-            helloSentAt = Date()
             let proof = RemoteDeviceProof.make(key: host.deviceKey, exporterSecret: exporter, deviceID: host.deviceID)
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceID, host.deviceID)
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceName, RemoteDeviceIdentity.deviceName)
@@ -733,22 +711,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             let generation = doubtGeneration
             doubt = LinkDoubt(
                 since: Date().timeIntervalSinceReferenceDate,
-                patience: LinkDoubt.patience(roundTrip: roundTrip, replyLimit: RemoteAccess.pathChangeReplyLimit),
                 replyLimit: RemoteAccess.pathChangeReplyLimit,
             )
             AppLog.info(.transport, "remote link to \(host.name): \(why); asking the host")
-            isProbeOut = false
             ping(over: frames) { [weak self] in
                 self?.doubtAnswered(generation)
             }
         }
-        reconsider()
-    }
-
-    private func probeWentOut() {
-        guard doubt != nil, !isProbeOut else { return }
-        isProbeOut = true
-        listeningSince = max(listeningSince, Date())
         reconsider()
     }
 
@@ -772,21 +741,22 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             .unavailable
         }
         let now = Date().timeIntervalSinceReferenceDate
+        let isRouteLost = isRouteLost
         let verdict = doubt.verdict(
             now: now,
             heard: lastHeard.timeIntervalSinceReferenceDate,
-            listening: listeningSince.timeIntervalSinceReferenceDate,
             routeLost: isRouteLost,
-            answerHeldUp: isReceivingPaused || !isProbeOut,
             replacement: replacementState,
         )
         if verdict.isLost {
-            AppLog.info(
-                .transport,
-                replacementState == .ready
-                    ? "remote link to \(host.name): no answer, and a new connection is through; moving to it"
-                    : "remote link to \(host.name): no answer after the network changed",
-            )
+            let why = isRouteLost && replacementState == .ready
+                ? "its route is gone and a new connection is through"
+                : "no answer after the network changed"
+            let next = switch replacementState {
+            case .ready, .dialling: "; moving to the new connection"
+            case .none, .unavailable: ""
+            }
+            AppLog.info(.transport, "remote link to \(host.name): \(why)\(next)")
             finish(lost: true)
             return
         }
@@ -848,21 +818,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         let ping = XPCWire.message(.ping)
         let tag = nextTag
         nextTag &+= 1
-        let sent = Date()
-        pendingReplies[tag] = { [weak self] reply in
-            guard let self, noteRoundTrip(reply, sent: sent) else { return }
-            answered?()
+        pendingReplies[tag] = { reply in
+            guard let answered, XPCWire.validReplyCode(of: reply) == .success else { return }
+            answered()
         }
         transmit(ping, tag: tag, over: frames)
-    }
-
-    /// False for anything but the host's success reply on a live link.
-    @discardableResult
-    private func noteRoundTrip(_ reply: xpc_object_t, sent: Date) -> Bool {
-        guard !isFinished, XPCWire.validReplyCode(of: reply) == .success else { return false }
-        let sample = Date().timeIntervalSince(sent)
-        roundTrip = roundTrip.map { $0 * 0.75 + sample * 0.25 } ?? sample
-        return true
     }
 
     private func received(_ header: IOWire.Header, _ object: xpc_object_t) {
