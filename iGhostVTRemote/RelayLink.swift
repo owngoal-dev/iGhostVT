@@ -34,8 +34,11 @@ final class RelayLink: @unchecked Sendable {
     private var lastPathSignature: String?
 
     /// Concurrency cap and bounded queue for incoming callback tickets (dropped once past `ticketLifetime`).
+    /// As many at once as the relay listener lets handshake
+    /// (`RemoteAccess.maximumUnauthenticatedConnections`), so tabs restored together
+    /// connect together instead of in waves a round trip apart.
     private var callbacksInFlight = 0
-    private static let maximumCallbacksInFlight = 4
+    private static let maximumCallbacksInFlight = RemoteAccess.maximumUnauthenticatedConnections
     private var waitingCallbacks: [(ticket: String, from: String?, at: Date)] = []
     private static let maximumWaitingCallbacks = 32
     private static let ticketLifetime: TimeInterval = 10

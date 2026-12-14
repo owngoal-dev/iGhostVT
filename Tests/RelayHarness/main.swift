@@ -256,6 +256,14 @@ final class FakeHost: RelayLinkHost {
     private(set) var exporters: [Data] = []
     /// Microseconds to wait before each read: a reader that falls behind.
     var readDelay: UInt32 = 0
+    /// Admits connections the way `RemoteService.accept` does: at most
+    /// `RemoteAccess.maximumUnauthenticatedConnections` between the accept
+    /// and the device's first bytes (its hello), the rest waiting their
+    /// turn, up to `RemoteAccess.maximumWaitingConnections` of them.
+    let gatesHandshakes: Bool
+    private var handshaking: Set<ObjectIdentifier> = []
+    private var waitingToHandshake: [NWConnection] = []
+    private(set) var mostHandshaking = 0
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private(set) var states: [ObjectIdentifier: String] = [:]
@@ -264,8 +272,9 @@ final class FakeHost: RelayLinkHost {
         connections.keys.map { states[$0] ?? "?" }
     }
 
-    init(hostID: String = UUID().uuidString) {
+    init(hostID: String = UUID().uuidString, gatesHandshakes: Bool = false) {
         relayHostID = hostID
+        self.gatesHandshakes = gatesHandshakes
         let listener = try! NWListener(using: {
             let parameters = RemoteTLS.parameters(keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)])
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -277,7 +286,7 @@ final class FakeHost: RelayLinkHost {
             }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            self?.serve(connection)
+            self?.admit(connection)
         }
         listener.start(queue: queue)
         self.listener = listener
@@ -288,11 +297,32 @@ final class FakeHost: RelayLinkHost {
         arrivals.append(address)
     }
 
+    private func admit(_ connection: NWConnection) {
+        guard gatesHandshakes, handshaking.count >= RemoteAccess.maximumUnauthenticatedConnections else {
+            return serve(connection)
+        }
+        guard waitingToHandshake.count < RemoteAccess.maximumWaitingConnections else {
+            return connection.cancel()
+        }
+        waitingToHandshake.append(connection)
+    }
+
+    private func handshakeEnded(_ id: ObjectIdentifier) {
+        guard handshaking.remove(id) != nil else { return }
+        while handshaking.count < RemoteAccess.maximumUnauthenticatedConnections, !waitingToHandshake.isEmpty {
+            serve(waitingToHandshake.removeFirst())
+        }
+    }
+
     private func serve(_ connection: NWConnection) {
         accepted += 1
         open += 1
         let id = ObjectIdentifier(connection)
         connections[id] = connection
+        if gatesHandshakes {
+            handshaking.insert(id)
+            mostHandshaking = max(mostHandshaking, handshaking.count)
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             states[id] = "\(state)"
@@ -306,6 +336,7 @@ final class FakeHost: RelayLinkHost {
                 if connections.removeValue(forKey: id) != nil {
                     open -= 1
                 }
+                handshakeEnded(id)
                 connection.cancel()
             default:
                 break
@@ -331,6 +362,9 @@ final class FakeHost: RelayLinkHost {
                 }
             }
             if let data, !data.isEmpty {
+                handshakeEnded(ObjectIdentifier(connection))
+            }
+            if let data, !data.isEmpty {
                 states[ObjectIdentifier(connection)] = "writing \(data.count)"
                 connection.send(content: data, completion: .contentProcessed { _ in next() })
             } else {
@@ -347,7 +381,7 @@ final class FakeHost: RelayLinkHost {
     }
 }
 
-func makeLink(_ host: FakeHost, key: Data) -> RelayLink {
+func makeLink(_ host: FakeHost, key: Data, configuration: RelayConfiguration = configuration) -> RelayLink {
     host.queue.sync {
         let link = try! RelayLink(service: host, configuration: configuration, hostKey: key)
         link.start()
@@ -366,16 +400,23 @@ final class Client {
     let queue = DispatchQueue(label: "relay-harness.client")
     private(set) var isReady = false
     private(set) var failure: String?
+    /// With `sendsHello`, when the byte it sent on being ready came back:
+    /// what a tab waits for, its hello answered.
+    private(set) var answeredAt: Date?
 
-    init(hostID: String, key: Data = deviceKey) {
+    init(hostID: String, key: Data = deviceKey, endpoint: NWEndpoint = configuration.endpoint, sendsHello: Bool = false) {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: key)],
             serverName: hostID,
         )
-        connection = NWConnection(to: configuration.endpoint, using: parameters)
+        connection = NWConnection(to: endpoint, using: parameters)
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .ready: self?.isReady = true
+            case .ready:
+                self?.isReady = true
+                if sendsHello {
+                    self?.hello()
+                }
             case let .failed(error): self?.failure = "\(error)"
             case let .waiting(error): self?.failure = "\(error)"
             case .cancelled: self?.failure = self?.failure ?? "cancelled"
@@ -383,6 +424,15 @@ final class Client {
             }
         }
         connection.start(queue: queue)
+    }
+
+    private func hello() {
+        connection.send(content: Data([1]), completion: .idempotent)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] data, _, _, _ in
+            if data?.isEmpty == false {
+                self?.answeredAt = Date()
+            }
+        }
     }
 
     /// Ready, or nil once it failed or `timeout` passed.
@@ -556,6 +606,27 @@ final class MemorySampler: @unchecked Sendable {
     }
 }
 
+/// Nearest rank: the value `fraction` of `sorted` are at or below.
+func percentile(_ sorted: [Double], _ fraction: Double) -> Double {
+    sorted[max(0, min(sorted.count - 1, Int((Double(sorted.count) * fraction).rounded(.up)) - 1))]
+}
+
+/// `count` clients opened at once through `link`, each saying hello the
+/// moment it is ready, as restored tabs do: milliseconds until each hello
+/// was answered, sorted, or nil when one never was.
+func burst(_ count: Int, to host: FakeHost, through link: DelayProxy) -> [Double]? {
+    let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: link.port)!)
+    let start = Date()
+    let clients = (0 ..< count).map { _ in Client(hostID: host.relayHostID, endpoint: endpoint, sendsHello: true) }
+    defer { clients.forEach { $0.close() } }
+    let answered = clients.map { client in
+        _ = waitUntil(20 * slowFactor) { client.queue.sync { client.answeredAt != nil || client.failure != nil } }
+        return client.queue.sync { client.answeredAt }
+    }
+    guard answered.allSatisfy({ $0 != nil }) else { return nil }
+    return answered.map { $0!.timeIntervalSince(start) * 1000 }.sorted()
+}
+
 // MARK: - Behaviour
 
 print("configuration")
@@ -621,6 +692,46 @@ print("bursts")
 let burst = (0 ..< 12).map { _ in Client(hostID: host.relayHostID) }
 check(burst.map { $0.waitReady(20) }.allSatisfy { $0 }, "twelve clients at once all get through (call backs wait their turn)")
 burst.forEach { $0.close() }
+
+print("bursts over a slow link")
+// Tabs restored together, 75 ms between the app and the relay and 75 ms
+// between the relay and the host (150 ms end to end), the host admitting
+// handshakes as `RemoteService` does: the wait is in its call backs and
+// in its handshakes, and only as many of either run at once as it allows.
+if isExternal {
+    print("  skip (this relay's link has latency of its own)")
+} else {
+    let slowLink = DelayProxy(to: configuration.endpoint, oneWay: 0.0375)
+    var slowConfiguration = configuration
+    slowConfiguration.host = "127.0.0.1"
+    slowConfiguration.port = slowLink.port
+    let slowHost = FakeHost(gatesHandshakes: true)
+    let slowHostLink = makeLink(slowHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: slowConfiguration)
+    check(waitUntil(10) { state(of: slowHostLink, on: slowHost) == .registered }, "a host registers over it")
+    let roundTrip = 4 * slowLink.oneWay * 1000
+    for count in [1, 10, 16, 20] {
+        guard let times = burst(count, to: slowHost, through: slowLink) else {
+            check(false, "\(count) clients at once all get through")
+            continue
+        }
+        print(String(
+            format: "    %2d at once: hello answered after %4.0f ms (first), %4.0f (median), %4.0f (last)",
+            count, times.first!, percentile(times, 0.5), times.last!,
+        ))
+        if count == 16 {
+            // In waves of four the last is answered about a second after
+            // the first; together, they differ only by the round trip the
+            // TLS session cache saves the one that resumes a session.
+            let spread = times.last! - times.first!
+            check(spread < 3 * roundTrip, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
+        }
+        _ = waitUntil(10) { slowHost.queue.sync { slowHost.open } == 0 }
+    }
+    print("    at most \(slowHost.queue.sync { slowHost.mostHandshaking }) handshaking at once")
+    slowHost.queue.sync { slowHostLink.stop() }
+    slowHost.stop()
+    slowLink.stop()
+}
 
 print("identity")
 let impostorHost = FakeHost(hostID: host.relayHostID)
