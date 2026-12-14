@@ -14,9 +14,8 @@ import (
 )
 
 // holdBuffer is what a client read takes before the host's accept, while
-// the relay keeps the bytes for it. After the accept the relay holds no
-// buffer of its own: io.Copy from one TCP connection to another is
-// splice(2) on Linux, so the bytes go from socket to socket in the kernel.
+// the relay keeps the bytes for it. After the accept copyConn moves them,
+// on Linux in the kernel and with nothing held while the splice is quiet.
 const holdBuffer = 4 * 1024
 
 // splice is one app connection from its ClientHello on: first a ticket
@@ -96,7 +95,7 @@ func newTicket() string {
 func (sp *splice) readClient() {
 	defer sp.finish()
 	if leg := sp.holdClient(); leg != nil {
-		io.Copy(leg, sp.client)
+		copyConn(leg, sp.client)
 	}
 }
 
@@ -152,7 +151,7 @@ func (sp *splice) attach(leg net.Conn) bool {
 	sp.leg = leg
 	go func() {
 		defer sp.finish()
-		io.Copy(sp.client, leg)
+		copyConn(sp.client, leg)
 	}()
 	return true
 }
