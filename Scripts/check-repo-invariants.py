@@ -1262,7 +1262,7 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
     tab_manager_path = repo.root / tab_manager_rel
     mirror_rules = (
         ('adoptHeldSession', r'\bclosesIfSessionIsGone\s*:\s*true\b', '`closesIfSessionIsGone: true`'),
-        ('resumeLeftovers', r'\bclosesIfSessionIsGone\s*:[^,)]*\bholder\b', '`closesIfSessionIsGone:` set from the session\'s holder'),
+        ('resumeLeftovers', r'\bclosesIfSessionIsGone\s*:\s*\$0\.holder\s*!=\s*nil\s*\)', '`closesIfSessionIsGone: $0.holder != nil`'),
     )
     if not tab_manager_path.is_file():
         violations.append(f'[{rule}] {tab_manager_rel}: file is missing')
