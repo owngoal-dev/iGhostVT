@@ -119,7 +119,7 @@ ifeq ($(BUILD_NUMBER),)
 $(error CURRENT_PROJECT_VERSION is missing from Configuration/Version.xcconfig)
 endif
 
-.PHONY: all help print-version print-build-number print-release-id print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-zip-check mac-zip mac-update-from-github release clean
+.PHONY: all help print-version print-build-number print-release-id print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network remote-interop build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-zip-check mac-zip mac-update-from-github release clean
 
 all: deb
 
@@ -134,6 +134,7 @@ help:
 	@echo "  harness     Run the daemon on macOS: proxy, ighostvtd-io, and the PTY spawn tests"
 	@echo "  relay-harness       The relay end to end (needs go; RELAY_HARNESS_FLAGS=--stress for the long runs)"
 	@echo "  relay-weak-network  The relay stress runs over netem-degraded links (needs docker)"
+	@echo "  remote-interop      Devices and hosts of release tags against this checkout's, on loopback (needs sz)"
 	@echo "  check       Validate the project and packaging inputs"
 	@echo "  ios-sdk-check  Refuse a device build below the iOS $(IOS_SDK_MINIMUM) SDK (DEVELOPER_DIR picks the Xcode)"
 	@echo "  mac-run     Build the Mac Catalyst app, load ighostvtd as a LaunchAgent, open the app"
@@ -440,6 +441,14 @@ relay-harness:
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
 	"$$harness_dir/relay-harness" "$$harness_dir/ighostvt-relay" $(RELAY_HARNESS_FLAGS)
+
+# Release tags' devices and hosts against this checkout's: pairing, a
+# connection and the advertised version, each way (Scripts/remote-lab/interop.sh).
+# Not part of `test`: it needs the tags, which CI's shallow checkout lacks.
+REMOTE_INTEROP_TAGS ?=
+
+remote-interop:
+	"$(ROOT_DIR)/Scripts/remote-lab/interop.sh" $(REMOTE_INTEROP_TAGS)
 
 # The same harness with --stress against a relay in a container whose link
 # is degraded with tc netem: lossy, awful, and flapping. Needs docker.

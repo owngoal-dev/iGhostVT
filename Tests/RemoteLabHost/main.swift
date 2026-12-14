@@ -4,7 +4,7 @@ import Foundation
 import Network
 @preconcurrency import XPC
 
-// remote-lab-host --state DIR --io PATH [--port N]
+// remote-lab-host --state DIR --io PATH [--port N] [--pair-code CODE]
 //
 // A host for `remote-lab`, built from this checkout and run in one process
 // without launchd: the real `RemoteClient` — `ighostvtd-remote`'s side of a
@@ -16,7 +16,11 @@ import Network
 //
 // It makes a device of its own and writes it to DIR/device.json, for
 // `remote-lab latency --state DIR --direct 127.0.0.1:PORT`; it prints
-// `listening on PORT` once ready, and runs until it is killed.
+// `listening on PORT` once ready, and runs until it is killed. With
+// `--pair-code`, `remote-lab pair --host-id remote-lab-host` pairs with it
+// too, through the real `pairStart` and `pairFinish`. The version it runs is
+// the one its executable's embedded Info.plist names, as a helper reads its
+// app's; with none, `RemoteAccess.unknownVersion`, which refuses no one.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
@@ -33,7 +37,7 @@ do {
     while !rest.isEmpty {
         let key = rest.removeFirst()
         guard key.hasPrefix("--"), !rest.isEmpty else {
-            fputs("usage: remote-lab-host --state DIR --io PATH [--port N]\n", stderr)
+            fputs("usage: remote-lab-host --state DIR --io PATH [--port N] [--pair-code CODE]\n", stderr)
             exit(64)
         }
         options[String(key.dropFirst(2))] = rest.removeFirst()
@@ -41,7 +45,7 @@ do {
 }
 
 guard let state = options["state"], let ioBinary = options["io"] else {
-    fputs("usage: remote-lab-host --state DIR --io PATH [--port N]\n", stderr)
+    fputs("usage: remote-lab-host --state DIR --io PATH [--port N] [--pair-code CODE]\n", stderr)
     exit(64)
 }
 try? FileManager.default.createDirectory(atPath: state, withIntermediateDirectories: true)
@@ -121,11 +125,15 @@ let service = RemoteService(
         name: device.hostName,
         key: device.deviceKey,
     ),
+    hostID: device.hostID,
     daemon: xpc_endpoint_create(daemonListener),
+    pairingCode: options["pair-code"],
 )
 let parameters = RemoteTLS.parameters(keys: [
     RemoteTLS.Key(identity: Data(device.deviceID.utf8), secret: device.deviceKey),
-])
+] + (options["pair-code"] == nil ? [] : [
+    RemoteTLS.Key(identity: RemoteAccess.pairingIdentity, secret: RemoteAccess.pairingKey),
+]))
 parameters.allowLocalEndpointReuse = true
 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(options["port"] ?? "0") ?? 0) ?? .any)
 guard let listener = try? NWListener(using: parameters) else {
@@ -135,6 +143,8 @@ guard let listener = try? NWListener(using: parameters) else {
 listener.stateUpdateHandler = { state in
     switch state {
     case .ready:
+        // What the helper would put in Bonjour's `av` and at the relay.
+        print("runs \(RemoteAccess.appVersion), advertises \(RemoteAccess.wireVersion)")
         print("listening on \(listener.port?.rawValue ?? 0)")
     case let .failed(error):
         fputs("remote-lab-host: listener failed: \(error)\n", stderr)
