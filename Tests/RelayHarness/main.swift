@@ -16,8 +16,8 @@ import Network
 //       RELAY_RESTART_COMMAND, when set, is how to restart it
 //
 // --stress adds the long runs: bulk throughput, parallel streams, churn,
-// a reader that falls behind, clients that vanish mid-transfer, and a relay
-// that dies under load.
+// a reader that falls behind, small writes and how long they take, clients
+// that vanish mid-transfer, and a relay that dies under load.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
@@ -256,6 +256,19 @@ final class FakeHost: RelayLinkHost {
     private(set) var exporters: [Data] = []
     /// Microseconds to wait before each read: a reader that falls behind.
     var readDelay: UInt32 = 0
+    /// Off: what arrives is only noted in `heard`, as by a host whose
+    /// program does not echo it (a password prompt).
+    var echoes = true
+    /// Each read while not echoing: when, and the bytes heard so far.
+    private(set) var heard: [(at: Date, total: Int)] = []
+    /// Admits connections the way `RemoteService.accept` does: at most
+    /// `RemoteAccess.maximumUnauthenticatedConnections` between the accept
+    /// and the device's first bytes (its hello), the rest waiting their
+    /// turn, up to `RemoteAccess.maximumWaitingConnections` of them.
+    let gatesHandshakes: Bool
+    private var handshaking: Set<ObjectIdentifier> = []
+    private var waitingToHandshake: [NWConnection] = []
+    private(set) var mostHandshaking = 0
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private(set) var states: [ObjectIdentifier: String] = [:]
@@ -264,8 +277,9 @@ final class FakeHost: RelayLinkHost {
         connections.keys.map { states[$0] ?? "?" }
     }
 
-    init(hostID: String = UUID().uuidString) {
+    init(hostID: String = UUID().uuidString, gatesHandshakes: Bool = false) {
         relayHostID = hostID
+        self.gatesHandshakes = gatesHandshakes
         let listener = try! NWListener(using: {
             let parameters = RemoteTLS.parameters(keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)])
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -277,7 +291,7 @@ final class FakeHost: RelayLinkHost {
             }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            self?.serve(connection)
+            self?.admit(connection)
         }
         listener.start(queue: queue)
         self.listener = listener
@@ -288,11 +302,32 @@ final class FakeHost: RelayLinkHost {
         arrivals.append(address)
     }
 
+    private func admit(_ connection: NWConnection) {
+        guard gatesHandshakes, handshaking.count >= RemoteAccess.maximumUnauthenticatedConnections else {
+            return serve(connection)
+        }
+        guard waitingToHandshake.count < RemoteAccess.maximumWaitingConnections else {
+            return connection.cancel()
+        }
+        waitingToHandshake.append(connection)
+    }
+
+    private func handshakeEnded(_ id: ObjectIdentifier) {
+        guard handshaking.remove(id) != nil else { return }
+        while handshaking.count < RemoteAccess.maximumUnauthenticatedConnections, !waitingToHandshake.isEmpty {
+            serve(waitingToHandshake.removeFirst())
+        }
+    }
+
     private func serve(_ connection: NWConnection) {
         accepted += 1
         open += 1
         let id = ObjectIdentifier(connection)
         connections[id] = connection
+        if gatesHandshakes {
+            handshaking.insert(id)
+            mostHandshaking = max(mostHandshaking, handshaking.count)
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             states[id] = "\(state)"
@@ -306,6 +341,7 @@ final class FakeHost: RelayLinkHost {
                 if connections.removeValue(forKey: id) != nil {
                     open -= 1
                 }
+                handshakeEnded(id)
                 connection.cancel()
             default:
                 break
@@ -331,6 +367,12 @@ final class FakeHost: RelayLinkHost {
                 }
             }
             if let data, !data.isEmpty {
+                handshakeEnded(ObjectIdentifier(connection))
+            }
+            if let data, !data.isEmpty, !echoes {
+                heard.append((Date(), (heard.last?.total ?? 0) + data.count))
+                next()
+            } else if let data, !data.isEmpty {
                 states[ObjectIdentifier(connection)] = "writing \(data.count)"
                 connection.send(content: data, completion: .contentProcessed { _ in next() })
             } else {
@@ -347,7 +389,7 @@ final class FakeHost: RelayLinkHost {
     }
 }
 
-func makeLink(_ host: FakeHost, key: Data) -> RelayLink {
+func makeLink(_ host: FakeHost, key: Data, configuration: RelayConfiguration = configuration) -> RelayLink {
     host.queue.sync {
         let link = try! RelayLink(service: host, configuration: configuration, hostKey: key)
         link.start()
@@ -366,16 +408,23 @@ final class Client {
     let queue = DispatchQueue(label: "relay-harness.client")
     private(set) var isReady = false
     private(set) var failure: String?
+    /// With `sendsHello`, when the byte it sent on being ready came back:
+    /// what a tab waits for, its hello answered.
+    private(set) var answeredAt: Date?
 
-    init(hostID: String, key: Data = deviceKey) {
+    init(hostID: String, key: Data = deviceKey, endpoint: NWEndpoint = configuration.endpoint, sendsHello: Bool = false) {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: key)],
             serverName: hostID,
         )
-        connection = NWConnection(to: configuration.endpoint, using: parameters)
+        connection = NWConnection(to: endpoint, using: parameters)
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .ready: self?.isReady = true
+            case .ready:
+                self?.isReady = true
+                if sendsHello {
+                    self?.hello()
+                }
             case let .failed(error): self?.failure = "\(error)"
             case let .waiting(error): self?.failure = "\(error)"
             case .cancelled: self?.failure = self?.failure ?? "cancelled"
@@ -383,6 +432,15 @@ final class Client {
             }
         }
         connection.start(queue: queue)
+    }
+
+    private func hello() {
+        connection.send(content: Data([1]), completion: .idempotent)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] data, _, _, _ in
+            if data?.isEmpty == false {
+                self?.answeredAt = Date()
+            }
+        }
     }
 
     /// Ready, or nil once it failed or `timeout` passed.
@@ -556,6 +614,48 @@ final class MemorySampler: @unchecked Sendable {
     }
 }
 
+/// Nearest rank: the value `fraction` of `sorted` are at or below.
+func percentile(_ sorted: [Double], _ fraction: Double) -> Double {
+    sorted[max(0, min(sorted.count - 1, Int((Double(sorted.count) * fraction).rounded(.up)) - 1))]
+}
+
+/// `count` clients opened at once through `link`, each saying hello the
+/// moment it is ready, as restored tabs do: milliseconds until each hello
+/// was answered, sorted, or nil when one never was.
+func burst(_ count: Int, to host: FakeHost, through link: DelayProxy) -> [Double]? {
+    let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: link.port)!)
+    let start = Date()
+    let clients = (0 ..< count).map { _ in Client(hostID: host.relayHostID, endpoint: endpoint, sendsHello: true) }
+    defer { clients.forEach { $0.close() } }
+    let answered = clients.map { client in
+        _ = waitUntil(20 * slowFactor) { client.queue.sync { client.answeredAt != nil || client.failure != nil } }
+        return client.queue.sync { client.answeredAt }
+    }
+    guard answered.allSatisfy({ $0 != nil }) else { return nil }
+    return answered.map { $0!.timeIntervalSince(start) * 1000 }.sorted()
+}
+
+/// `count` writes of `size` bytes, `together` of them back to back then a
+/// pause of `gap`, at a host that does not echo: milliseconds until the
+/// last byte of each arrived, sorted.
+func writeDelays(_ client: Client, host: FakeHost, count: Int, size: Int, together: Int, gap: TimeInterval) -> [Double]? {
+    let heardBefore = host.queue.sync { host.heard.last?.total ?? 0 }
+    var sent: [Date] = []
+    for _ in 0 ..< count {
+        sent.append(Date())
+        client.connection.send(content: Data(count: size), completion: .idempotent)
+        if sent.count % together == 0 {
+            Thread.sleep(forTimeInterval: gap)
+        }
+    }
+    let expected = heardBefore + count * size
+    guard waitUntil(10, { host.queue.sync { host.heard.last?.total ?? 0 } >= expected }) else { return nil }
+    let heard = host.queue.sync { host.heard }
+    // Each write's last byte came with the first read that took the count past it.
+    let arrived = (1 ... count).map { index in heard.first { $0.total >= heardBefore + index * size }!.at }
+    return zip(sent, arrived).map { $1.timeIntervalSince($0) * 1000 }.sorted()
+}
+
 // MARK: - Behaviour
 
 print("configuration")
@@ -618,9 +718,55 @@ check(!nobody.waitReady(), "an unregistered host id goes nowhere")
 check(Date().timeIntervalSince(nobodyStart) < 5 * slowFactor, "and says so at once, not after a timeout")
 
 print("bursts")
-let burst = (0 ..< 12).map { _ in Client(hostID: host.relayHostID) }
-check(burst.map { $0.waitReady(20) }.allSatisfy { $0 }, "twelve clients at once all get through (call backs wait their turn)")
+let burst = (0 ..< 20).map { _ in Client(hostID: host.relayHostID) }
+check(burst.map { $0.waitReady(20 * slowFactor) }.allSatisfy { $0 }, "twenty clients at once all get through (call backs past sixteen wait their turn)")
 burst.forEach { $0.close() }
+
+// Loopback hides Nagle (macOS acknowledges at once), so no timing here
+// would catch it coming back on the splice's hop into the relay listener;
+// its parameters can.
+let loopbackTCP = RelaySplice.loopbackParameters().defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options
+check(loopbackTCP?.noDelay == true, "the splice into the relay listener sends small writes at once, without Nagle")
+
+print("bursts over a slow link")
+// Tabs restored together, 75 ms between the app and the relay and 75 ms
+// between the relay and the host (150 ms end to end), the host admitting
+// handshakes as `RemoteService` does: the wait is in its call backs and
+// in its handshakes, and only as many of either run at once as it allows.
+if isExternal {
+    print("  skip (this relay's link has latency of its own)")
+} else {
+    let slowLink = DelayProxy(to: configuration.endpoint, oneWay: 0.0375)
+    var slowConfiguration = configuration
+    slowConfiguration.host = "127.0.0.1"
+    slowConfiguration.port = slowLink.port
+    let slowHost = FakeHost(gatesHandshakes: true)
+    let slowHostLink = makeLink(slowHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: slowConfiguration)
+    check(waitUntil(10 * slowFactor) { state(of: slowHostLink, on: slowHost) == .registered }, "a host registers over it")
+    let roundTrip = 4 * slowLink.oneWay * 1000
+    for count in [1, 10, 16, 20] {
+        guard let times = burst(count, to: slowHost, through: slowLink) else {
+            check(false, "\(count) clients at once all get through")
+            continue
+        }
+        print(String(
+            format: "    %2d at once: hello answered after %4.0f ms (first), %4.0f (median), %4.0f (last)",
+            count, times.first!, percentile(times, 0.5), times.last!,
+        ))
+        if count == 16 {
+            // In waves of four the last is answered about a second after
+            // the first; together, they differ only by the round trip the
+            // TLS session cache saves the one that resumes a session.
+            let spread = times.last! - times.first!
+            check(spread < 3 * roundTrip * slowFactor, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
+        }
+        _ = waitUntil(10) { slowHost.queue.sync { slowHost.open } == 0 }
+    }
+    print("    at most \(slowHost.queue.sync { slowHost.mostHandshaking }) handshaking at once")
+    slowHost.queue.sync { slowHostLink.stop() }
+    slowHost.stop()
+    slowLink.stop()
+}
 
 print("identity")
 let impostorHost = FakeHost(hostID: host.relayHostID)
@@ -743,6 +889,37 @@ if isStress {
     }
     flood.close()
     host.queue.sync { host.readDelay = 0 }
+
+  }
+  if wants("keys") {
+    print("stress: small writes")
+    // One write per key, as the app sends them, and pastes, at a program
+    // that does not echo: no reply carries an ACK back, so a write held
+    // back on its way into the relay listener would wait for a delayed one.
+    let typist = Client(hostID: host.relayHostID)
+    if typist.waitReady() {
+        host.queue.sync { host.echoes = false }
+        let patterns = [
+            ("one key every 10 ms", 100, 1, 1, 0.010),
+            ("three keys at once every 50 ms", 99, 1, 3, 0.050),
+            ("a 20 KiB paste every 100 ms", 20, 20 * 1024, 1, 0.100),
+            ("a 100 KiB paste every 100 ms", 10, 100 * 1024, 1, 0.100),
+        ]
+        for (label, count, size, together, gap) in patterns {
+            guard let delays = writeDelays(typist, host: host, count: count, size: size, together: together, gap: gap) else {
+                check(false, "\(label): every write arrives")
+                continue
+            }
+            print(String(
+                format: "    %@: arrives after %.1f ms (median), %.1f (p95), %.1f (most)",
+                label, percentile(delays, 0.5), percentile(delays, 0.95), delays.last!,
+            ))
+        }
+        host.queue.sync { host.echoes = true }
+    } else {
+        check(false, "a typing client connects")
+    }
+    typist.close()
 
   }
   if wants("vanish") {

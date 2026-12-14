@@ -34,8 +34,11 @@ final class RelayLink: @unchecked Sendable {
     private var lastPathSignature: String?
 
     /// Concurrency cap and bounded queue for incoming callback tickets (dropped once past `ticketLifetime`).
+    /// As many at once as the relay listener lets handshake
+    /// (`RemoteAccess.maximumUnauthenticatedConnections`), so tabs restored together
+    /// connect together instead of in waves a round trip apart.
     private var callbacksInFlight = 0
-    private static let maximumCallbacksInFlight = 4
+    private static let maximumCallbacksInFlight = RemoteAccess.maximumUnauthenticatedConnections
     private var waitingCallbacks: [(ticket: String, from: String?, at: Date)] = []
     private static let maximumWaitingCallbacks = 32
     private static let ticketLifetime: TimeInterval = 10
@@ -334,7 +337,7 @@ final class RelayLink: @unchecked Sendable {
                     let loopback = NWConnection(
                         host: "127.0.0.1",
                         port: NWEndpoint.Port(rawValue: port) ?? .any,
-                        using: .tcp,
+                        using: RelaySplice.loopbackParameters(),
                     )
                     let splice = RelaySplice(relayed, loopback, queue: spliceQueue)
                     splice.onSettled = { _ in _ = finished.run() }
@@ -366,6 +369,16 @@ final class RelaySplice {
     /// whatever TCP says — a proxy on the way keeps answering keepalive
     /// for a relay that is gone.
     static let idleLimit = RemoteAccess.deviceSilenceLimit + 15
+
+    /// The hop into the relay listener, without Nagle like every other
+    /// remote-access hop (`RemoteTLS.tcpOptions`): Nagle holds a small write
+    /// behind one not yet acknowledged, and a key typed into a program that
+    /// does not echo gets no reply to carry that ACK.
+    static func loopbackParameters() -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        return NWParameters(tls: nil, tcp: tcp)
+    }
 
     /// `first` is already started (on `queue`); `second` is not.
     init(_ first: NWConnection, _ second: NWConnection, queue: DispatchQueue) {

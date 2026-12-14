@@ -82,7 +82,9 @@ enum RemoteAccess {
     static let pairingAttemptLimit = 3
 
     static let handshakeTimeoutSeconds: TimeInterval = 10
-    static let maximumUnauthenticatedConnections = 4
+    /// Handshakes at once per path (`ighostvtd-remote` only): each holds its slot for about
+    /// two round trips, so this is how many restored tabs connect together.
+    static let maximumUnauthenticatedConnections = 16
     /// Queued handshakes tolerated per path when restoring many tabs simultaneously.
     static let maximumWaitingConnections = 32
     /// Tight frame cap before device proof to prevent unauthenticated decode amplification.

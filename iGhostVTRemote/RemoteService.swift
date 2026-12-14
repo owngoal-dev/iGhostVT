@@ -326,8 +326,10 @@ final class RemoteService: RelayLinkHost {
     /// next in line there.
     func noteRelayArrival(from address: String?) {
         relayArrivals.append(address ?? "")
-        if relayArrivals.count > 16 {
-            relayArrivals.removeFirst(relayArrivals.count - 16)
+        // As many as can be on their way at once: handshaking, and waiting.
+        let kept = RemoteAccess.maximumUnauthenticatedConnections + RemoteAccess.maximumWaitingConnections
+        if relayArrivals.count > kept {
+            relayArrivals.removeFirst(relayArrivals.count - kept)
         }
     }
 
