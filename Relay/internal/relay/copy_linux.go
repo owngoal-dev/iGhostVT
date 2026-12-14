@@ -172,6 +172,11 @@ func spliceConn(dst, src *net.TCPConn) error {
 				p.giveBack()
 				held = false
 			}
+			if held {
+				// A short splice ended the bulk; the pipe is empty.
+				p.giveBack()
+				held = false
+			}
 			b := readBuffers.Get().(*[]byte)
 			read, e := readIn(int(fd), *b)
 			if e == syscall.EAGAIN {

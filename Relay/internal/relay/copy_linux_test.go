@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -39,6 +40,60 @@ func TestQuietSplicesHoldNoPipes(t *testing.T) {
 // to fill and the pump to wait, then the source's end.
 func TestSpliceConnMovesEverything(t *testing.T) {
 	moveAll(t, 24*pipeBytes+12345)
+}
+
+// A copy that spliced bulk gives its pipe back before it waits, however
+// the bulk ended: a burst just over the read buffer (read, then the tail
+// spliced), or a large one, then a keystroke.
+func TestSpliceConnGivesBackItsPipeWhenQuiet(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		bulk      int
+		keystroke bool
+	}{
+		{name: "just over the buffer", bulk: readBytes + 1024},
+		{name: "bulk then a keystroke", bulk: 512 << 10, keystroke: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			emptySpares(t)
+			var opened atomic.Int32
+			swapOpenPipe(t, func() (kernelPipe, error) {
+				opened.Add(1)
+				return openPipe()
+			})
+			writer, src := tcpPair(t)
+			dst, reader := tcpPair(t)
+			// Queued before the copy looks, so its first read fills.
+			go writer.Write(make([]byte, tc.bulk))
+			time.Sleep(100 * time.Millisecond)
+			go spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn))
+			receive := func(want int) {
+				t.Helper()
+				buf := make([]byte, 64<<10)
+				reader.SetReadDeadline(time.Now().Add(5 * time.Second))
+				for got := 0; got < want; {
+					n, err := reader.Read(buf)
+					got += n
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			receive(tc.bulk)
+			if tc.keystroke {
+				time.Sleep(50 * time.Millisecond)
+				writer.Write([]byte("x"))
+				receive(1)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if opened.Load() == 0 {
+				t.Fatal("nothing was spliced")
+			}
+			if spare := len(sparePipes); spare != int(opened.Load()) {
+				t.Fatalf("the quiet copy holds a pipe: %d opened, %d spare", opened.Load(), spare)
+			}
+		})
+	}
 }
 
 // Past the pipe budget each burst goes through a buffer, and no small
