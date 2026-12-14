@@ -555,6 +555,42 @@ func TestSplice(t *testing.T) {
 	waitFor(t, func() bool { return h.s.Status().Splices == 0 })
 }
 
+// A client still sending while the host is called back and accepts: what
+// was held, the read that found the host's leg, and everything after it,
+// small writes and then bulk, reach the host once each and in order.
+func TestSpliceClientSendsThroughAccept(t *testing.T) {
+	h := start(t, fastLimits())
+	key := newKey(t)
+	hs := h.register(hostA, key, "")
+	client, sent := h.client(strings.ToLower(hostA)+".", nil)
+	m := hs.incoming(t)
+	stream := randomBytes(t, 2<<20)
+	const small, smallWrites = 64, 64
+	go func() {
+		for i := range smallWrites {
+			if _, err := client.Write(stream[i*small : (i+1)*small]); err != nil {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		client.Write(stream[small*smallWrites:])
+	}()
+	time.Sleep(10 * time.Millisecond)
+	leg, a := h.accept(m.Ticket, key)
+	if !a.OK {
+		t.Fatalf("%+v", a)
+	}
+	want := append(append([]byte{}, sent...), stream...)
+	got := make([]byte, len(want))
+	leg.SetReadDeadline(time.Now().Add(30 * time.Second))
+	if _, err := io.ReadFull(leg, got); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("the host got different bytes")
+	}
+}
+
 func TestSpliceHostSideCloses(t *testing.T) {
 	h := start(t, fastLimits())
 	key := newKey(t)

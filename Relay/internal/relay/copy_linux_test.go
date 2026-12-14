@@ -16,10 +16,9 @@ import (
 	"time"
 )
 
-// Quiet splices hold no pipe, and both halves of every splice move bytes
-// in the kernel. io.Copy would splice too, holding two pipes per splice
-// for its whole life; a copy through a buffer would hold none and splice
-// nothing.
+// Quiet splices hold no pipe, and both halves of every splice are copied
+// by spliceConn. io.Copy would splice too, holding two pipes per splice for
+// its whole life.
 func TestQuietSplicesHoldNoPipes(t *testing.T) {
 	l := fastLimits()
 	l.RatePerIP = 0
@@ -85,13 +84,11 @@ func TestSpliceConnGivesBackItsPipeWhenQuiet(t *testing.T) {
 				writer.Write([]byte("x"))
 				receive(1)
 			}
-			time.Sleep(50 * time.Millisecond)
 			if opened.Load() == 0 {
 				t.Fatal("nothing was spliced")
 			}
-			if spare := len(sparePipes); spare != int(opened.Load()) {
-				t.Fatalf("the quiet copy holds a pipe: %d opened, %d spare", opened.Load(), spare)
-			}
+			// Every pipe opened is back among the spares.
+			waitFor(t, func() bool { return len(sparePipes) == int(opened.Load()) })
 		})
 	}
 }
@@ -180,7 +177,9 @@ func TestSpliceConnStepsOverUrgentData(t *testing.T) {
 				go func() {
 					writer.Write(prefix.bytes)
 					pause()
-					sendUrgent(t, writer, 'b')
+					if err := sendUrgent(writer, 'b'); err != nil {
+						t.Error(err)
+					}
 					pause()
 					writer.Write([]byte("cdef"))
 					if tc.ended {
@@ -235,6 +234,7 @@ func moveAll(t *testing.T, size int) {
 	go func() { done <- spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn)) }()
 
 	time.Sleep(200 * time.Millisecond)
+	reader.SetReadDeadline(time.Now().Add(30 * time.Second))
 	got := make([]byte, 0, len(want))
 	buf := make([]byte, 64<<10)
 	for len(got) < len(want) {
@@ -303,22 +303,19 @@ func swapOpenPipe(t *testing.T, open func() (kernelPipe, error)) {
 }
 
 // sendUrgent sends b as TCP urgent data.
-func sendUrgent(t *testing.T, c net.Conn, b byte) {
-	t.Helper()
+func sendUrgent(c net.Conn, b byte) error {
 	raw, err := c.(*net.TCPConn).SyscallConn()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	var sendErr error
 	if err := raw.Write(func(fd uintptr) bool {
 		sendErr = syscall.Sendto(int(fd), []byte{b}, syscall.MSG_OOB, nil)
 		return sendErr != syscall.EAGAIN
 	}); err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if sendErr != nil {
-		t.Fatal(sendErr)
-	}
+	return sendErr
 }
 
 func tcpPair(t *testing.T) (net.Conn, net.Conn) {

@@ -12,28 +12,28 @@ import (
 	"time"
 )
 
-// On Linux a splice's bytes go from socket to socket through a pipe with
-// splice(2), in the kernel, never through a buffer of the relay's. The pipe
-// is taken only once the source has bytes and given back once they are
-// written, so a quiet connection — a terminal left open — holds none.
-// io.Copy would splice too, but it keeps its pipe for the connection's
-// whole life; pipes come out of a per-user budget
-// (fs.pipe-user-pages-soft, 64 pipes of 1 MiB, shared with every process
-// of the same uid), and past it the kernel hands out 8 KiB pipes, so a
-// relay with a few dozen idle terminals would move every busy one's bytes
-// 8 KiB at a time.
+// On Linux bulk goes from socket to socket through a pipe with splice(2),
+// in the kernel, never through a buffer of the relay's; a burst of a few
+// bytes, keystrokes and echoes, most of a terminal's traffic, is read and
+// written, which costs it less. Pipe and buffer are taken only once the
+// source has bytes and given back once they are written, so a quiet
+// connection, a terminal left open, holds neither. io.Copy would splice
+// too, but it keeps a 1 MiB pipe for the connection's whole life; pipes
+// come out of a per-user budget (fs.pipe-user-pages-soft, 64 MiB, shared
+// with every process of the same uid), and past it the kernel hands out
+// 8 KiB pipes, so a relay with a few dozen idle terminals would move every
+// busy one's bytes 8 KiB at a time.
 //
-// A burst is read into a buffer and written from it, as every copy was
-// before, unless the last one filled the buffer: keystrokes and echoes, most
-// of a terminal's traffic, cost a read and a write and nothing more, and
-// bulk moves in the kernel. Bulk is read too when no full-size pipe is to
-// be had, when the kernel refuses splice on the socket, and at TCP urgent
-// data, where splice stops for good and read(2) steps over the urgent byte.
-// The buffer, like the pipe, is held only while bytes move.
+// A burst is read unless the last transfer filled the read buffer. Bulk is
+// read too when no full-size pipe is to be had, when the kernel refuses
+// splice on the socket, and at TCP urgent data, where splice stops for good
+// and read(2) steps over the urgent byte.
 
 const (
-	// pipeBytes is the pipe size asked for, and the most one splice moves.
-	pipeBytes = 1 << 20
+	// pipeBytes is the pipe size asked for, and the most one splice moves:
+	// 256 such pipes fit the budget, and larger ones measured no faster and
+	// would only queue more in the relay when the receiver is the slower side.
+	pipeBytes = 256 << 10
 	// sparePipeCount empty pipes wait for the next burst; more are closed.
 	sparePipeCount = 16
 	// readBytes is the buffer of a burst that is read; a read that fills

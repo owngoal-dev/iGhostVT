@@ -15,7 +15,7 @@ import (
 
 // holdBuffer is what a client read takes before the host's accept, while
 // the relay keeps the bytes for it. After the accept copyConn moves them,
-// on Linux in the kernel and with nothing held while the splice is quiet.
+// on Linux bulk in the kernel, with nothing held while the splice is quiet.
 const holdBuffer = 4 * 1024
 
 // splice is one app connection from its ClientHello on: first a ticket
