@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -145,6 +146,70 @@ func benchThroughput(b *testing.B, way string, quiet int) {
 	}
 	b.StopTimer()
 	reportCPU(b, cpu, total)
+}
+
+// Eight busy terminals at once, each sending 8 MiB and getting it back
+// from an echoing host. slowest-s is the longest any one stream took in
+// any round: a stream that stalls shows there, not in the average.
+func BenchmarkSpliceParallelEcho(b *testing.B) {
+	h := start(b, benchLimits())
+	hs := h.register(hostA, newKey(b), "")
+	const streams, size = 8, 8 << 20
+	apps := make([]net.Conn, streams)
+	for i := range apps {
+		app, leg := h.openSplice(hs)
+		apps[i] = app
+		go echo(leg)
+	}
+	b.SetBytes(streams * size)
+	var slowest time.Duration
+	b.ResetTimer()
+	for range b.N {
+		var wg sync.WaitGroup
+		took := make([]time.Duration, streams)
+		for i, app := range apps {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				begin := time.Now()
+				done := make(chan error, 1)
+				go drain(app, size, done)
+				buf := make([]byte, 64<<10)
+				for sent := 0; sent < size; sent += len(buf) {
+					if _, err := app.Write(buf); err != nil {
+						b.Error(err)
+						return
+					}
+				}
+				if err := <-done; err != nil {
+					b.Error(err)
+				}
+				took[i] = time.Since(begin)
+			}()
+		}
+		wg.Wait()
+		for _, d := range took {
+			slowest = max(slowest, d)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(slowest.Seconds(), "slowest-s")
+}
+
+// echo writes back whatever c reads, until either fails.
+func echo(c net.Conn) {
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := c.Read(buf)
+		if n > 0 {
+			if _, werr := c.Write(buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 // One keystroke and its echo: 64 bytes to the host and back.

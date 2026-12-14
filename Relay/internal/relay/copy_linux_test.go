@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -36,9 +37,84 @@ func TestQuietSplicesHoldNoPipes(t *testing.T) {
 // Many pipes' worth, to a reader that starts late enough for the sockets
 // to fill and the pump to wait, then the source's end.
 func TestSpliceConnMovesEverything(t *testing.T) {
+	moveAll(t, 24*pipeBytes+12345)
+}
+
+// Past the pipe budget each burst goes through a buffer, and no small
+// pipe is kept for later.
+func TestSpliceConnReadsWithoutPipes(t *testing.T) {
+	emptySpares(t)
+	swapOpenPipe(t, func() (kernelPipe, error) { return kernelPipe{}, errSmallPipe })
+	moveAll(t, 4*pipeBytes+12345)
+	if n := len(sparePipes); n != 0 {
+		t.Fatalf("%d pipes kept", n)
+	}
+}
+
+// A socket the kernel will not splice from is read instead, from the
+// first burst on, and splice is not tried again.
+func TestSpliceConnReadsWhenSpliceRefused(t *testing.T) {
+	emptySpares(t)
+	path := t.TempDir() + "/not-a-pipe"
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opened := 0
+	swapOpenPipe(t, func() (kernelPipe, error) {
+		// Splice between a socket and something that is not a pipe is
+		// EINVAL, as a sandbox refusing splice would make it.
+		opened++
+		r, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			return kernelPipe{}, err
+		}
+		w, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			syscall.Close(r)
+			return kernelPipe{}, err
+		}
+		return kernelPipe{r: r, w: w}, nil
+	})
+	moveAll(t, 4*pipeBytes+12345)
+	if opened != 1 {
+		t.Fatalf("splice tried with %d pipes", opened)
+	}
+}
+
+// read(2) steps over a TCP urgent byte and goes on; splice stops at it
+// for good, so the copy reads past it.
+func TestSpliceConnStepsOverUrgentData(t *testing.T) {
 	writer, src := tcpPair(t)
 	dst, reader := tcpPair(t)
-	want := make([]byte, 24*pipeBytes+12345)
+	go spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn))
+	writer.Write([]byte("a"))
+	time.Sleep(20 * time.Millisecond)
+	sendUrgent(t, writer, 'b')
+	time.Sleep(20 * time.Millisecond)
+	writer.Write([]byte("cdef"))
+	reader.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var got []byte
+	buf := make([]byte, 64)
+	for len(got) < len("acdef") {
+		n, err := reader.Read(buf)
+		got = append(got, buf[:n]...)
+		if err != nil {
+			t.Fatalf("got %q, then %v", got, err)
+		}
+	}
+	if string(got) != "acdef" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// moveAll sends size random bytes through spliceConn to a reader that
+// starts late, and checks that they all arrive and the copy ends with its
+// source.
+func moveAll(t *testing.T, size int) {
+	t.Helper()
+	writer, src := tcpPair(t)
+	dst, reader := tcpPair(t)
+	want := make([]byte, size)
 	rand.Read(want)
 	go func() {
 		writer.Write(want)
@@ -86,6 +162,52 @@ func TestSpliceConnEndsWhenClosed(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("spliceConn did not end")
+	}
+}
+
+// emptySpares closes the spare pipes, now and after the test.
+func emptySpares(t *testing.T) {
+	empty := func() {
+		for {
+			select {
+			case p := <-sparePipes:
+				p.close()
+			default:
+				return
+			}
+		}
+	}
+	empty()
+	t.Cleanup(empty)
+}
+
+// swapOpenPipe makes new pipes with open for the rest of the test.
+func swapOpenPipe(t *testing.T, open func() (kernelPipe, error)) {
+	saved := openPipe
+	openPipe = open
+	pipeRefusedAt.Store(0)
+	t.Cleanup(func() {
+		openPipe = saved
+		pipeRefusedAt.Store(0)
+	})
+}
+
+// sendUrgent sends b as TCP urgent data.
+func sendUrgent(t *testing.T, c net.Conn, b byte) {
+	t.Helper()
+	raw, err := c.(*net.TCPConn).SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sendErr error
+	if err := raw.Write(func(fd uintptr) bool {
+		sendErr = syscall.Sendto(int(fd), []byte{b}, syscall.MSG_OOB, nil)
+		return sendErr != syscall.EAGAIN
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if sendErr != nil {
+		t.Fatal(sendErr)
 	}
 }
 
