@@ -27,7 +27,7 @@ import (
 const testEndpoint = "relay.example.com:46405"
 
 type harness struct {
-	t      *testing.T
+	t      testing.TB
 	s      *Server
 	addr   string
 	dir    store.Dir
@@ -60,12 +60,12 @@ func fastLimits() Limits {
 	return l
 }
 
-func start(t *testing.T, limits Limits) *harness {
+func start(t testing.TB, limits Limits) *harness {
 	t.Helper()
 	return startIn(t, store.Dir(t.TempDir()), limits)
 }
 
-func startIn(t *testing.T, dir store.Dir, limits Limits) *harness {
+func startIn(t testing.TB, dir store.Dir, limits Limits) *harness {
 	t.Helper()
 	logs := &syncBuffer{}
 	s, err := New(Options{
@@ -102,7 +102,7 @@ func (h *harness) loadMember() {
 	h.member, h.id = priv, c.RelayID
 }
 
-func newKey(t *testing.T) *ecdsa.PrivateKey {
+func newKey(t testing.TB) *ecdsa.PrivateKey {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -111,7 +111,7 @@ func newKey(t *testing.T) *ecdsa.PrivateKey {
 	return k
 }
 
-func sign(t *testing.T, k *ecdsa.PrivateKey, message []byte) string {
+func sign(t testing.TB, k *ecdsa.PrivateKey, message []byte) string {
 	t.Helper()
 	digest := sha256.Sum256(message)
 	sig, err := ecdsa.SignASN1(rand.Reader, k, digest[:])
@@ -121,7 +121,7 @@ func sign(t *testing.T, k *ecdsa.PrivateKey, message []byte) string {
 	return base64.StdEncoding.EncodeToString(sig)
 }
 
-func spki(t *testing.T, k *ecdsa.PrivateKey) string {
+func spki(t testing.TB, k *ecdsa.PrivateKey) string {
 	t.Helper()
 	s, err := protocol.EncodePublicKey(&k.PublicKey)
 	if err != nil {
@@ -153,7 +153,7 @@ func (h *harness) control(version byte) (net.Conn, protocol.Hello) {
 	return c, hello
 }
 
-func readJSON(t *testing.T, c net.Conn, v any) {
+func readJSON(t testing.TB, c net.Conn, v any) {
 	t.Helper()
 	body, err := protocol.ReadFrame(c)
 	if err != nil {
@@ -164,14 +164,14 @@ func readJSON(t *testing.T, c net.Conn, v any) {
 	}
 }
 
-func send(t *testing.T, c net.Conn, v any) {
+func send(t testing.TB, c net.Conn, v any) {
 	t.Helper()
 	if err := protocol.WriteFrame(c, v); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func answer(t *testing.T, c net.Conn) protocol.Answer {
+func answer(t testing.TB, c net.Conn) protocol.Answer {
 	t.Helper()
 	var a protocol.Answer
 	readJSON(t, c, &a)
@@ -179,7 +179,7 @@ func answer(t *testing.T, c net.Conn) protocol.Answer {
 }
 
 // expectClosed waits for the relay to close c.
-func expectClosed(t *testing.T, c net.Conn) {
+func expectClosed(t testing.TB, c net.Conn) {
 	t.Helper()
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	buf := make([]byte, 1024)
@@ -232,7 +232,7 @@ func (h *harness) list() protocol.ListAnswer {
 	return a
 }
 
-func (hs *host) incoming(t *testing.T) protocol.Message {
+func (hs *host) incoming(t testing.TB) protocol.Message {
 	t.Helper()
 	var m protocol.Message
 	readJSON(t, hs.conn, &m)
@@ -1030,7 +1030,7 @@ func TestSpliceStatusDrainUnderConcurrentResets(t *testing.T) {
 	})
 }
 
-func waitFor(t *testing.T, cond func() bool) {
+func waitFor(t testing.TB, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !cond() {

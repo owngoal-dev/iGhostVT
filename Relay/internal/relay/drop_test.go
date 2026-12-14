@@ -34,14 +34,14 @@ func (h *harness) dropSession() net.Conn {
 	return c
 }
 
-func dropAnswer(t *testing.T, c net.Conn) protocol.DropAnswer {
+func dropAnswer(t testing.TB, c net.Conn) protocol.DropAnswer {
 	t.Helper()
 	var a protocol.DropAnswer
 	readJSON(t, c, &a)
 	return a
 }
 
-func writeChunks(t *testing.T, c net.Conn, data []byte, chunk int) {
+func writeChunks(t testing.TB, c net.Conn, data []byte, chunk int) {
 	t.Helper()
 	for len(data) > 0 {
 		n := min(chunk, len(data))
@@ -54,7 +54,7 @@ func writeChunks(t *testing.T, c net.Conn, data []byte, chunk int) {
 	}
 }
 
-func endChunks(t *testing.T, c net.Conn) {
+func endChunks(t testing.TB, c net.Conn) {
 	t.Helper()
 	if _, err := c.Write([]byte{0, 0, 0, 0}); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func (h *harness) putFile(c net.Conn, name string, data []byte) string {
 	return a.ID
 }
 
-func getFile(t *testing.T, c net.Conn, id string, offset int64) ([]byte, protocol.DropAnswer) {
+func getFile(t testing.TB, c net.Conn, id string, offset int64) ([]byte, protocol.DropAnswer) {
 	t.Helper()
 	send(t, c, protocol.DropRequest{Op: protocol.DropGet, ID: id, Offset: offset})
 	a := dropAnswer(t, c)
@@ -92,7 +92,7 @@ func getFile(t *testing.T, c net.Conn, id string, offset int64) ([]byte, protoco
 	return data, a
 }
 
-func listFiles(t *testing.T, c net.Conn) []protocol.DropEntry {
+func listFiles(t testing.TB, c net.Conn) []protocol.DropEntry {
 	t.Helper()
 	send(t, c, protocol.DropRequest{Op: protocol.DropList})
 	a := dropAnswer(t, c)
@@ -102,7 +102,7 @@ func listFiles(t *testing.T, c net.Conn) []protocol.DropEntry {
 	return a.Files
 }
 
-func randomBytes(t *testing.T, n int) []byte {
+func randomBytes(t testing.TB, n int) []byte {
 	t.Helper()
 	b := make([]byte, n)
 	rand.Read(b)
