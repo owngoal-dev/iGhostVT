@@ -221,10 +221,10 @@ enum iGhostVTWireKey {
     static let enabled = "enabled"
     /// Cumulative frame bytes received by a remote client for flow-control windowing.
     static let received = "rcvd"
-    /// On a receipt (`received`), from 1.7: the most bytes the device lets
-    /// arrive between two receipts. A host sizes the link's window to the
-    /// path for a device that names it (`RemoteOutputWindow`); a 1.6 host
-    /// reads only `received`.
+    /// On a receipt (`received`), from 1.7: the spacing the device's
+    /// receipts keep. A host may widen the link's window past 1.6's for a
+    /// device that names it (`RemoteOutputWindow`); a 1.6 host reads only
+    /// `received`.
     static let receiptByteCount = "rcvdstep"
     static let compression = "cmpr"
     static let remoteState = "rstate"

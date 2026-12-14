@@ -95,7 +95,7 @@ enum RemoteAccess {
     static let linkPingInterval: TimeInterval = 5
     static let linkReplyLimit: TimeInterval = 20
     /// Unacknowledged output window per link so slow relays do not buffer megabytes ahead of control input:
-    /// a 1.6 device's, acknowledging every `linkReceiptByteCount`, and where a 1.7 device's starts (`RemoteOutputWindow`).
+    /// a 1.6 device's, acknowledging every `linkReceiptByteCount`, and the least a 1.7 device's is (`RemoteOutputWindow`).
     static let linkWindowByteCount: UInt64 = 1 << 20
     static let linkReceiptByteCount: UInt64 = 256 * 1024
     static let pathChangeReplyLimit: TimeInterval = 5

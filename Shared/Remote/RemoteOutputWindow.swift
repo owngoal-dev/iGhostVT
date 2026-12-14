@@ -3,135 +3,106 @@ import Foundation
 /// How much output a host lets one device's link hold unacknowledged: sent
 /// to the device and not yet named in its receipts (`iGhostVTWireKey.received`),
 /// wherever it is now — the host's send buffer, the relay, the device's
-/// receive buffer. A key typed into a flood is answered behind all of it.
+/// receive buffer. A key typed into a flood is answered behind all of it,
+/// and output never crosses a round trip faster than this much per round.
 ///
-/// 1.6 holds every link to `RemoteAccess.linkWindowByteCount`, sized for a
-/// receipt every `linkReceiptByteCount`: seconds of queued output on a slow
-/// path, and at most a mebibyte per round trip on a long fast one. A device
-/// whose receipts name their spacing (`iGhostVTWireKey.receiptByteCount`,
-/// 1.7) acknowledges often enough for a window sized to the path instead:
-/// twice what the path holds — the fastest delivery rate of the last
-/// `probeInterval` times the shortest round trip — and one receipt's
-/// spacing more, between `minimumByteCount` and `maximumByteCount`. It
-/// starts at 1.6's size, and changes only while output is held back: a link
-/// that is not full says nothing about the path.
+/// 1.6 holds every link to `RemoteAccess.linkWindowByteCount`, which keeps
+/// a path busy only while it holds less than that window less two receipts'
+/// spacing (`linkReceiptByteCount`: one the host waits for, one the device
+/// is gathering): past that — a long fast path — output crosses at a
+/// mebibyte or so per round trip, however fast the path, and a flood takes
+/// as long to drain behind a key. A 1.7 device names its spacing in each
+/// receipt (`iGhostVTWireKey.receiptByteCount`), and its link widens to
+/// what the path holds — the fastest recent delivery rate × the shortest
+/// round trip — and those two receipts more, never past `maximumByteCount`.
+/// It never narrows below 1.6's: a path that 1.6's window already keeps
+/// busy holds no more output than it did, and every device acknowledges
+/// as 1.6's did, so a 1.6 host sees nothing new either.
 ///
-/// Round trips come from receipts — a receipt is sent as the frame that
-/// ends where it says arrives, so the time since that frame was sent is one
-/// round trip. The shortest is looked for again after every
-/// `probeInterval` of output held back without it: the window drops to half
-/// what the path held at the latest rate until what is in flight fits, and
-/// the round trip of the first frame sent after that is taken for the
-/// path's, longer than before or not. A queue that is the link's own has
-/// emptied by then; one that is not (another download through the same
-/// router, a longer route) has not, and is sized for rather than shrunk
-/// away from. Each probe costs about half a round trip's worth of output,
-/// so the interval grows with the round trip: a few percent at most.
+/// Rates count only while output is held back (a link that is not full
+/// says nothing about the path), receipt to receipt, over the time the
+/// bytes took to send as well as to acknowledge, and by the upper quartile
+/// of each round's, so receipts that arrive bunched — a device that
+/// stalled, a jittery way back — do not read as a faster path. Round trips
+/// come from receipts — a device acknowledges as frames arrive, so the time
+/// since the last frame a receipt covers was sent is one round trip, less
+/// what it waited behind the frames sent with it — and only the shortest
+/// counts, so the queue a wider window builds never widens it further.
 ///
 /// Times are uptime nanoseconds. Only `RemoteClient` (`ighostvtd-remote`)
-/// keeps one, on its queue; the bytes it counts sit in the kernel, the relay
-/// and the device, never in that process, whose own buffer stays bounded by
-/// its pending band.
+/// keeps one, on its queue; the bytes it lets out sit in the kernel, the
+/// relay and the device, never in that process, whose own buffer stays
+/// bounded by its pending band.
 struct RemoteOutputWindow {
-    static let minimumByteCount: UInt64 = 128 * 1024
     static let maximumByteCount: UInt64 = 8 << 20
-    /// A 1.7 device's receipt spacing: a receipt once this much arrived,
-    static let receiptByteCount: UInt64 = 64 * 1024
-    /// or once this long passed since the last one and at least
-    /// `receiptMinimumByteCount` arrived — never for a keystroke's echo.
-    static let receiptInterval: UInt64 = 50_000_000
-    static let receiptMinimumByteCount: UInt64 = 4 * 1024
-
-    private static let gain = 2.0
+    /// A path must need this much past 1.6's window before the window
+    /// widens: where 1.6's just keeps a path busy, the estimate's noise
+    /// must not widen it.
+    private static let growthMarginByteCount = RemoteAccess.linkReceiptByteCount / 4
+    /// Rounds held back, of the last ten, before the window widens.
+    private static let settlingRoundCount = 4
     /// Sends and receipts recorded within `grain` of each other share an
     /// entry; past this many, every new one joins the last.
     private static let recordLimit = 1024
 
-    /// The device's receipt spacing, once a receipt named it: the link is
-    /// sized to the path from then on.
+    /// The spacing the device's receipts name; nil — a 1.6 device — keeps
+    /// 1.6's window.
     private(set) var receiptByteCount: UInt64?
-    /// A receipt that named no spacing came first: a 1.6 device, whose
-    /// window never moves and for which nothing is recorded.
-    private var isFixed = false
     private var target = RemoteAccess.linkWindowByteCount
     /// The receipts so far reach this far into the stream.
     private var acknowledged: UInt64 = 0
 
-    /// Frames sent, from the first byte — the device's first receipt times
-    /// them while the path is still empty: where the stream ended after
-    /// each, and when, in order; `sendsStart` is the first not yet
-    /// acknowledged.
-    private var sends: [(end: UInt64, at: UInt64)] = []
+    /// Frames sent: the stretch of the stream each carried, and when, in
+    /// order; `sendsStart` is the first not yet acknowledged.
+    private var sends: [(start: UInt64, end: UInt64, at: UInt64)] = []
     private var sendsStart = 0
-    /// Receipts, oldest first from `receiptsStart`: the newest one at least
-    /// a round trip old is where a delivery rate is measured from.
-    private var receipts: [(received: UInt64, at: UInt64)] = []
-    private var receiptsStart = 0
-    /// The fastest delivery rate (bytes a second) of each recent round.
-    private var rates: [(at: UInt64, rate: Double)] = []
+    private var sentTotal: UInt64 = 0
+    /// The last receipt, and when the last frame it covers was sent.
+    private var lastReceipt: (received: UInt64, at: UInt64, sentAt: UInt64)?
+    /// Delivery rates (bytes a second) receipt to receipt, by round.
+    private var rates: [(at: UInt64, samples: [Double])] = []
     private var shortestRoundTrip: UInt64?
-    /// Time spent held back since the shortest round trip was last seen:
-    /// a probe is due past `probeInterval`. An idle link earns none.
-    private var heldBackSinceShortest: UInt64 = 0
-    private var lastReceiptAt: UInt64 = 0
     /// The host held output back since the last receipt.
     private var wasHeldBack = false
-    private var probeStartedAt: UInt64?
-    /// The probe's window, set as it starts.
-    private var probeByteCount: UInt64 = 0
-    /// The delivery rate last measured, whether or not output was held back.
-    private var latestRate: Double?
-    /// Where the stream stood when what was in flight first fitted the
-    /// probe's window: a frame past it found the path's queue drained.
-    private var probeDrainedAt: UInt64?
 
     /// Output stops above this many unacknowledged bytes,
     var byteCount: UInt64 {
-        probeStartedAt == nil ? target : probeByteCount
+        receiptByteCount == nil ? RemoteAccess.linkWindowByteCount : target
     }
 
-    /// and flows again below this many — 1.6's band exactly for a 1.6 device.
+    /// and flows again below this many — a receipt's worth less, as 1.6's.
     var resumeBelowByteCount: UInt64 {
-        guard receiptByteCount != nil else {
-            return RemoteAccess.linkWindowByteCount - RemoteAccess.linkReceiptByteCount
-        }
-        return byteCount - byteCount / 4
+        byteCount - (receiptByteCount ?? RemoteAccess.linkReceiptByteCount)
     }
 
-    private var minimumByteCount: UInt64 {
-        max(Self.minimumByteCount, 2 * (receiptByteCount ?? 0))
-    }
-
-    /// A millisecond, or a 128th of the round trip: a link keeps a few
-    /// hundred entries, however long its round trip.
-    private var grain: UInt64 {
-        max(1_000_000, (shortestRoundTrip ?? 0) / 128)
-    }
-
-    /// Ten seconds, or 40 round trips up to 30 s.
-    private var probeInterval: UInt64 {
-        min(max(10_000_000_000, 40 * (shortestRoundTrip ?? 0)), 30_000_000_000)
-    }
-
+    /// The fastest of the last ten rounds' upper-quartile rates: a receipt
+    /// that came late or early moves its own rate and the next, not a
+    /// round's quartile.
     private var fastestRate: Double? {
-        rates.map(\.rate).max()
+        rates.map { $0.samples.sorted()[($0.samples.count - 1) * 3 / 4] }.max()
     }
 
-    /// What the path holds: the fastest recent rate over the shortest round trip.
-    private var pathByteCount: UInt64? {
-        guard let roundTrip = shortestRoundTrip, let rate = fastestRate else { return nil }
-        return UInt64(min(rate * Double(roundTrip) / 1e9, Double(Self.maximumByteCount)))
+    /// A round of delivery rates.
+    private var round: UInt64 {
+        max(shortestRoundTrip ?? 0, 100_000_000)
+    }
+
+    /// A millisecond, or a 128th of a round: a link keeps a few hundred
+    /// entries, however long its round trip.
+    private var grain: UInt64 {
+        max(1_000_000, round / 128)
     }
 
     /// The stream reached `total` bytes; a call that adds nothing (a send
-    /// completing) is ignored. Only for a device that sends receipts.
+    /// completing) is ignored.
     mutating func noteSent(total: UInt64, now: UInt64) {
-        guard !isFixed, total > (sends.last?.end ?? acknowledged) else { return }
+        guard total > sentTotal else { return }
         if let last = sends.last, now &- last.at < grain || sends.count - sendsStart >= Self.recordLimit {
             sends[sends.count - 1].end = total
         } else {
-            sends.append((total, now))
+            sends.append((sentTotal, total, now))
         }
+        sentTotal = total
     }
 
     /// The host stopped taking output for this link.
@@ -142,127 +113,74 @@ struct RemoteOutputWindow {
     /// A receipt for `received` bytes, naming its `spacing` or not, came
     /// while the stream stood at `sent`; `isHeldBack`: output is held back now.
     mutating func noteReceipt(_ received: UInt64, spacing: UInt64?, sent: UInt64, now: UInt64, isHeldBack: Bool) {
-        guard !isFixed else { return }
-        if receiptByteCount == nil {
-            guard let spacing, spacing > 0 else {
-                isFixed = true
-                sends = []
-                sendsStart = 0
-                return
-            }
-            receiptByteCount = min(spacing, RemoteAccess.linkReceiptByteCount)
-        }
-        guard let receiptByteCount else { return }
         let isLimited = wasHeldBack || isHeldBack
         wasHeldBack = false
         // A receipt is never ahead of what was sent, and never behind an
         // earlier one: either says nothing about the path.
         guard received > acknowledged, received <= sent else { return }
         acknowledged = received
-        let sinceLastReceipt = now &- lastReceiptAt
-        lastReceiptAt = now
-        if isLimited {
-            heldBackSinceShortest += min(sinceLastReceipt, 1_000_000_000)
+        let send = lastSend(upTo: received)
+        if receiptByteCount == nil {
+            // A device acknowledges at one spacing for the link's life.
+            guard let spacing, spacing > 0 else { return }
+            receiptByteCount = min(spacing, RemoteAccess.linkReceiptByteCount)
         }
-        let roundTrip = roundTrip(to: received, now: now)
-        if let roundTrip, roundTrip <= shortestRoundTrip ?? .max {
-            shortestRoundTrip = roundTrip
-            heldBackSinceShortest = 0
+        guard let receiptByteCount, let (sentAt, ahead) = send else { return }
+        // The frame waited behind those sent with it, at the path's rate:
+        // once a round of that is known, the rest is the round trip.
+        if rates.count >= 2, let fastest = fastestRate {
+            let roundTrip = now &- sentAt
+            let queued = UInt64(Double(ahead) / fastest * 1e9)
+            shortestRoundTrip = min(shortestRoundTrip ?? .max, roundTrip - min(queued, roundTrip / 2))
         }
-        if let rate = deliveryRate(to: received, now: now) {
-            latestRate = rate
-            if isLimited {
-                note(rate: rate, now: now)
+        let span = round
+        let rate = deliveryRate(to: received, at: now, sentAt: sentAt)
+        guard isLimited else { return }
+        rates.removeAll { now &- $0.at > 10 * span }
+        if let rate {
+            if let last = rates.last, now &- last.at < span {
+                rates[rates.count - 1].samples.append(rate)
+            } else {
+                rates.append((now, [rate]))
             }
         }
-        updateProbe(received: received, sent: sent, roundTrip: roundTrip, now: now, isLimited: isLimited)
-        guard isLimited, probeStartedAt == nil, let pathByteCount else { return }
-        let sized = UInt64(Self.gain * Double(pathByteCount)) + receiptByteCount
-        target = min(max(sized, minimumByteCount), Self.maximumByteCount)
+        // The first round's receipts each wait behind the burst a link
+        // opens with; a few rounds in, one has crossed the path alone.
+        guard rates.count >= Self.settlingRoundCount,
+              let roundTrip = shortestRoundTrip,
+              let fastest = fastestRate
+        else { return }
+        let sized = UInt64(fastest * Double(roundTrip) / 1e9) + 2 * receiptByteCount
+        target = sized > RemoteAccess.linkWindowByteCount + Self.growthMarginByteCount
+            ? min(sized, Self.maximumByteCount) : RemoteAccess.linkWindowByteCount
     }
 
-    /// Since the frame that ended at `received` was sent; it may share its
-    /// entry with frames sent up to `grain` later.
-    private mutating func roundTrip(to received: UInt64, now: UInt64) -> UInt64? {
-        var ended: (end: UInt64, at: UInt64)?
+    /// When the last frame that `received` reaches into was sent, and how
+    /// many bytes went out ahead of it at once (within `grain`), dropping
+    /// the entries it acknowledges.
+    private mutating func lastSend(upTo received: UInt64) -> (at: UInt64, ahead: UInt64)? {
+        var covered: (start: UInt64, end: UInt64, at: UInt64)?
         while sendsStart < sends.count, sends[sendsStart].end <= received {
-            ended = sends[sendsStart]
+            covered = sends[sendsStart]
             sendsStart += 1
         }
         if sendsStart > Self.recordLimit, sendsStart * 2 > sends.count {
             sends.removeFirst(sendsStart)
             sendsStart = 0
         }
-        if let ended, ended.end == received {
-            return now &- ended.at
-        }
-        return sendsStart < sends.count ? now &- sends[sendsStart].at : nil
+        let send = covered.flatMap { $0.end == received ? $0 : nil }
+            ?? (sendsStart < sends.count && sends[sendsStart].start < received ? sends[sendsStart] : covered)
+        return send.map { ($0.at, received - min($0.start, received)) }
     }
 
-    /// Bytes a second since the newest receipt at least a round trip old.
-    private mutating func deliveryRate(to received: UInt64, now: UInt64) -> Double? {
-        if let last = receipts.last, now &- last.at < grain || receipts.count - receiptsStart >= Self.recordLimit {
-            // Close behind the last: that one stands for both.
-        } else {
-            receipts.append((received, now))
-        }
-        guard let roundTrip = shortestRoundTrip else { return nil }
-        while receiptsStart + 1 < receipts.count, now &- receipts[receiptsStart + 1].at >= roundTrip {
-            receiptsStart += 1
-        }
-        if receiptsStart > Self.recordLimit, receiptsStart * 2 > receipts.count {
-            receipts.removeFirst(receiptsStart)
-            receiptsStart = 0
-        }
-        let from = receipts[receiptsStart]
-        let elapsed = now &- from.at
-        guard elapsed >= roundTrip, elapsed > 0, received > from.received else { return nil }
+    /// Bytes a second since the last receipt, over the longer of the time
+    /// they took to acknowledge and to send: receipts that come bunched —
+    /// a device that stalled — acknowledge bytes sent a while apart.
+    private mutating func deliveryRate(to received: UInt64, at now: UInt64, sentAt: UInt64) -> Double? {
+        defer { lastReceipt = (received, now, sentAt) }
+        guard let from = lastReceipt else { return nil }
+        let elapsed = max(now &- from.at, sentAt &- from.sentAt)
+        guard elapsed >= grain else { return nil }
         return Double(received - from.received) * 1e9 / Double(elapsed)
-    }
-
-    /// Keeps the fastest rate of each round (a tenth of a second at least)
-    /// for `probeInterval`: as long as a stale shortest round trip may
-    /// stand. Rates measured through a window sized from one are low, so
-    /// they must not be all there is to size the next window from.
-    private mutating func note(rate: Double, now: UInt64) {
-        let round = max(shortestRoundTrip ?? 0, 100_000_000)
-        if let last = rates.last, now &- last.at < round {
-            rates[rates.count - 1].rate = max(last.rate, rate)
-        } else {
-            rates.append((now, rate))
-        }
-        let horizon = probeInterval
-        rates.removeAll { now &- $0.at > horizon }
-    }
-
-    private mutating func updateProbe(received: UInt64, sent: UInt64, roundTrip: UInt64?, now: UInt64, isLimited: Bool) {
-        guard let startedAt = probeStartedAt else {
-            // Half the path at the latest rate, not the fastest: a path
-            // that got slower would hold a queue at half the old one.
-            if isLimited, heldBackSinceShortest >= probeInterval, let pathByteCount, let latestRate, let shortest = shortestRoundTrip {
-                let latest = UInt64(min(latestRate * Double(shortest) / 1e9, Double(pathByteCount)))
-                probeByteCount = min(target, max(minimumByteCount, latest / 2))
-                probeStartedAt = now
-            }
-            return
-        }
-        if let drainedAt = probeDrainedAt, received > drainedAt, let roundTrip {
-            // Taken unless the probe's own bytes could account for it: on a
-            // path that holds less than `minimumByteCount` the probe cannot
-            // drain its own queue, and the round trip is that queue's.
-            if Double(roundTrip) * (fastestRate ?? 0) / 1e9 >= 2 * Double(probeByteCount) {
-                shortestRoundTrip = roundTrip
-            }
-        } else if now &- startedAt < max(2_000_000_000, 4 * (shortestRoundTrip ?? 0)) {
-            // Not drained yet, or nothing sent since: output that stopped
-            // ends the probe after a few round trips anyway.
-            if probeDrainedAt == nil, sent - received <= byteCount {
-                probeDrainedAt = sent
-            }
-            return
-        }
-        heldBackSinceShortest = 0
-        probeStartedAt = nil
-        probeDrainedAt = nil
     }
 }
