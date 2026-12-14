@@ -13,7 +13,10 @@ import (
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/protocol"
 )
 
-const copyBuffer = 32 * 1024
+// holdBuffer is what a client read takes before the host's accept, while
+// the relay keeps the bytes for it. After the accept copyConn moves them,
+// on Linux bulk in the kernel, with nothing held while the splice is quiet.
+const holdBuffer = 4 * 1024
 
 // splice is one app connection from its ClientHello on: first a ticket
 // waiting for the host's accept, then the two legs copied both ways. It holds
@@ -87,11 +90,20 @@ func newTicket() string {
 }
 
 // readClient is the client→host half. Before the accept it only holds what
-// arrives (and notices the client leaving, which kills the ticket); after,
-// it writes each read to the host before reading again.
+// arrives (and notices the client leaving, which kills the ticket); once a
+// read finds the host's leg, the rest is copied straight to it.
 func (sp *splice) readClient() {
 	defer sp.finish()
-	buf := make([]byte, copyBuffer)
+	if leg := sp.holdClient(); leg != nil {
+		copyConn(leg, sp.client)
+	}
+}
+
+// holdClient reads the client into pending until a read finds the host's
+// leg attached, writes that read to the leg, and returns it; nil when the
+// splice ends first.
+func (sp *splice) holdClient() net.Conn {
+	buf := make([]byte, holdBuffer)
 	for {
 		n, err := sp.client.Read(buf)
 		if n > 0 {
@@ -100,19 +112,20 @@ func (sp *splice) readClient() {
 			if leg == nil {
 				if len(sp.pending)+n > sp.s.limits.PendingBytes {
 					sp.mu.Unlock()
-					return
+					return nil
 				}
 				sp.pending = append(sp.pending, buf[:n]...)
 			}
 			sp.mu.Unlock()
 			if leg != nil {
-				if _, werr := leg.Write(buf[:n]); werr != nil {
-					return
+				if _, werr := leg.Write(buf[:n]); werr != nil || err != nil {
+					return nil
 				}
+				return leg
 			}
 		}
 		if err != nil {
-			return
+			return nil
 		}
 	}
 }
@@ -138,14 +151,10 @@ func (sp *splice) attach(leg net.Conn) bool {
 	sp.leg = leg
 	go func() {
 		defer sp.finish()
-		io.CopyBuffer(sp.client, onlyReader{leg}, make([]byte, copyBuffer))
+		copyConn(sp.client, leg)
 	}()
 	return true
 }
-
-// onlyReader hides the connection's WriterTo/ReaderFrom so the copy is the
-// plain read-then-write loop with its fixed buffer.
-type onlyReader struct{ io.Reader }
 
 // finish ends the splice: forgets the ticket if it is still offered, closes
 // both legs, and frees the slot. Safe from any goroutine, any number of times.
