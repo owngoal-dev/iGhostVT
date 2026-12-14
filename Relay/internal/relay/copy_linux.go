@@ -44,8 +44,9 @@ const (
 type kernelPipe struct{ r, w int }
 
 // pipeBytes is the pipe size asked for, and the most one splice moves:
-// 64 pages, at most 1 MiB. A pipe holds one TCP segment a page, so fewer
-// pages would leave each splice a few segments; at least 256 such pipes fit
+// 64 pages, at most 1 MiB. Each page is a slot that takes one fragment of
+// a socket buffer, from a real NIC most often one segment, so fewer pages
+// would leave each splice a few segments; at least 256 such pipes fit
 // the budget whatever the page size, and larger ones measured no faster
 // and would only queue more in the relay when the receiver is the slower
 // side.
