@@ -163,8 +163,11 @@ final class TabManager: ObservableObject {
         return adopt(tab)
     }
 
+    /// Mirrors a session a device holds. The device may end it before this
+    /// tab attaches, so a session gone by then closes the tab rather than
+    /// opening a fresh shell in it.
     func adoptHeldSession(_ sessionID: UInt64) {
-        adoptBatch([makeTab(resume: sessionID)])
+        adoptBatch([makeTab(resume: sessionID, closesIfSessionIsGone: true)])
     }
 
     func reattachReleased(_ sessionID: UInt64) {

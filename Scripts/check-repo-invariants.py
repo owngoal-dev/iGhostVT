@@ -1149,7 +1149,7 @@ def _check_pbxproj_zstd_and_licenses(repo: RepoCache, pbx: str, violations: list
 
 
 def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[str]) -> None:
-    """13. Relay stdlib-only / no TLS termination / scratch image, RelaySplice.forceCancel, MCP NWListener, browser start."""
+    """13. Relay stdlib-only / no TLS termination / scratch image, RelaySplice.forceCancel, MCP NWListener, browser start, host mirror tabs."""
     rule = 'relay-remote-mcp'
 
     # 13a. Relay/go.mod has zero require directives
@@ -1254,6 +1254,27 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
                 f'[{rule}] {rel}:{line}: `RemoteHostDirectory.shared.start(` is forbidden outside '
                 'RemoteAccessView / RemoteHostDirectory (use `startIfPaired()`)'
             )
+
+    # 13g. A host's tab mirroring a device's session closes if that session is gone when it attaches:
+    # the device can end it first, and a tab that reopened would leave a shell nobody asked for.
+    tab_manager_rel = 'iGhostVT/Backend/Session/TabManager.swift'
+    tab_manager_path = repo.root / tab_manager_rel
+    if not tab_manager_path.is_file():
+        violations.append(f'[{rule}] {tab_manager_rel}: file is missing')
+    else:
+        code = repo.swift_code(tab_manager_path)
+        adopt_fn = re.search(r'\bfunc\s+adoptHeldSession\s*\([^)]*\)\s*\{', code)
+        if not adopt_fn:
+            violations.append(f'[{rule}] {tab_manager_rel}: could not locate `adoptHeldSession(_:)`')
+        else:
+            fn_open = code.index('{', adopt_fn.start())
+            fn_end = find_matching_delimiter(code, fn_open, '{', '}')
+            fn_body = code[fn_open : fn_end if fn_end is not None else len(code)]
+            if not re.search(r'\bclosesIfSessionIsGone\s*:\s*true\b', fn_body):
+                violations.append(
+                    f'[{rule}] {tab_manager_rel}:{line_of(code, adopt_fn.start())}: `adoptHeldSession(_:)` must make its tab with '
+                    '`closesIfSessionIsGone: true`, or a device session ended before the tab attaches leaves a fresh shell'
+                )
 
 
 def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]) -> None:
