@@ -113,10 +113,13 @@ struct RemoteOutputWindow {
     mutating func noteSent(total: UInt64, now: UInt64) {
         guard total > sentTotal else { return }
         // Output after ten rounds without holding any back starts from
-        // 1.6's window: the path it was sized for may be gone, and the
-        // first receipt would find the rounds that sized it stale.
+        // 1.6's window and measures the path afresh: the one it was sized
+        // for may be gone, and a shortest round trip that is never
+        // measured again only ever shrinks.
         if let last = rates.last, now &- last.at > 10 * round {
             rates.removeAll()
+            shortestRoundTrip = nil
+            lastReceipt = nil
             target = RemoteAccess.linkWindowByteCount
         }
         if let last = sends.last, now &- last.at < grain || sends.count - sendsStart >= Self.recordLimit {

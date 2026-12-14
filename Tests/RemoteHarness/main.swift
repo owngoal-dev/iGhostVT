@@ -408,6 +408,25 @@ check(
     "output after a minute without any starts at no less than 1.6's rate (\(resumed.map { String(format: "%.1f", $0.0 / 1e6) }.joined(separator: ", ")) MB/s a half second) and is back at the path's within 3 s",
 )
 
+// Floods of 4 s, 2 s apart, as a build log comes: each widens as the first
+// did, however many came before.
+let floods = path(20e6, 0.15, varied: true)
+let floodsLegacy = OutputWindowPath(rate: 20e6, roundTrip: 0.15, legacyDevice: true)
+floodsLegacy.variedFrames = true
+let gains = (0 ..< 8).map { _ in
+    let gain = floods.run(4).throughput / floodsLegacy.run(4).throughput
+    for link in [floods, floodsLegacy] {
+        link.hasOutput = false
+        link.run(2)
+        link.hasOutput = true
+    }
+    return gain
+}
+check(
+    gains.allSatisfy { $0 >= 2.5 },
+    "20 MB/s, 150 ms, eight floods with pauses: each at 2.5× 1.6's rate or more (\(gains.map { String(format: "%.1f", $0) }.joined(separator: ", ")))",
+)
+
 let shorter = path(20e6, 0.15)
 shorter.run(10)
 shorter.roundTrip = 20_000_000
