@@ -92,12 +92,14 @@ final class Shaper: @unchecked Sendable {
         unowned let shaper: Shaper
         private(set) var up: Lane!
         private(set) var down: Lane!
+        private let dial: DispatchSourceTimer
         private var isOver = false
 
         init(client: NWConnection, upstream: NWConnection, shaper: Shaper, handshakeUntil: UInt64) {
             self.client = client
             self.upstream = upstream
             self.shaper = shaper
+            dial = DispatchSource.makeTimerSource(flags: .strict, queue: shaper.queue)
             up = Lane(from: client, to: upstream, splice: self, notBefore: handshakeUntil)
             down = Lane(from: upstream, to: client, splice: self, notBefore: 0)
         }
@@ -128,15 +130,19 @@ final class Shaper: @unchecked Sendable {
                 }
             }
             client.start(queue: shaper.queue)
-            shaper.queue.asyncAfter(deadline: DispatchTime(uptimeNanoseconds: dialAt)) { [weak self] in
+            // Strict: a plain `asyncAfter` that far out can fire a second late.
+            dial.setEventHandler { [weak self] in
                 guard let self, !isOver else { return }
                 upstream.start(queue: shaper.queue)
             }
+            dial.schedule(deadline: DispatchTime(uptimeNanoseconds: dialAt), leeway: .microseconds(50))
+            dial.activate()
         }
 
         func end() {
             guard !isOver else { return }
             isOver = true
+            dial.cancel()
             up.stop()
             down.stop()
             client.cancel()

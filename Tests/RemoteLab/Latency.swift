@@ -588,6 +588,7 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
             }
             attempts += 1
             guard let next = TimedLink.open(loadedDevice) else {
+                say("recover \(run): attempt \(attempts): TLS did not come up")
                 usleep(500_000)
                 continue
             }
@@ -601,6 +602,7 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
             }
             replaced = attach.at
             timed = next
+            say(String(format: "recover %d: attempt %d took the session back, TLS in %.0f ms", run, attempts, next.ready))
         }
         type(on: timed)
         if let echoed = timed.output.arrival(after: max(back, replaced ?? back), within: 0.2) {
