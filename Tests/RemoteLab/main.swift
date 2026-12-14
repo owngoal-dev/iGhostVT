@@ -245,6 +245,19 @@ struct ConnectError: Error {
     var reason: String
 }
 
+/// The relay in `--relay`'s file, dialled at `--via` instead when given
+/// (a proxy in front of it).
+func relayConfiguration() -> RelayConfiguration {
+    guard let data = FileManager.default.contents(atPath: option("relay")),
+          var relay = try? RelayConfiguration(data: data)
+    else { fail("cannot read the relay configuration") }
+    if let via = options["via"], let colon = via.lastIndex(of: ":"), let port = UInt16(via[via.index(after: colon)...]) {
+        relay.host = String(via[..<colon])
+        relay.port = port
+    }
+    return relay
+}
+
 func connect(_ device: LabDevice) -> LabLink {
     switch tryConnect(device) {
     case let .success(link): return link
@@ -263,13 +276,7 @@ func tryConnect(_ device: LabDevice, quiet: Bool = false) -> Result<LabLink, Con
         )
         if !quiet { say("connecting direct to \(direct)") }
     } else {
-        guard let data = FileManager.default.contents(atPath: option("relay")),
-              var relay = try? RelayConfiguration(data: data)
-        else { fail("cannot read the relay configuration") }
-        if let via = options["via"], let colon = via.lastIndex(of: ":"), let port = UInt16(via[via.index(after: colon)...]) {
-            relay.host = String(via[..<colon])
-            relay.port = port
-        }
+        let relay = relayConfiguration()
         link = LabLink(
             to: relay.endpoint,
             hostID: device.hostID,
