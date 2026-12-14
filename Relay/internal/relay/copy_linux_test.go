@@ -5,6 +5,7 @@ package relay
 import (
 	"bytes"
 	"crypto/rand"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -81,29 +82,84 @@ func TestSpliceConnReadsWhenSpliceRefused(t *testing.T) {
 	}
 }
 
-// read(2) steps over a TCP urgent byte and goes on; splice stops at it
-// for good, so the copy reads past it.
+// read(2) steps over a TCP urgent byte and goes on; splice stops at it for
+// good, saying there is nothing to read, or that the source ended. Urgent
+// data after a few bytes, which are read, and after bulk, which is
+// spliced, arriving with the copy waiting, all queued before it looks, or
+// queued with the end.
 func TestSpliceConnStepsOverUrgentData(t *testing.T) {
-	writer, src := tcpPair(t)
-	dst, reader := tcpPair(t)
-	go spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn))
-	writer.Write([]byte("a"))
-	time.Sleep(20 * time.Millisecond)
-	sendUrgent(t, writer, 'b')
-	time.Sleep(20 * time.Millisecond)
-	writer.Write([]byte("cdef"))
-	reader.SetReadDeadline(time.Now().Add(2 * time.Second))
-	var got []byte
-	buf := make([]byte, 64)
-	for len(got) < len("acdef") {
-		n, err := reader.Read(buf)
-		got = append(got, buf[:n]...)
-		if err != nil {
-			t.Fatalf("got %q, then %v", got, err)
+	bulk := make([]byte, 256<<10)
+	rand.Read(bulk)
+	for _, prefix := range []struct {
+		name  string
+		bytes []byte
+	}{
+		{"few", []byte("a")},
+		{"bulk", append(bulk, 'a')},
+	} {
+		for _, tc := range []struct {
+			name          string
+			queued, ended bool
+		}{
+			{name: "arriving"},
+			{name: "queued", queued: true},
+			{name: "queued then ended", queued: true, ended: true},
+		} {
+			t.Run(prefix.name+" "+tc.name, func(t *testing.T) {
+				writer, src := tcpPair(t)
+				dst, reader := tcpPair(t)
+				done := make(chan error, 1)
+				copyAll := func() {
+					err := spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn))
+					dst.(*net.TCPConn).CloseWrite()
+					done <- err
+				}
+				pause := func() {
+					if !tc.queued {
+						time.Sleep(20 * time.Millisecond)
+					}
+				}
+				if !tc.queued {
+					go copyAll()
+				}
+				go func() {
+					writer.Write(prefix.bytes)
+					pause()
+					sendUrgent(t, writer, 'b')
+					pause()
+					writer.Write([]byte("cdef"))
+					if tc.ended {
+						writer.(*net.TCPConn).CloseWrite()
+					}
+				}()
+				if tc.queued {
+					time.Sleep(100 * time.Millisecond)
+					go copyAll()
+				}
+				want := append(append([]byte{}, prefix.bytes...), "cdef"...)
+				reader.SetReadDeadline(time.Now().Add(5 * time.Second))
+				got := make([]byte, 0, len(want))
+				buf := make([]byte, 64<<10)
+				for len(got) < len(want) {
+					n, err := reader.Read(buf)
+					got = append(got, buf[:n]...)
+					if err != nil {
+						t.Fatalf("after %d of %d bytes: %v", len(got), len(want), err)
+					}
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("the bytes differ; last ones %q", got[max(0, len(got)-8):])
+				}
+				if tc.ended {
+					if n, err := reader.Read(buf); n != 0 || err != io.EOF {
+						t.Fatalf("after the bytes: %d, %v", n, err)
+					}
+					if err := <-done; err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
 		}
-	}
-	if string(got) != "acdef" {
-		t.Fatalf("got %q", got)
 	}
 }
 
@@ -183,11 +239,10 @@ func emptySpares(t *testing.T) {
 
 // swapOpenPipe makes new pipes with open for the rest of the test.
 func swapOpenPipe(t *testing.T, open func() (kernelPipe, error)) {
-	saved := openPipe
-	openPipe = open
+	pipeHook.Store(&open)
 	pipeRefusedAt.Store(0)
 	t.Cleanup(func() {
-		openPipe = saved
+		pipeHook.Store(nil)
 		pipeRefusedAt.Store(0)
 	})
 }

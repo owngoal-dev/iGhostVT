@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unsafe"
 )
 
 // On Linux a splice's bytes go from socket to socket through a pipe with
@@ -24,18 +23,21 @@ import (
 // relay with a few dozen idle terminals would move every busy one's bytes
 // 8 KiB at a time.
 //
-// A burst that cannot splice is read into a buffer and written from it, as
-// every copy was before: when no full-size pipe is to be had, when the
-// kernel refuses splice on the socket, and at TCP urgent data, where splice
-// stops for good and read(2) steps over the urgent byte. The buffer, like
-// the pipe, is held only while bytes move.
+// A burst is read into a buffer and written from it, as every copy was
+// before, unless the last one filled the buffer: keystrokes and echoes, most
+// of a terminal's traffic, cost a read and a write and nothing more, and
+// bulk moves in the kernel. Bulk is read too when no full-size pipe is to
+// be had, when the kernel refuses splice on the socket, and at TCP urgent
+// data, where splice stops for good and read(2) steps over the urgent byte.
+// The buffer, like the pipe, is held only while bytes move.
 
 const (
 	// pipeBytes is the pipe size asked for, and the most one splice moves.
 	pipeBytes = 1 << 20
 	// sparePipeCount empty pipes wait for the next burst; more are closed.
 	sparePipeCount = 16
-	// readBytes is the buffer of a burst that does not splice.
+	// readBytes is the buffer of a burst that is read; a read that fills
+	// it, or a splice that moves as much, makes the next one a splice.
 	readBytes = 32 * 1024
 	// pipeRetry is how long no new pipe is tried after one was refused.
 	pipeRetry      = time.Second
@@ -65,7 +67,11 @@ func takePipe() (kernelPipe, bool) {
 	if at := pipeRefusedAt.Load(); at != 0 && time.Since(started)-time.Duration(at) < pipeRetry {
 		return kernelPipe{}, false
 	}
-	p, err := openPipe()
+	open := openPipe
+	if hook := pipeHook.Load(); hook != nil {
+		open = *hook
+	}
+	p, err := open()
 	if err != nil {
 		pipeRefusedAt.Store(max(int64(time.Since(started)), 1))
 		return kernelPipe{}, false
@@ -73,10 +79,13 @@ func takePipe() (kernelPipe, bool) {
 	return p, true
 }
 
+// pipeHook, when set, makes the pipes instead of openPipe; for tests.
+var pipeHook atomic.Pointer[func() (kernelPipe, error)]
+
 // openPipe makes a pipe of pipeBytes. Past the budget the kernel refuses
 // the size, and the pipe it leaves would splice a packet or two at a time,
-// slower than reading, so it is closed instead. A variable for tests.
-var openPipe = func() (kernelPipe, error) {
+// slower than reading, so it is closed instead.
+func openPipe() (kernelPipe, error) {
 	var fds [2]int
 	if err := syscall.Pipe2(fds[:], syscall.O_CLOEXEC|syscall.O_NONBLOCK); err != nil {
 		return kernelPipe{}, err
@@ -136,37 +145,32 @@ func spliceConn(dst, src *net.TCPConn) error {
 		}
 	}()
 	spliceable := true
+	bulk := false // the last transfer filled a buffer
 	for {
 		var n int
 		var moveErr error
 		var buf *[]byte // the burst's bytes when they were read, not spliced
-		woken := false
 		err := in.Read(func(fd uintptr) bool {
-			afterWait := woken
-			woken = true
-			if spliceable && !held {
+			if bulk && spliceable && !held {
 				p, held = takePipe()
 			}
-			if spliceable && held {
+			if bulk && spliceable && held {
 				moved, e := spliceIn(int(fd), p.w)
 				switch {
-				case e == syscall.EAGAIN:
-					// The pipe is empty, so the socket is what has nothing,
-					// unless it woke this read with urgent data that splice
-					// will never pass.
-					p.giveBack()
-					held = false
-					if !afterWait || !atUrgentMark(int(fd)) {
-						return false
-					}
-				case moved <= 0 && refusesSplice(e):
-					p.giveBack()
-					held = false
+				case moved > 0:
+					n, bulk = moved, moved >= readBytes
+					return true
+				case refusesSplice(e):
 					spliceable = false
-				default:
-					n, moveErr = moved, e
+				case e != nil && e != syscall.EAGAIN:
+					moveErr = e
 					return true
 				}
+				// Nothing to splice, the source's end, or TCP urgent data
+				// that splice stops at for good: read says which, and
+				// steps over the urgent byte.
+				p.giveBack()
+				held = false
 			}
 			b := readBuffers.Get().(*[]byte)
 			read, e := readIn(int(fd), *b)
@@ -175,6 +179,7 @@ func spliceConn(dst, src *net.TCPConn) error {
 				return false
 			}
 			buf, n, moveErr = b, read, e
+			bulk = read == len(*b)
 			return true
 		})
 		if err == nil {
@@ -228,13 +233,6 @@ func readIn(socket int, b []byte) (int, error) {
 // it, declining splice on this socket rather than the connection failing.
 func refusesSplice(err error) bool {
 	return err == syscall.EINVAL || err == syscall.ENOSYS || err == syscall.EPERM || err == syscall.EOPNOTSUPP
-}
-
-// atUrgentMark reports whether the socket's next byte is TCP urgent data.
-func atUrgentMark(socket int) bool {
-	var mark int32
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(socket), syscall.SIOCATMARK, uintptr(unsafe.Pointer(&mark)))
-	return errno == 0 && mark != 0
 }
 
 // pump writes the n bytes in the pipe to the socket, waiting while the
