@@ -436,6 +436,13 @@ func legs(of link: RelayLink, on host: FakeHost) -> (parked: Int, joined: Int) {
     #endif
 }
 
+/// Low Power Mode as `link` hears of it; a 1.6 host never does.
+func setLowPowerMode(_ isEnabled: Bool, of link: RelayLink, on host: FakeHost) {
+    #if !LEGACY_HOST
+        host.queue.sync { link.lowPowerModeChanged(isEnabled) }
+    #endif
+}
+
 /// Every host's legs the relay holds, when its status can be asked.
 func relayParkedLegs() -> Int? {
     guard let relayProcess else { return nil }
@@ -778,6 +785,24 @@ if isLegacyHost {
         waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 2 && relayParkedLegs() ?? 2 == 2 },
         "the host parks another in its place",
     )
+
+    // Low Power Mode, like a metered or Low Data path, is no place for
+    // legs that cost keepalives and a dial every few minutes.
+    setLowPowerMode(true, of: link, on: host)
+    check(
+        waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 0 && relayParkedLegs() ?? 0 == 0 },
+        "in Low Power Mode the host lets its parked legs go",
+    )
+    let joinedInLowPower = legs(of: link, on: host).joined
+    let lowPowerClient = Client(hostID: host.relayHostID)
+    check(lowPowerClient.waitReady() && lowPowerClient.roundTrip(64 * 1024).ok, "and clients come by call back")
+    check(legs(of: link, on: host).joined == joinedInLowPower, "joined to no leg")
+    lowPowerClient.close()
+    setLowPowerMode(false, of: link, on: host)
+    check(
+        waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 2 && relayParkedLegs() ?? 2 == 2 },
+        "and parks them again once it is off",
+    )
 } else {
     Thread.sleep(forTimeInterval: 1)
     check(legs(of: link, on: host).parked == 0, "a relay that offers no parking is never asked to park")
@@ -786,6 +811,41 @@ if isLegacyHost {
     fallback.close()
 }
 check(!remoteLog.contains("park"), "nothing about parking is logged")
+
+print("parked legs the host loses first")
+// Each end's keepalive runs on its own clock, so the host can see a leg die
+// before the relay does. The leg it parks in its place then finds the relay
+// still counting the dead one, and is refused as `full` until the relay
+// notices too: parking has to come back after that, not stay off.
+if isExternal || isLegacyHost || !relayOffersParking {
+    print("  skip (\(isExternal ? "this relay's status cannot be asked" : "nothing is parked here"))")
+} else {
+    let otherLegs = relayParkedLegs() ?? 0
+    let strandingLink = StrandingProxy(to: configuration.endpoint)
+    var strandingConfiguration = configuration
+    strandingConfiguration.port = strandingLink.port
+    let strandedHost = FakeHost()
+    let strandedLink = makeLink(strandedHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: strandingConfiguration)
+    check(
+        waitUntil(10 * slowFactor) { legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2 },
+        "a host parks two legs",
+    )
+    strandingLink.strand(keeping: 1) // its control connection came first
+    Thread.sleep(forTimeInterval: 2.5)
+    check(relayParkedLegs() == otherLegs + 2, "they die on its side only, and the relay holds on to them")
+    strandingLink.releaseStranded()
+    check(
+        waitUntil(20 * slowFactor) { legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2 },
+        "once the relay lets them go the host parks two again",
+    )
+    check(!remoteLog.contains("park"), "and says nothing about the refusals on the way")
+    let afterStranding = Client(hostID: strandedHost.relayHostID)
+    check(afterStranding.waitReady() && afterStranding.roundTrip(64 * 1024).ok, "a client then gets through")
+    afterStranding.close()
+    strandedHost.queue.sync { strandedLink.stop() }
+    strandedHost.stop()
+    strandingLink.stop()
+}
 
 print("bursts")
 let burst = (0 ..< 20).map { _ in Client(hostID: host.relayHostID) }

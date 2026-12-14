@@ -52,8 +52,9 @@ final class RelayLink: @unchecked Sendable {
     /// once instead of after a call back, two round trips to the relay
     /// sooner. As many as the registration's hello offers, at most
     /// `maximumParkedLegs`; a relay that offers none (1.6) is never asked,
-    /// and one that refuses is not asked again on this registration. Every
-    /// leg ends with the registration.
+    /// one that is full is asked again later, and one that refuses this
+    /// host's signature is not asked again on this registration. Every leg
+    /// ends with the registration.
     private static let maximumParkedLegs = 2
     private var parkedLegTarget = 0
     /// Dialling, waiting for the relay's answer, or parked; by a number of
@@ -74,6 +75,17 @@ final class RelayLink: @unchecked Sendable {
 
     private(set) var joinedLegCount = 0
 
+    /// Parked legs cost keepalives and a dial every few minutes: none on a
+    /// metered or Low Data path, or in Low Power Mode, where app
+    /// connections are called back for as before parking. The path counts
+    /// as metered until the monitor's first report.
+    private var isPathFrugal = true
+    private var isLowPowerMode = false
+    private var powerObserver: (any NSObjectProtocol)?
+    private var mayPark: Bool {
+        !isPathFrugal && !isLowPowerMode
+    }
+
     let spliceQueue = DispatchQueue(label: "wiki.qaq.ighostvt.remote.relay", qos: .userInitiated)
 
     init(service: any RelayLinkHost, configuration: RelayConfiguration, hostKey: Data) throws {
@@ -88,6 +100,16 @@ final class RelayLink: @unchecked Sendable {
             self?.pathChanged(path)
         }
         pathMonitor.start(queue: queue)
+        isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        powerObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: nil,
+        ) { [weak self] _ in
+            guard let self else { return }
+            let isEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+            queue.async { self.lowPowerModeChanged(isEnabled) }
+        }
         connect()
     }
 
@@ -95,6 +117,9 @@ final class RelayLink: @unchecked Sendable {
         isStopped = true
         generation += 1
         pathMonitor.cancel()
+        if let powerObserver {
+            NotificationCenter.default.removeObserver(powerObserver)
+        }
         heartbeat?.cancel()
         heartbeat = nil
         control?.close()
@@ -290,11 +315,14 @@ final class RelayLink: @unchecked Sendable {
             ? path.availableInterfaces.map(\.name).joined(separator: ",")
             : "unsatisfied"
         defer { lastPathSignature = signature }
+        // With no path at all the last one's terms stand.
+        let isFrugal = path.status == .satisfied ? path.isExpensive || path.isConstrained : isPathFrugal
         guard let previous = lastPathSignature, previous != signature, path.status == .satisfied,
               !isStopped, state != .conflict, state != .versionMismatch
-        else { return }
+        else { return parkingConditionsChanged(isPathFrugal: isFrugal) }
         RemoteLog.log("network changed, registering with the relay again")
         retryDelay = 1
+        isPathFrugal = isFrugal
         connect()
     }
 
@@ -384,8 +412,27 @@ final class RelayLink: @unchecked Sendable {
 // MARK: - Parked legs
 
 extension RelayLink {
+    /// Low Power Mode turned on or off.
+    func lowPowerModeChanged(_ isEnabled: Bool) {
+        parkingConditionsChanged(isLowPowerMode: isEnabled)
+    }
+
+    /// Lets the parked legs go when parking stops being worth it, and parks
+    /// again when it is.
+    private func parkingConditionsChanged(isPathFrugal: Bool? = nil, isLowPowerMode: Bool? = nil) {
+        let mayParkBefore = mayPark
+        self.isPathFrugal = isPathFrugal ?? self.isPathFrugal
+        self.isLowPowerMode = isLowPowerMode ?? self.isLowPowerMode
+        guard mayPark != mayParkBefore else { return }
+        if mayPark {
+            parkLegs(generation: generation)
+        } else {
+            closeParkedLegs()
+        }
+    }
+
     private func parkLegs(generation: Int) {
-        while generation == self.generation, state == .registered, !isParkRetryScheduled,
+        while generation == self.generation, state == .registered, mayPark, !isParkRetryScheduled,
               parkedLegs.count < parkedLegTarget
         {
             lastParkedLeg += 1
@@ -423,6 +470,11 @@ extension RelayLink {
                 return retryParking(generation: generation)
             }
             parkRetryDelay = 1
+        case .refused("full"), .refused("invalid"):
+            // Slots the relay has not yet seen freed (its keepalive can
+            // notice a dead leg after the host's did), or a registration it
+            // has not caught up with: both pass.
+            return retryParking(generation: generation)
         case let .refused(reason):
             parkedLegTarget = 0
             RemoteLog.log("relay: refused a parked connection (\(reason)); app connections wait for a call back")
@@ -458,12 +510,18 @@ extension RelayLink {
         }
     }
 
+    /// The registration ended: its legs go, and the next one's hello says
+    /// how many to park.
     private func dropParkedLegs() {
-        let legs = parkedLegs.values
-        parkedLegs.removeAll()
+        closeParkedLegs()
         parkedLegTarget = 0
         parkRetryDelay = 1
         isParkRetryScheduled = false
+    }
+
+    private func closeParkedLegs() {
+        let legs = parkedLegs.values
+        parkedLegs.removeAll()
         for leg in legs {
             leg.close()
         }
