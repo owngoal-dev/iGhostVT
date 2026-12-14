@@ -1,3 +1,3 @@
 module github.com/owngoal-dev/iGhostVT/Relay
 
-go 1.25
+go 1.27
