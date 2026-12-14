@@ -193,6 +193,6 @@ built and tested for that commit.
 
 ```sh
 docker build -t ighostvt-relay Relay
-# or, without Docker (Go 1.25 or newer, standard library only):
+# or, without Docker (Go 1.27 or newer, standard library only):
 cd Relay && go test ./... && go build ./cmd/ighostvt-relay
 ```
