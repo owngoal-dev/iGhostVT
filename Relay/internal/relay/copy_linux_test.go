@@ -38,7 +38,7 @@ func TestQuietSplicesHoldNoPipes(t *testing.T) {
 // Many pipes' worth, to a reader that starts late enough for the sockets
 // to fill and the pump to wait, then the source's end.
 func TestSpliceConnMovesEverything(t *testing.T) {
-	moveAll(t, 24*pipeBytes+12345)
+	moveAll(t, 24<<20+12345)
 }
 
 // A copy that spliced bulk gives its pipe back before it waits, however
@@ -98,7 +98,7 @@ func TestSpliceConnGivesBackItsPipeWhenQuiet(t *testing.T) {
 func TestSpliceConnReadsWithoutPipes(t *testing.T) {
 	emptySpares(t)
 	swapOpenPipe(t, func() (kernelPipe, error) { return kernelPipe{}, errSmallPipe })
-	moveAll(t, 4*pipeBytes+12345)
+	moveAll(t, 4<<20+12345)
 	if n := len(sparePipes); n != 0 {
 		t.Fatalf("%d pipes kept", n)
 	}
@@ -128,7 +128,7 @@ func TestSpliceConnReadsWhenSpliceRefused(t *testing.T) {
 		}
 		return kernelPipe{r: r, w: w}, nil
 	})
-	moveAll(t, 4*pipeBytes+12345)
+	moveAll(t, 4<<20+12345)
 	if opened != 1 {
 		t.Fatalf("splice tried with %d pipes", opened)
 	}
@@ -261,7 +261,7 @@ func moveAll(t *testing.T, size int) {
 func TestSpliceConnEndsWhenClosed(t *testing.T) {
 	writer, src := tcpPair(t)
 	dst, _ := tcpPair(t)
-	go writer.Write(make([]byte, 16*pipeBytes))
+	go writer.Write(make([]byte, 16<<20))
 	done := make(chan error, 1)
 	go func() { done <- spliceConn(dst.(*net.TCPConn), src.(*net.TCPConn)) }()
 	time.Sleep(100 * time.Millisecond)

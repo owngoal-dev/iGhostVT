@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -19,10 +20,10 @@ import (
 // source has bytes and given back once they are written, so a quiet
 // connection, a terminal left open, holds neither. io.Copy would splice
 // too, but it keeps a 1 MiB pipe for the connection's whole life; pipes
-// come out of a per-user budget (fs.pipe-user-pages-soft, 64 MiB, shared
-// with every process of the same uid), and past it the kernel hands out
-// 8 KiB pipes, so a relay with a few dozen idle terminals would move every
-// busy one's bytes 8 KiB at a time.
+// come out of a per-user budget (fs.pipe-user-pages-soft, 16384 pages,
+// shared with every process of the same uid), and past it the kernel hands
+// out two-page pipes, so a relay with a few dozen idle terminals would move
+// every busy one's bytes a few KiB at a time.
 //
 // A burst is read unless the last transfer filled the read buffer. Bulk is
 // read too when no full-size pipe is to be had, when the kernel refuses
@@ -30,10 +31,6 @@ import (
 // and read(2) steps over the urgent byte.
 
 const (
-	// pipeBytes is the pipe size asked for, and the most one splice moves:
-	// 256 such pipes fit the budget, and larger ones measured no faster and
-	// would only queue more in the relay when the receiver is the slower side.
-	pipeBytes = 256 << 10
 	// sparePipeCount empty pipes wait for the next burst; more are closed.
 	sparePipeCount = 16
 	// readBytes is the buffer of a burst that is read; a read that fills
@@ -45,6 +42,14 @@ const (
 )
 
 type kernelPipe struct{ r, w int }
+
+// pipeBytes is the pipe size asked for, and the most one splice moves:
+// 64 pages, at most 1 MiB. A pipe holds one TCP segment a page, so fewer
+// pages would leave each splice a few segments; at least 256 such pipes fit
+// the budget whatever the page size, and larger ones measured no faster
+// and would only queue more in the relay when the receiver is the slower
+// side.
+var pipeBytes = min(64*os.Getpagesize(), 1<<20)
 
 var (
 	sparePipes  = make(chan kernelPipe, sparePipeCount)
@@ -91,8 +96,8 @@ func openPipe() (kernelPipe, error) {
 		return kernelPipe{}, err
 	}
 	p := kernelPipe{r: fds[0], w: fds[1]}
-	size, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(p.r), syscall.F_SETPIPE_SZ, pipeBytes)
-	if errno != 0 || size < pipeBytes {
+	size, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(p.r), syscall.F_SETPIPE_SZ, uintptr(pipeBytes))
+	if errno != 0 || int(size) < pipeBytes {
 		p.close()
 		return kernelPipe{}, errSmallPipe
 	}

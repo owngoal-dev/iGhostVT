@@ -564,30 +564,51 @@ func TestSpliceClientSendsThroughAccept(t *testing.T) {
 	hs := h.register(hostA, key, "")
 	client, sent := h.client(strings.ToLower(hostA)+".", nil)
 	m := hs.incoming(t)
-	stream := randomBytes(t, 2<<20)
-	const small, smallWrites = 64, 64
+	const small = 16 // at 16 B/ms the held bytes pass PendingBytes after 4 s
+	bulk := randomBytes(t, 2<<20)
+	accepted := make(chan struct{})
+	written := make(chan []byte, 1)
 	go func() {
-		for i := range smallWrites {
-			if _, err := client.Write(stream[i*small : (i+1)*small]); err != nil {
+		// Small writes until the host has accepted, then bulk.
+		var stream []byte
+		for i := 0; ; i++ {
+			b := bytes.Repeat([]byte{byte(i)}, small)
+			if _, err := client.Write(b); err != nil {
+				written <- nil
 				return
 			}
-			time.Sleep(time.Millisecond)
+			stream = append(stream, b...)
+			select {
+			case <-accepted:
+			case <-time.After(time.Millisecond):
+				continue
+			}
+			break
 		}
-		client.Write(stream[small*smallWrites:])
+		if _, err := client.Write(bulk); err != nil {
+			written <- nil
+			return
+		}
+		client.(*net.TCPConn).CloseWrite()
+		written <- append(stream, bulk...)
 	}()
 	time.Sleep(10 * time.Millisecond)
 	leg, a := h.accept(m.Ticket, key)
+	close(accepted)
 	if !a.OK {
 		t.Fatalf("%+v", a)
 	}
-	want := append(append([]byte{}, sent...), stream...)
-	got := make([]byte, len(want))
 	leg.SetReadDeadline(time.Now().Add(30 * time.Second))
-	if _, err := io.ReadFull(leg, got); err != nil {
+	got, err := io.ReadAll(leg)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatal("the host got different bytes")
+	stream := <-written
+	if stream == nil {
+		t.Fatal("the client could not write")
+	}
+	if want := append(append([]byte{}, sent...), stream...); !bytes.Equal(got, want) {
+		t.Fatalf("the host got %d bytes, not the %d sent, or not in order", len(got), len(want))
 	}
 }
 
