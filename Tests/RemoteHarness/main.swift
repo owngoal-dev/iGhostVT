@@ -384,7 +384,7 @@ seventeen.stateRefusal(in: refusalReply)
 check(
     RemoteRelease.Statement(refusalReply) == RemoteRelease.Statement(version: "1.7.0", line: "1.7.0", floor: "1.6.0")
         && RemoteAccess.wireSpelling(of: "1.7.2") == "1.7.0",
-    "a refusal states the real line, which a 1.6 app updating a Mac to it waits for",
+    "a refusal states the host's own line in appVersion, which an app that updated that host compares (HostUpdateBatch)",
 )
 
 // Later lines: the newer of two devices decides how far back it reaches.
