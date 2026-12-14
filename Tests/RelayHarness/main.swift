@@ -718,9 +718,15 @@ check(!nobody.waitReady(), "an unregistered host id goes nowhere")
 check(Date().timeIntervalSince(nobodyStart) < 5 * slowFactor, "and says so at once, not after a timeout")
 
 print("bursts")
-let burst = (0 ..< 12).map { _ in Client(hostID: host.relayHostID) }
-check(burst.map { $0.waitReady(20) }.allSatisfy { $0 }, "twelve clients at once all get through (call backs wait their turn)")
+let burst = (0 ..< 20).map { _ in Client(hostID: host.relayHostID) }
+check(burst.map { $0.waitReady(20 * slowFactor) }.allSatisfy { $0 }, "twenty clients at once all get through (call backs past sixteen wait their turn)")
 burst.forEach { $0.close() }
+
+// Loopback hides Nagle (macOS acknowledges at once), so no timing here
+// would catch it coming back on the splice's hop into the relay listener;
+// its parameters can.
+let loopbackTCP = RelaySplice.loopbackParameters().defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options
+check(loopbackTCP?.noDelay == true, "the splice into the relay listener sends small writes at once, without Nagle")
 
 print("bursts over a slow link")
 // Tabs restored together, 75 ms between the app and the relay and 75 ms
@@ -736,7 +742,7 @@ if isExternal {
     slowConfiguration.port = slowLink.port
     let slowHost = FakeHost(gatesHandshakes: true)
     let slowHostLink = makeLink(slowHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: slowConfiguration)
-    check(waitUntil(10) { state(of: slowHostLink, on: slowHost) == .registered }, "a host registers over it")
+    check(waitUntil(10 * slowFactor) { state(of: slowHostLink, on: slowHost) == .registered }, "a host registers over it")
     let roundTrip = 4 * slowLink.oneWay * 1000
     for count in [1, 10, 16, 20] {
         guard let times = burst(count, to: slowHost, through: slowLink) else {
@@ -752,7 +758,7 @@ if isExternal {
             // the first; together, they differ only by the round trip the
             // TLS session cache saves the one that resumes a session.
             let spread = times.last! - times.first!
-            check(spread < 3 * roundTrip, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
+            check(spread < 3 * roundTrip * slowFactor, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
         }
         _ = waitUntil(10) { slowHost.queue.sync { slowHost.open } == 0 }
     }
