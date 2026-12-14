@@ -261,7 +261,7 @@ private final class TimedLink {
         if let exporter = RemoteTLS.exporterSecret(of: link.frames.connection) {
             xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceID, device.deviceID)
             xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceName, "Remote Lab")
-            xpc_dictionary_set_string(hello, iGhostVTWireKey.appVersion, wireVersion)
+            RemoteRelease.state(release, in: hello)
             xpc_dictionary_set_uint64(hello, iGhostVTWireKey.received, 0)
             if compress {
                 RemoteFrameCompression.offer(in: hello)
@@ -1003,7 +1003,7 @@ func runLatency() -> Int32 {
         shaper = added
     }
     settleOnInterrupt()
-    say("latency: \(label) version \(wireVersion) pipeline \(pipeline ? 1 : 0) compress \(compress ? 1 : 0)")
+    say("latency: \(label) version \(release?.line.version ?? RemoteAccess.unknownVersion) pipeline \(pipeline ? 1 : 0) compress \(compress ? 1 : 0)")
     var status: Int32 = 0
     for measure in measures {
         let ok: Bool

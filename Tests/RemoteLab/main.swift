@@ -59,11 +59,9 @@ func endpoint(_ text: String) -> NWEndpoint {
     return .hostPort(host: NWEndpoint.Host(String(text[..<colon])), port: NWEndpoint.Port(rawValue: port)!)
 }
 
-/// What the device says it runs: `x.y.0`, as `RemoteAccess.wireVersion`.
-let wireVersion: String = {
-    let parts = (options["version"] ?? "1.4.0").split(separator: ".")
-    return parts.count >= 2 ? "\(parts[0]).\(parts[1]).0" : "1.4.0"
-}()
+/// What the device runs (`--version`), stated as the app states its own
+/// (`RemoteRelease.state(in:)`).
+let release = RemoteRelease(version: options["version"] ?? "1.4.0")
 
 // MARK: - Device state
 
@@ -315,7 +313,7 @@ func tryConnect(_ device: LabDevice, quiet: Bool = false) -> Result<LabLink, Con
     }
     xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceID, device.deviceID)
     xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceName, "Remote Lab")
-    xpc_dictionary_set_string(hello, iGhostVTWireKey.appVersion, wireVersion)
+    RemoteRelease.state(release, in: hello)
     if ProcessInfo.processInfo.environment["REMOTE_LAB_NO_RECEIPTS"] == nil {
         xpc_dictionary_set_uint64(hello, iGhostVTWireKey.received, 0)
     }
@@ -352,7 +350,7 @@ func pair() {
     let start = message(.pairStart)
     xpc_dictionary_set_string(start, iGhostVTWireKey.deviceID, deviceID)
     xpc_dictionary_set_string(start, iGhostVTWireKey.deviceName, options["name"] ?? "Remote Lab")
-    xpc_dictionary_set_string(start, iGhostVTWireKey.appVersion, wireVersion)
+    RemoteRelease.state(release, in: start)
     setData(try! exchange.makeShare(), iGhostVTWireKey.share, in: start)
     guard let answer = link.request(start), code(of: answer) == .success,
           let share = data(iGhostVTWireKey.share, in: answer),

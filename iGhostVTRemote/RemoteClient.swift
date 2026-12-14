@@ -206,7 +206,7 @@ final class RemoteClient {
         let operation = iGhostVTOperation(rawValue: xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation))
         switch mode {
         case .handshaking:
-            if operation == .hello || operation == .pairStart, !isSameVersion(object, tag: header.tag) {
+            if operation == .hello || operation == .pairStart, !isConnectableRelease(object, tag: header.tag) {
                 return
             }
             switch operation {
@@ -261,19 +261,23 @@ final class RemoteClient {
         }
     }
 
-    /// Enforces matching release lines (`RemoteAccess.isCompatible`) on `hello` and `pairStart`.
-    private func isSameVersion(_ message: xpc_object_t, tag: UInt64) -> Bool {
-        let theirs = RemoteXPC.string(iGhostVTWireKey.appVersion, in: message)
-        guard !RemoteAccess.isCompatible(theirs) else { return true }
-        RemoteLog.log("refused \(address): it runs iGhostVT \(theirs ?? "older than 1.4"), this host \(RemoteAccess.appVersion)")
-        reply(
-            .unsupportedVersion,
-            tag: tag,
-            message: "The other device runs iGhostVT \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both devices to the same version to connect.",
-        ) {
-            xpc_dictionary_set_string($0, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
+    /// Refuses a `hello` or `pairStart` from a release this host does not
+    /// connect to (`RemoteRelease`).
+    private func isConnectableRelease(_ message: xpc_object_t, tag: UInt64) -> Bool {
+        let statement = RemoteRelease.Statement(message)
+        guard let release = RemoteRelease.current, let reported = release.refusal(of: statement) else { return true }
+        let text = switch release.shortfall(reported: reported) {
+        case let .theirs(needed):
+            "This device needs iGhostVT \(needed.name) or later to connect."
+        case let .ours(needed):
+            "The other device needs iGhostVT \(needed.name) or later."
         }
-        close(reason: "different iGhostVT version")
+        let theirs = statement.line ?? statement.version ?? "older than 1.4"
+        RemoteLog.log("refused \(address): it runs iGhostVT \(theirs), this host \(RemoteAccess.appVersion)")
+        reply(.unsupportedVersion, tag: tag, message: text) {
+            release.stateRefusal(in: $0)
+        }
+        close(reason: "incompatible iGhostVT version")
         return false
     }
 

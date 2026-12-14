@@ -7,7 +7,7 @@ import Foundation
 
 /// Release ordering for update checks: marketing version (`x.y.z`) then build number.
 /// Tags without a build suffix (`v1.6.43`) parse as build 0 so `x.y.z-build` sorts newer.
-/// Distinct from `RemoteAccess.wireVersion`, which compares major.minor only.
+/// Distinct from `RemoteRelease`, which compares release lines (major.minor) only.
 struct ReleaseVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
     /// The marketing version's three numbers.
     let components: [Int]

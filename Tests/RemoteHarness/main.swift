@@ -306,27 +306,121 @@ let direct = RemoteFrameConnectionTests.directParameters()
 check(direct.service && direct.local, "a direct connection keeps off tunnels and cellular")
 check(!direct.relay, "a connection to the relay may go any way the system routes it")
 
+print("release lines")
+// `RemoteRelease`: who connects to whom across releases. A device up to
+// 1.7.0-462 states `appVersion` alone and accepts only its own line or
+// `unknownVersion` (its `isCompatible`, as `legacyAccepts` has it here).
+typealias Line = RemoteRelease.Line
+
+func legacyAccepts(_ stated: String?, own: String) -> Bool {
+    guard let stated else { return false }
+    return stated == own || stated == RemoteAccess.unknownVersion || (Line(stated) != nil && Line(stated) == Line(own))
+}
+
+func statement(_ release: RemoteRelease) -> RemoteRelease.Statement {
+    let message = xpc_dictionary_create(nil, nil, 0)
+    release.state(in: message)
+    return RemoteRelease.Statement(message)
+}
+
+let seventeen = RemoteRelease(version: "1.7.0")!
 check(
-    RemoteAccess.isCompatible("1.4.0", with: "1.4.1") && RemoteAccess.isCompatible("1.4.3", with: "1.4.0"),
-    "patch releases of one line talk to each other",
+    seventeen.floor == RemoteRelease.compatibilityFloor && seventeen.line == Line(major: 1, minor: 7),
+    "1.7 reaches back to the 1.6 line",
 )
 check(
-    !RemoteAccess.isCompatible("1.5.0", with: "1.4.1") && !RemoteAccess.isCompatible("2.4.0", with: "1.4.0"),
-    "another minor or major does not",
+    RemoteRelease(version: "1.7.3") == seventeen && Line("1.7.0-462") == seventeen.line,
+    "a patch or a build of a line is that line",
 )
 check(
-    !RemoteAccess.isCompatible("", with: "1.4.1") && !RemoteAccess.isCompatible(nil, with: "1.4.1"),
-    "nor a device too old to say its version",
+    RemoteRelease(version: RemoteAccess.unknownVersion) == nil && RemoteRelease.current == nil,
+    "a build without a version (this harness) has no release, and refuses no one",
+)
+for legacy in ["1.6.0", "1.7.0"] {
+    check(
+        seventeen.refusal(of: RemoteRelease.Statement(version: legacy)) == nil,
+        "1.7 connects to a device that states \(legacy) alone",
+    )
+}
+
+for own in ["1.6.0", "1.6.44", "1.7.0"] {
+    check(
+        legacyAccepts(seventeen.statedVersion, own: own),
+        "and states what one running \(own) accepts (\(seventeen.statedVersion))",
+    )
+}
+
+check(
+    !legacyAccepts(seventeen.line.version, own: "1.6.44") && !legacyAccepts("1.6.0", own: "1.7.0"),
+    "which neither its line nor its floor would be",
 )
 check(
-    RemoteAccess.isCompatible("1.3.0", with: RemoteAccess.unknownVersion) && RemoteAccess.isCompatible(RemoteAccess.unknownVersion, with: "1.4.1"),
-    "a side that does not know its own version is not checked",
+    seventeen.refusal(of: RemoteRelease.Statement(version: "1.5.0")) == "1.5.0"
+        && seventeen.refusal(of: RemoteRelease.Statement(version: "1.4.0", line: "garbage", floor: "1.4.0")) == "1.4.0",
+    "1.7 refuses 1.5 and older, reporting the line they state",
 )
 check(
-    RemoteAccess.wireSpelling(of: "1.4.1") == "1.4.0" && RemoteAccess.wireSpelling(of: RemoteAccess.unknownVersion) == RemoteAccess.unknownVersion,
-    "a patch release tells other devices its line with patch 0, which 1.4.0's whole-string check accepts",
+    seventeen.refusal(of: RemoteRelease.Statement(version: nil)) == ""
+        && seventeen.refusal(of: RemoteRelease.Statement(version: "")) == "",
+    "and a device too old to state a version",
 )
-check(RemoteAccess.lineDescription("1.4.1") == "1.4", "a mismatch names the release line")
+check(
+    seventeen.shortfall(reported: "1.5.0") == .theirs(Line(major: 1, minor: 6))
+        && seventeen.shortfall(reported: "") == .theirs(Line(major: 1, minor: 6)),
+    "the device refused needs 1.6 or later",
+)
+check(
+    seventeen.refusal(of: RemoteRelease.Statement(version: RemoteAccess.unknownVersion)) == nil,
+    "a device that does not know its version is not judged",
+)
+let restated = statement(seventeen)
+check(
+    restated == RemoteRelease.Statement(version: RemoteAccess.unknownVersion, line: "1.7.0", floor: "1.6.0"),
+    "1.7 states its line and floor apart from appVersion",
+)
+check(seventeen.refusal(of: restated) == nil, "and two 1.7 devices connect")
+let refusalReply = xpc_dictionary_create(nil, nil, 0)
+seventeen.stateRefusal(in: refusalReply)
+check(
+    RemoteRelease.Statement(refusalReply) == RemoteRelease.Statement(version: "1.7.0", line: "1.7.0", floor: "1.6.0")
+        && RemoteAccess.wireSpelling(of: "1.7.2") == "1.7.0",
+    "a refusal states the real line, which a 1.6 app updating a Mac to it waits for",
+)
+
+// Later lines: the newer of two devices decides how far back it reaches.
+print("later release lines")
+let eighteen = RemoteRelease(floor: Line(major: 1, minor: 7), line: Line(major: 1, minor: 8))
+check(
+    eighteen.statedVersion == "1.7.0" && legacyAccepts(eighteen.statedVersion, own: "1.7.0")
+        && !legacyAccepts(eighteen.statedVersion, own: "1.6.44"),
+    "a 1.8 that reaches back to 1.7 states 1.7.0: 1.7.0-462 accepts it, 1.6 does not",
+)
+check(
+    seventeen.refusal(of: statement(eighteen)) == nil && eighteen.refusal(of: restated) == nil,
+    "and it and 1.7 connect, each way",
+)
+check(
+    eighteen.refusal(of: RemoteRelease.Statement(version: "1.6.0")) == "1.6.0",
+    "while it refuses 1.6",
+)
+let nineteen = RemoteRelease(floor: Line(major: 1, minor: 8), line: Line(major: 1, minor: 9))
+check(
+    seventeen.refusal(of: statement(nineteen)) == "1.9.0"
+        && seventeen.shortfall(reported: "1.9.0") == .ours(Line(major: 1, minor: 9)),
+    "1.7 meeting a 1.9 that reaches back to 1.8 says this device needs 1.9",
+)
+check(
+    nineteen.refusal(of: restated) == "1.7.0" && nineteen.shortfall(reported: "1.7.0") == .theirs(Line(major: 1, minor: 8)),
+    "and the 1.9 says the other needs 1.8",
+)
+check(
+    nineteen.statedVersion == "1.8.0" && !legacyAccepts(nineteen.statedVersion, own: "1.7.0"),
+    "a device up to 1.7.0-462 refuses it, as it should",
+)
+check(
+    seventeen.refusal(of: RemoteRelease.Statement(version: "1.6.0", line: "1.6.0", floor: "1.9.0")) == nil,
+    "a line and floor out of order are not believed: appVersion is read instead",
+)
 
 print("output window")
 // `RemoteOutputWindow` on simulated paths (OutputWindowPath.swift), each

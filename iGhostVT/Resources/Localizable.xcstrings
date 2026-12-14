@@ -22951,169 +22951,86 @@
         }
       }
     },
-    "Needs update: %1$@ there, %2$@ here" : {
-      "comment" : "Under a device whose iGhostVT differs; %1$@ its version, %2$@ this device's",
+    "Needs iGhostVT %@ or later" : {
+      "comment" : "Under a device too old to connect; %@ is the oldest version this device connects to",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يحتاج إلى تحديث: %1$@ هناك، و%2$@ هنا"
+            "value" : "يحتاج إلى iGhostVT %@ أو أحدث"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update nötig: dort %1$@, hier %2$@"
+            "value" : "Benötigt iGhostVT %@ oder neuer"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs update: %1$@ there, %2$@ here"
+            "value" : "Needs iGhostVT %@ or later"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Requiere actualización: %1$@ allí, %2$@ aquí"
+            "value" : "Necesita iGhostVT %@ o posterior"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mise à jour requise : %1$@ là-bas, %2$@ ici"
+            "value" : "Nécessite iGhostVT %@ ou version ultérieure"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiornamento necessario: %1$@ lì, %2$@ qui"
+            "value" : "Richiede iGhostVT %@ o versioni successive"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アップデートが必要：相手 %1$@、こちら %2$@"
+            "value" : "iGhostVT %@以降が必要"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "업데이트 필요: 상대 %1$@, 이 기기 %2$@"
+            "value" : "iGhostVT %@ 이상 필요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Precisa de atualização: %1$@ lá, %2$@ aqui"
+            "value" : "Precisa do iGhostVT %@ ou posterior"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нужно обновление: там %1$@, здесь %2$@"
+            "value" : "Требуется iGhostVT %@ или новее"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cần cập nhật: bên đó %1$@, bên này %2$@"
+            "value" : "Cần iGhostVT %@ trở lên"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要更新：对方 %1$@，本机 %2$@"
+            "value" : "需要 iGhostVT %@ 或更高版本"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要更新：對方 %1$@，本機 %2$@"
-          }
-        }
-      }
-    },
-    "Needs update: older version" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يحتاج إلى تحديث: إصدار أقدم"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update nötig: ältere Version"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Needs update: older version"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Requiere actualización: versión anterior"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mise à jour requise : ancienne version"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aggiornamento necessario: versione precedente"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アップデートが必要：古いバージョン"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "업데이트 필요: 이전 버전"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Precisa de atualização: versão mais antiga"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нужно обновление: старая версия"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cần cập nhật: phiên bản cũ hơn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要更新：较旧版本"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要更新：較舊版本"
+            "value" : "需要 iGhostVT %@ 或以上版本"
           }
         }
       }
@@ -37973,170 +37890,86 @@
         }
       }
     },
-    "The other device runs an older version of iGhostVT, and this device runs %@. Update both to the same version to connect." : {
-      "comment" : "%@ is this device's version",
+    "The other device needs iGhostVT %@ or later." : {
+      "comment" : "%@ is the oldest version this device connects to",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يعمل الجهاز الآخر بإصدار أقدم من iGhostVT، ويعمل هذا الجهاز بالإصدار %@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+            "value" : "يحتاج الجهاز الآخر إلى iGhostVT %@ أو أحدث."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das andere Gerät verwendet eine ältere Version von iGhostVT, dieses Gerät %@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+            "value" : "Das andere Gerät benötigt iGhostVT %@ oder neuer."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The other device runs an older version of iGhostVT, and this device runs %@. Update both to the same version to connect."
+            "value" : "The other device needs iGhostVT %@ or later."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El otro dispositivo usa una versión anterior de iGhostVT y este usa la %@. Actualiza ambos a la misma versión para conectarte."
+            "value" : "El otro dispositivo necesita iGhostVT %@ o posterior."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’autre appareil utilise une version plus ancienne d’iGhostVT, et celui-ci la version %@. Mettez-les à jour vers la même version pour vous connecter."
+            "value" : "L’autre appareil nécessite iGhostVT %@ ou version ultérieure."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’altro dispositivo usa una versione precedente di iGhostVT e questo la %@. Aggiorna entrambi alla stessa versione per collegarti."
+            "value" : "L’altro dispositivo richiede iGhostVT %@ o versioni successive."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "もう一方のデバイスは古いバージョンのiGhostVTを使っていて、このデバイスは%@です。接続するには両方を同じバージョンにアップデートしてください。"
+            "value" : "もう一方のデバイスにはiGhostVT %@以降が必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 기기는 이전 버전의 iGhostVT를, 이 기기는 %@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+            "value" : "다른 기기에는 iGhostVT %@ 이상이 필요합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O outro dispositivo usa uma versão mais antiga do iGhostVT e este usa a %@. Atualize os dois para a mesma versão para conectar."
+            "value" : "O outro dispositivo precisa do iGhostVT %@ ou posterior."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На другом устройстве стоит более старая версия iGhostVT, а на этом — %@. Обновите оба до одной версии, чтобы подключиться."
+            "value" : "Для другого устройства требуется iGhostVT %@ или новее."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thiết bị kia chạy phiên bản iGhostVT cũ hơn, còn thiết bị này chạy %@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+            "value" : "Thiết bị kia cần iGhostVT %@ trở lên."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "另一台设备运行的是较旧版本的 iGhostVT，本机运行的是 %@。请将两台设备更新到同一版本后再连接。"
+            "value" : "另一台设备需要 iGhostVT %@ 或更高版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "另一台裝置執行的是較舊版本的 iGhostVT，本機執行的是 %@。請將兩台裝置更新至同一版本後再連線。"
-          }
-        }
-      }
-    },
-    "The other device runs iGhostVT %1$@, and this device runs %2$@. Update both to the same version to connect." : {
-      "comment" : "%1$@ is the other device's version, %2$@ this device's",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعمل الجهاز الآخر بإصدار iGhostVT %1$@، ويعمل هذا الجهاز بالإصدار %2$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das andere Gerät verwendet iGhostVT %1$@, dieses Gerät %2$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The other device runs iGhostVT %1$@, and this device runs %2$@. Update both to the same version to connect."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El otro dispositivo usa iGhostVT %1$@ y este usa la %2$@. Actualiza ambos a la misma versión para conectarte."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’autre appareil utilise iGhostVT %1$@, et celui-ci la version %2$@. Mettez-les à jour vers la même version pour vous connecter."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’altro dispositivo usa iGhostVT %1$@ e questo la %2$@. Aggiorna entrambi alla stessa versione per collegarti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "もう一方のデバイスはiGhostVT %1$@、このデバイスは%2$@です。接続するには両方を同じバージョンにアップデートしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 기기는 iGhostVT %1$@, 이 기기는 %2$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O outro dispositivo usa o iGhostVT %1$@ e este usa a %2$@. Atualize os dois para a mesma versão para conectar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На другом устройстве стоит iGhostVT %1$@, а на этом — %2$@. Обновите оба до одной версии, чтобы подключиться."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thiết bị kia chạy iGhostVT %1$@, còn thiết bị này chạy %2$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "另一台设备运行的是 iGhostVT %1$@，本机运行的是 %2$@。请将两台设备更新到同一版本后再连接。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "另一台裝置執行的是 iGhostVT %1$@，本機執行的是 %2$@。請將兩台裝置更新至同一版本後再連線。"
+            "value" : "另一台裝置需要 iGhostVT %@ 或以上版本。"
           }
         }
       }
@@ -40211,6 +40044,258 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此裝置已取消配對。請在「設定」中重新配對。"
+          }
+        }
+      }
+    },
+    "This device needs iGhostVT %1$@ or later to connect to “%2$@”." : {
+      "comment" : "%1$@ is the version the other device runs, %2$@ that device",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحتاج هذا الجهاز إلى iGhostVT %1$@ أو أحدث للاتصال بـ „%2$@“."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät benötigt iGhostVT %1$@ oder neuer, um sich mit „%2$@“ zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device needs iGhostVT %1$@ or later to connect to “%2$@”."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo necesita iGhostVT %1$@ o posterior para conectarse a “%2$@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil nécessite iGhostVT %1$@ ou version ultérieure pour se connecter à « %2$@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo richiede iGhostVT %1$@ o versioni successive per collegarsi a “%2$@”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%2$@」に接続するには、このデバイスにiGhostVT %1$@以降が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”에 연결하려면 이 기기에 iGhostVT %1$@ 이상이 필요합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo precisa do iGhostVT %1$@ ou posterior para se conectar a “%2$@”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для подключения к «%2$@» на этом устройстве требуется iGhostVT %1$@ или новее."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị này cần iGhostVT %1$@ trở lên để kết nối với “%2$@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机需要 iGhostVT %1$@ 或更高版本才能连接“%2$@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機需要 iGhostVT %1$@ 或以上版本才能連線至「%2$@」。"
+          }
+        }
+      }
+    },
+    "This device needs iGhostVT %@ or later" : {
+      "comment" : "Under a device too new to connect; %@ is the version it runs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحتاج هذا الجهاز إلى iGhostVT %@ أو أحدث"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät benötigt iGhostVT %@ oder neuer"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device needs iGhostVT %@ or later"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo necesita iGhostVT %@ o posterior"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil nécessite iGhostVT %@ ou version ultérieure"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo richiede iGhostVT %@ o versioni successive"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスにiGhostVT %@以降が必要"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에 iGhostVT %@ 이상 필요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo precisa do iGhostVT %@ ou posterior"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом устройстве требуется iGhostVT %@ или новее"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị này cần iGhostVT %@ trở lên"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机需要 iGhostVT %@ 或更高版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機需要 iGhostVT %@ 或以上版本"
+          }
+        }
+      }
+    },
+    "This device needs iGhostVT %@ or later to connect." : {
+      "comment" : "%@ is the version the other device runs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحتاج هذا الجهاز إلى iGhostVT %@ أو أحدث للاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät benötigt iGhostVT %@ oder neuer, um sich zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device needs iGhostVT %@ or later to connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo necesita iGhostVT %@ o posterior para conectarse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil nécessite iGhostVT %@ ou version ultérieure pour se connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo richiede iGhostVT %@ o versioni successive per collegarsi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続するには、このデバイスにiGhostVT %@以降が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결하려면 이 기기에 iGhostVT %@ 이상이 필요합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo precisa do iGhostVT %@ ou posterior para se conectar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для подключения на этом устройстве требуется iGhostVT %@ или новее."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị này cần iGhostVT %@ trở lên để kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机需要 iGhostVT %@ 或更高版本才能连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機需要 iGhostVT %@ 或以上版本才能連線。"
           }
         }
       }
@@ -46352,170 +46437,86 @@
         }
       }
     },
-    "“%1$@” runs an older version of iGhostVT, and this device runs %2$@. Update both to the same version to connect." : {
-      "comment" : "%1$@ is the other device, %2$@ this device's version",
+    "“%1$@” needs iGhostVT %2$@ or later." : {
+      "comment" : "%1$@ is the other device, %2$@ the oldest version this device connects to",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يعمل „%1$@“ بإصدار أقدم من iGhostVT، ويعمل هذا الجهاز بالإصدار %2$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+            "value" : "يحتاج „%1$@“ إلى iGhostVT %2$@ أو أحدث."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%1$@“ verwendet eine ältere Version von iGhostVT, dieses Gerät %2$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+            "value" : "„%1$@“ benötigt iGhostVT %2$@ oder neuer."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” runs an older version of iGhostVT, and this device runs %2$@. Update both to the same version to connect."
+            "value" : "“%1$@” needs iGhostVT %2$@ or later."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” usa una versión anterior de iGhostVT y este dispositivo usa la %2$@. Actualiza ambos a la misma versión para conectarte."
+            "value" : "“%1$@” necesita iGhostVT %2$@ o posterior."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« %1$@ » utilise une version plus ancienne d’iGhostVT, et cet appareil la version %2$@. Mettez-les à jour vers la même version pour vous connecter."
+            "value" : "« %1$@ » nécessite iGhostVT %2$@ ou version ultérieure."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” usa una versione precedente di iGhostVT e questo dispositivo la %2$@. Aggiorna entrambi alla stessa versione per collegarti."
+            "value" : "“%1$@” richiede iGhostVT %2$@ o versioni successive."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%1$@」は古いバージョンのiGhostVTを使っていて、このデバイスは%2$@です。接続するには両方を同じバージョンにアップデートしてください。"
+            "value" : "「%1$@」にはiGhostVT %2$@以降が必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@”은(는) 이전 버전의 iGhostVT를, 이 기기는 %2$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+            "value" : "“%1$@”에는 iGhostVT %2$@ 이상이 필요합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” usa uma versão mais antiga do iGhostVT e este dispositivo usa a %2$@. Atualize os dois para a mesma versão para conectar."
+            "value" : "“%1$@” precisa do iGhostVT %2$@ ou posterior."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На «%1$@» стоит более старая версия iGhostVT, а на этом устройстве — %2$@. Обновите оба до одной версии, чтобы подключиться."
+            "value" : "Для «%1$@» требуется iGhostVT %2$@ или новее."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@” chạy phiên bản iGhostVT cũ hơn, còn thiết bị này chạy %2$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+            "value" : "“%1$@” cần iGhostVT %2$@ trở lên."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%1$@”运行的是较旧版本的 iGhostVT，本机运行的是 %2$@。请将两台设备更新到同一版本后再连接。"
+            "value" : "“%1$@”需要 iGhostVT %2$@ 或更高版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%1$@」執行的是較舊版本的 iGhostVT，本機執行的是 %2$@。請將兩台裝置更新至同一版本後再連線。"
-          }
-        }
-      }
-    },
-    "“%1$@” runs iGhostVT %2$@, and this device runs %3$@. Update both to the same version to connect." : {
-      "comment" : "%1$@ is the other device, %2$@ its version, %3$@ this device's version",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعمل „%1$@“ بإصدار iGhostVT %2$@، ويعمل هذا الجهاز بالإصدار %3$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%1$@“ verwendet iGhostVT %2$@, dieses Gerät %3$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” runs iGhostVT %2$@, and this device runs %3$@. Update both to the same version to connect."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” usa iGhostVT %2$@ y este dispositivo usa la %3$@. Actualiza ambos a la misma versión para conectarte."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %1$@ » utilise iGhostVT %2$@, et cet appareil la version %3$@. Mettez-les à jour vers la même version pour vous connecter."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” usa iGhostVT %2$@ e questo dispositivo la %3$@. Aggiorna entrambi alla stessa versione per collegarti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%1$@」はiGhostVT %2$@、このデバイスは%3$@です。接続するには両方を同じバージョンにアップデートしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@”은(는) iGhostVT %2$@, 이 기기는 %3$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” usa o iGhostVT %2$@ e este dispositivo usa a %3$@. Atualize os dois para a mesma versão para conectar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На «%1$@» стоит iGhostVT %2$@, а на этом устройстве — %3$@. Обновите оба до одной версии, чтобы подключиться."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” chạy iGhostVT %2$@, còn thiết bị này chạy %3$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@”运行的是 iGhostVT %2$@，本机运行的是 %3$@。请将两台设备更新到同一版本后再连接。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%1$@」執行的是 iGhostVT %2$@，本機執行的是 %3$@。請將兩台裝置更新至同一版本後再連線。"
+            "value" : "「%1$@」需要 iGhostVT %2$@ 或以上版本。"
           }
         }
       }

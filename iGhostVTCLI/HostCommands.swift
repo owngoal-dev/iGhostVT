@@ -35,7 +35,7 @@ enum HostCommands {
                 host.name,
                 host.id,
                 host.address ?? "-",
-                host.appVersion ?? "-",
+                host.versionName,
                 host.viaRelay ? "relay" : "local network",
                 paired.contains(host.id) ? "yes" : "no",
             ])
@@ -54,9 +54,8 @@ enum HostCommands {
             address: \.address,
             notFound: { .hostNotFound(selector, found.map(\.name)) },
         )
-        // A host that advertises no version is older than the rule.
-        guard RemoteAccess.isCompatible(host.appVersion ?? "") else {
-            throw CLIError.hostVersion(host.name, host.appVersion ?? "")
+        if let reported = RemoteRelease.current?.refusal(of: host.release) {
+            throw CLIError.hostVersion(host.name, reported)
         }
         let code = try code ?? readCode(for: host.name)
         guard code.count == RemoteAccess.pairingCodeLength, code.allSatisfy(\.isASCII), code.allSatisfy(\.isNumber) else {
@@ -93,9 +92,16 @@ enum HostDiscovery {
         var id: String
         var name: String
         var address: String?
-        var appVersion: String?
+        /// What it states (`RemoteRelease`); no version from a host older
+        /// than the version rule.
+        var release: RemoteRelease.Statement
         var endpoint: NWEndpoint
         var viaRelay: Bool
+
+        /// The line it runs, as `nearby` lists it.
+        var versionName: String {
+            (release.line ?? release.version).flatMap(RemoteRelease.Line.init)?.version ?? "-"
+        }
     }
 
     /// Bonjour answers in well under a second on a network that has the
@@ -122,7 +128,7 @@ enum HostDiscovery {
                                 id: $0.id,
                                 name: $0.name,
                                 address: nil,
-                                appVersion: $0.appVersion.isEmpty ? nil : $0.appVersion,
+                                release: RemoteRelease.Statement(version: $0.appVersion.isEmpty ? nil : $0.appVersion),
                                 endpoint: relay.endpoint,
                                 viaRelay: true,
                             )
@@ -158,7 +164,11 @@ enum HostDiscovery {
             id: id,
             name: name,
             address: record[RemoteAccess.TXTKey.address].flatMap { $0.isEmpty ? nil : $0 },
-            appVersion: record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 },
+            release: RemoteRelease.Statement(
+                version: record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 },
+                line: record[RemoteAccess.TXTKey.releaseLine],
+                floor: record[RemoteAccess.TXTKey.releaseFloor],
+            ),
             endpoint: result.endpoint,
             viaRelay: false,
         )
@@ -211,7 +221,7 @@ private final class PairingLink {
                 iGhostVTWireKey.deviceName,
                 RemoteAccess.sanitizedName(deviceName ?? ProcessInfo.processInfo.hostName),
             )
-            xpc_dictionary_set_string(message, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
+            RemoteRelease.state(in: message)
         }
         guard let share = try? exchange.makeShare() else { throw CLIError.pairingFailed("Unable to pair. Try again.") }
         DaemonClient.setData(share, iGhostVTWireKey.share, in: start)

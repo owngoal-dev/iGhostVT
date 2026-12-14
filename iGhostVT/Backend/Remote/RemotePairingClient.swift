@@ -9,8 +9,8 @@ enum RemotePairingClient {
         case refused(String)
         case wrongCode
         case protocolError
-        /// The host runs another iGhostVT; its version, or empty when it
-        /// did not say.
+        /// The host runs an iGhostVT this one does not connect to; the
+        /// version a refusal reports (`RemoteRelease.refusal(of:)`).
         case versionMismatch(String)
 
         var errorDescription: String? {
@@ -33,9 +33,8 @@ enum RemotePairingClient {
     static func pair(with host: DiscoveredRemoteHost, code: String) async throws -> PairedRemoteHost {
         let deviceID = RemoteDeviceIdentity.deviceID
         let deviceName = RemoteDeviceIdentity.deviceName
-        // A host that advertises no version is older than the rule.
-        if !RemoteAccess.isCompatible(host.appVersion ?? "") {
-            throw Failure.versionMismatch(host.appVersion ?? "")
+        if let reported = RemoteRelease.current?.refusal(of: host.release) {
+            throw Failure.versionMismatch(reported)
         }
         let session = PairingSession(endpoint: host.endpoint, hostID: host.id)
         defer { session.close() }
@@ -44,7 +43,7 @@ enum RemotePairingClient {
         let start = XPCWire.message(.pairStart)
         xpc_dictionary_set_string(start, iGhostVTWireKey.deviceID, deviceID)
         xpc_dictionary_set_string(start, iGhostVTWireKey.deviceName, deviceName)
-        xpc_dictionary_set_string(start, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
+        RemoteRelease.state(in: start)
         try XPCWire.setData(exchange.makeShare(), iGhostVTWireKey.share, in: start)
         let answer = try await session.request(start)
         try check(answer)

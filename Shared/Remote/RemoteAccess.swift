@@ -17,6 +17,9 @@ enum RemoteAccess {
         static let version = "v"
         static let address = "ip"
         static let appVersion = "av"
+        /// `iGhostVTWireKey.releaseLine` and `releaseFloor`, as Bonjour says them.
+        static let releaseLine = "al"
+        static let releaseFloor = "af"
     }
 
     static let protocolVersion = "1"
@@ -29,28 +32,14 @@ enum RemoteAccess {
 
     static let unknownVersion = "0"
 
-    /// Release line advertised on the wire (`x.y.0`) so patches on the same minor line remain compatible.
-    static let wireVersion = wireSpelling(of: appVersion)
+    /// What this side states in `TXTKey.appVersion` and at the relay, where
+    /// devices up to 1.7.0-462 read it (`RemoteRelease.statedVersion`).
+    static let wireVersion = RemoteRelease.current?.statedVersion ?? unknownVersion
 
+    /// `1.4.2` as a refusal states its line, `1.4.0`; anything that is not a
+    /// version as it is.
     static func wireSpelling(of version: String) -> String {
-        guard let (major, minor) = releaseLine(of: version) else { return version }
-        return "\(major).\(minor).0"
-    }
-
-    /// Compatible when major.minor match or either side reports `unknownVersion`.
-    static func isCompatible(_ theirs: String?, with ours: String = appVersion) -> Bool {
-        guard ours != unknownVersion else { return true }
-        guard let theirs else { return false }
-        if theirs == ours || theirs == unknownVersion {
-            return true
-        }
-        guard let theirLine = releaseLine(of: theirs), let ourLine = releaseLine(of: ours) else { return false }
-        return theirLine == ourLine
-    }
-
-    static func lineDescription(_ version: String) -> String {
-        guard let (major, minor) = releaseLine(of: version) else { return version }
-        return "\(major).\(minor)"
+        RemoteRelease.Line(version)?.version ?? version
     }
 
     /// Reads `<bootstrap>/Applications/iGhostVT.app/Info.plist` relative to a standalone helper binary.
@@ -60,12 +49,6 @@ enum RemoteAccess {
             .appendingPathComponent("Applications/iGhostVT.app/Info.plist")
         guard let data = try? Data(contentsOf: plist) else { return nil }
         return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-    }
-
-    private static func releaseLine(of version: String) -> (Int, Int)? {
-        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count >= 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return nil }
-        return (major, minor)
     }
 
     private static func shortVersion(_ info: [String: Any]?) -> String? {

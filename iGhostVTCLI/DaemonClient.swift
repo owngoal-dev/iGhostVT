@@ -118,8 +118,12 @@ enum CLIError: Error {
         case let .hostLost(name):
             return "The connection to \(name) was lost. Try again."
         case let .hostVersion(name, theirs):
-            let line = theirs.isEmpty ? "an older iGhostVT" : "iGhostVT \(RemoteAccess.lineDescription(theirs))"
-            return "\(name) runs \(line), and this device runs \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both to the same version."
+            switch RemoteRelease.shortfall(reported: theirs) {
+            case let .theirs(needed):
+                return "\(name) needs iGhostVT \(needed.name) or later."
+            case let .ours(needed):
+                return "This device needs iGhostVT \(needed.name) or later to connect to \(name)."
+            }
         case let .hostStoreFailed(path):
             return "Unable to write \(path)."
         case let .pairingFailed(message), let .dropUnavailable(message), let .dropFailed(message):
