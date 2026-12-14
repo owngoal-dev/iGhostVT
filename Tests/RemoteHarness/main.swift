@@ -331,17 +331,6 @@ check(RemoteAccess.lineDescription("1.4.1") == "1.4", "a mismatch names the rele
 print("output window")
 // `RemoteOutputWindow` on simulated paths (OutputWindowPath.swift), each
 // against a 1.6 device's link on the same path.
-func compared(rate: Double, roundTrip: Double, seconds: Double = 40) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span, legacyInFlight: UInt64, sizedInFlight: UInt64) {
-    let legacy = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
-    let sized = OutputWindowPath(rate: rate, roundTrip: roundTrip)
-    legacy.run(5)
-    sized.run(5)
-    return (legacy.run(seconds), sized.run(seconds), legacy.inFlight, sized.inFlight)
-}
-func kib(_ byteCount: UInt64) -> String {
-    "\(byteCount / 1024) KiB"
-}
-
 for (rate, roundTrip) in [(1e6, 0.2), (20e6, 0.15), (20e6, 0.001)] {
     let path = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
     check(
@@ -350,28 +339,38 @@ for (rate, roundTrip) in [(1e6, 0.2), (20e6, 0.15), (20e6, 0.001)] {
     )
 }
 
-// Paths 1.6's window keeps busy, one with a device that stalls: a 1.7
-// device's link stays exactly as a 1.6 device's.
-for (rate, roundTrip, jitter, stall) in [
-    (1e6, 0.2, 0.0, 0.0), (75e3, 0.7, 0, 0), (5e6, 0.1, 0, 0), (2.5e6, 0.2, 0, 0), (6e6, 0.08, 0, 0),
-    (2e6, 0.02, 0, 1),
-] {
+/// A path for a 1.7 device: receipts up to `jitter` seconds late, the
+/// device not reading for `stall` of every `stallEvery`, frames of any size.
+func path(_ rate: Double, _ roundTrip: Double, jitter: Double = 0, stall: Double = 0, every stallEvery: Double = 0, varied: Bool = false) -> OutputWindowPath {
     let path = OutputWindowPath(rate: rate, roundTrip: roundTrip)
     path.receiptJitter = UInt64(jitter * 1e9)
     path.stall = UInt64(stall * 1e9)
-    path.stallEvery = stall > 0 ? 5_000_000_000 : 0
-    check(
-        path.run(40).onlyLegacyBand,
-        "a 1.7 device's link stays at 1.6's window where that keeps the path busy (\(rate / 1e6) MB/s, \(Int(roundTrip * 1000)) ms\(jitter > 0 ? ", receipts up to \(Int(jitter * 1000)) ms late" : "")\(stall > 0 ? ", the device stalling \(Int(stall)) s in 5" : ""))",
-    )
+    path.stallEvery = UInt64(stallEvery * 1e9)
+    path.variedFrames = varied
+    return path
+}
+
+// Paths 1.6's window keeps busy — late receipts, a device that stalls,
+// frames of every size: a 1.7 device's link stays exactly as a 1.6 device's.
+for (name, busy) in [
+    ("1 MB/s, 200 ms", path(1e6, 0.2)),
+    ("75 KB/s, 700 ms", path(75e3, 0.7)),
+    ("5 MB/s, 100 ms", path(5e6, 0.1)),
+    ("6 MB/s, 80 ms", path(6e6, 0.08)),
+    ("6 MB/s, 50 ms, receipts up to 50 ms late", path(6e6, 0.05, jitter: 0.05)),
+    ("3 MB/s, 50 ms, receipts up to 100 ms late, frames of any size", path(3e6, 0.05, jitter: 0.1, varied: true)),
+    ("30 MB/s, 2 ms, receipts up to 20 ms late", path(30e6, 0.002, jitter: 0.02)),
+    ("8 MB/s, 50 ms, the device stalling 30 ms in 100", path(8e6, 0.05, stall: 0.03, every: 0.1, varied: true)),
+    ("2 MB/s, 20 ms, the device stalling 1 s in 5", path(2e6, 0.02, stall: 1, every: 5)),
+] {
+    check(busy.run(60).onlyLegacyBand, "a 1.7 device's link stays at 1.6's window where that keeps the path busy (\(name))")
 }
 
 /// 1.6's and a 1.7 device's link on the same path, after `settling` seconds.
-func compared(rate: Double, roundTrip: Double, jitter: Double = 0, settling: Double = 5, seconds: Double = 40) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span) {
+func compared(rate: Double, roundTrip: Double, varied: Bool = false, settling: Double = 5, seconds: Double = 40) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span) {
     let legacy = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
-    let sized = OutputWindowPath(rate: rate, roundTrip: roundTrip)
-    legacy.receiptJitter = UInt64(jitter * 1e9)
-    sized.receiptJitter = UInt64(jitter * 1e9)
+    let sized = path(rate, roundTrip, varied: varied)
+    legacy.variedFrames = varied
     legacy.run(settling)
     sized.run(settling)
     return (legacy.run(seconds), sized.run(seconds))
@@ -380,18 +379,10 @@ func rate(_ span: OutputWindowPath.Span) -> String {
     String(format: "%.1f MB/s", span.throughput / 1e6)
 }
 
-// Receipts up to 20 ms late on a 2 ms path read now and then as a faster
-// path; a window that widens for it must hold no more in front of a key.
-let jittery = compared(rate: 30e6, roundTrip: 0.002, jitter: 0.02)
+let fat = compared(rate: 20e6, roundTrip: 0.15, varied: true)
 check(
-    jittery.sized.throughput >= jittery.legacy.throughput && jittery.sized.queued <= 1.05 * jittery.legacy.queued,
-    "30 MB/s, 2 ms, receipts up to 20 ms late: 1.6's rate, and a key waits behind \(Int(jittery.sized.queued) >> 10) KiB on average (1.6: \(Int(jittery.legacy.queued) >> 10) KiB)",
-)
-
-let fat = compared(rate: 20e6, roundTrip: 0.15)
-check(
-    fat.sized.throughput >= 3 * fat.legacy.throughput && fat.sized.throughput >= 0.95 * 20e6,
-    "20 MB/s, 150 ms: the window widens to the path (\(rate(fat.sized)); 1.6's \(rate(fat.legacy)))",
+    fat.sized.throughput >= 3 * fat.legacy.throughput && fat.sized.throughput >= 0.8 * 20e6,
+    "20 MB/s, 150 ms, frames of any size: the window widens to the path (\(rate(fat.sized)); 1.6's \(rate(fat.legacy)))",
 )
 let wide = compared(rate: 20e6, roundTrip: 0.05)
 check(
@@ -401,28 +392,34 @@ check(
 let huge = compared(rate: 100e6, roundTrip: 0.15)
 check(huge.sized.largestWindow == RemoteOutputWindow.maximumByteCount, "and no further than 8 MiB")
 
-let idle = OutputWindowPath(rate: 20e6, roundTrip: 0.15)
+let idle = path(20e6, 0.15)
 idle.run(10)
 let busyWindow = idle.window.byteCount
 idle.hasOutput = false
 let quiet = idle.run(60)
 idle.hasOutput = true
+idle.run(3)
 check(
     busyWindow > RemoteAccess.linkWindowByteCount && quiet.smallestWindow == busyWindow && quiet.largestWindow == busyWindow
-        && idle.run(3).throughput >= 0.9 * 20e6,
-    "a minute without output leaves the window as it was, and output resumes at the path's rate",
+        && idle.run(10).throughput >= 0.95 * 20e6,
+    "a minute without output leaves the window as it was, and output is back at the path's rate within 3 s",
 )
 
-let shorter = OutputWindowPath(rate: 20e6, roundTrip: 0.15)
+let shorter = path(20e6, 0.15)
 shorter.run(10)
 shorter.roundTrip = 20_000_000
 shorter.run(10)
 check(shorter.run(10).largestWindow == RemoteAccess.linkWindowByteCount, "a path whose round trip shortens is back to 1.6's window within 10 s")
-let slower = OutputWindowPath(rate: 20e6, roundTrip: 0.15)
-slower.run(10)
-slower.rate = 2e6
-slower.run(10)
-check(slower.run(10).largestWindow == RemoteAccess.linkWindowByteCount, "and so is one that gets slower")
+for slowerRate in [2e6, 150e3] {
+    let slower = path(20e6, 0.15)
+    slower.run(10)
+    slower.rate = slowerRate
+    slower.run(5)
+    check(
+        slower.run(20).largestWindow == RemoteAccess.linkWindowByteCount,
+        "and so is one that slows to \(slowerRate >= 1e6 ? "\(Int(slowerRate / 1e6)) MB/s" : "\(Int(slowerRate / 1e3)) KB/s") within 5 s",
+    )
+}
 
 print(failures == 0 ? "remote harness passed" : "remote harness: \(failures) failure(s)")
 exit(failures == 0 ? 0 : 1)

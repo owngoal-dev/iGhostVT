@@ -16,6 +16,8 @@ final class OutputWindowPath {
     var receiptJitter: UInt64 = 0
     var stall: UInt64 = 0
     var stallEvery: UInt64 = 0
+    /// Frames of 64 B to 16 KiB, as terminal output comes, rather than all 16 KiB.
+    var variedFrames = false
     private(set) var window = RemoteOutputWindow()
     private let isLegacyDevice: Bool
 
@@ -99,9 +101,13 @@ final class OutputWindowPath {
     private func acknowledge() {
         guard received - acknowledged >= RemoteAccess.linkReceiptByteCount else { return }
         acknowledged = received
-        random = random &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-        let late = receiptJitter == 0 ? 0 : (random >> 33) % receiptJitter
+        let late = receiptJitter == 0 ? 0 : nextRandom() % receiptJitter
         receipts.append((max(now + roundTrip / 2 + late, receipts.last?.at ?? 0), received))
+    }
+
+    private func nextRandom() -> UInt64 {
+        random = random &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return random >> 33
     }
 
     private func acceptReceipts() {
@@ -121,8 +127,9 @@ final class OutputWindowPath {
 
     private func send() {
         while hasOutput, !isHeldBack {
-            sent += Self.frameByteCount
-            bottleneckFreeAt = max(bottleneckFreeAt, now) + UInt64(Double(Self.frameByteCount) / rate * 1e9)
+            let frame = variedFrames ? 64 + nextRandom() % (Self.frameByteCount - 63) : Self.frameByteCount
+            sent += frame
+            bottleneckFreeAt = max(bottleneckFreeAt, now) + UInt64(Double(frame) / rate * 1e9)
             arrivals.append((bottleneckFreeAt + roundTrip / 2, sent))
             window.noteSent(total: sent, now: now)
             updatePause()

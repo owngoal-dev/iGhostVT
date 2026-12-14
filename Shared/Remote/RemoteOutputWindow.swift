@@ -13,7 +13,7 @@ import Foundation
 /// mebibyte or so per round trip, however fast the path, and a flood takes
 /// as long to drain behind a key. A 1.7 device names its spacing in each
 /// receipt (`iGhostVTWireKey.receiptByteCount`), and its link widens to
-/// what the path holds — the fastest recent delivery rate × the shortest
+/// what the path holds — its recent delivery rate × the shortest
 /// round trip — and those two receipts more, never past `maximumByteCount`.
 /// It never narrows below 1.6's: a path that 1.6's window already keeps
 /// busy holds no more output than it did, and every device acknowledges
@@ -21,9 +21,11 @@ import Foundation
 ///
 /// Rates count only while output is held back (a link that is not full
 /// says nothing about the path), receipt to receipt, over the time the
-/// bytes took to send as well as to acknowledge, and by the upper quartile
-/// of each round's, so receipts that arrive bunched — a device that
-/// stalled, a jittery way back — do not read as a faster path. Round trips
+/// bytes took to send as well as to acknowledge; the path's rate is the
+/// middle of the last ten rounds' upper quartiles, so receipts that arrive
+/// bunched — a device that stalls, a jittery way back — do not read as a
+/// faster path, and a link whose receipts come further apart than ten
+/// rounds — a path that slowed — is back to 1.6's window. Round trips
 /// come from receipts — a device acknowledges as frames arrive, so the time
 /// since the last frame a receipt covers was sent is one round trip, less
 /// what it waited behind the frames sent with it — and only the shortest
@@ -35,10 +37,11 @@ import Foundation
 /// bounded by its pending band.
 struct RemoteOutputWindow {
     static let maximumByteCount: UInt64 = 8 << 20
-    /// A path must need this much past 1.6's window before the window
-    /// widens: where 1.6's just keeps a path busy, the estimate's noise
+    /// A path must need a receipt's spacing past 1.6's window before the
+    /// window widens: where 1.6's keeps a path busy, its own queue already
+    /// lengthens the shortest round trip, and the estimate's noise on top
     /// must not widen it.
-    private static let growthMarginByteCount = RemoteAccess.linkReceiptByteCount / 4
+    private static let growthMarginByteCount = RemoteAccess.linkReceiptByteCount
     /// Rounds held back, of the last ten, before the window widens.
     private static let settlingRoundCount = 4
     /// Sends and receipts recorded within `grain` of each other share an
@@ -75,11 +78,13 @@ struct RemoteOutputWindow {
         byteCount - (receiptByteCount ?? RemoteAccess.linkReceiptByteCount)
     }
 
-    /// The fastest of the last ten rounds' upper-quartile rates: a receipt
-    /// that came late or early moves its own rate and the next, not a
-    /// round's quartile.
-    private var fastestRate: Double? {
-        rates.map { $0.samples.sorted()[($0.samples.count - 1) * 3 / 4] }.max()
+    /// The path's rate: the middle of the last ten rounds' upper-quartile
+    /// rates. A receipt that came late or early moves its own rate and the
+    /// next, not a round's quartile, and a round that bunched moves no more
+    /// than itself.
+    private var pathRate: Double? {
+        let rounds = rates.map { $0.samples.sorted()[($0.samples.count - 1) * 3 / 4] }.sorted()
+        return rounds.isEmpty ? nil : rounds[rounds.count / 2]
     }
 
     /// A round of delivery rates.
@@ -128,29 +133,34 @@ struct RemoteOutputWindow {
         guard let receiptByteCount, let (sentAt, ahead) = send else { return }
         // The frame waited behind those sent with it, at the path's rate:
         // once a round of that is known, the rest is the round trip.
-        if rates.count >= 2, let fastest = fastestRate {
+        if rates.count >= 2, let rate = pathRate {
             let roundTrip = now &- sentAt
-            let queued = UInt64(Double(ahead) / fastest * 1e9)
+            let queued = UInt64(Double(ahead) / rate * 1e9)
             shortestRoundTrip = min(shortestRoundTrip ?? .max, roundTrip - min(queued, roundTrip / 2))
         }
         let span = round
-        let rate = deliveryRate(to: received, at: now, sentAt: sentAt)
+        let sample = deliveryRate(to: received, at: now, sentAt: sentAt)
         guard isLimited else { return }
         rates.removeAll { now &- $0.at > 10 * span }
-        if let rate {
+        if let sample {
             if let last = rates.last, now &- last.at < span {
-                rates[rates.count - 1].samples.append(rate)
+                rates[rates.count - 1].samples.append(sample)
             } else {
-                rates.append((now, [rate]))
+                rates.append((now, [sample]))
             }
         }
         // The first round's receipts each wait behind the burst a link
-        // opens with; a few rounds in, one has crossed the path alone.
+        // opens with; a few rounds in, one has crossed the path alone. A
+        // link with fewer recent rounds than that — receipts now further
+        // apart than ten rounds — is sized as 1.6's until it has them.
         guard rates.count >= Self.settlingRoundCount,
               let roundTrip = shortestRoundTrip,
-              let fastest = fastestRate
-        else { return }
-        let sized = UInt64(fastest * Double(roundTrip) / 1e9) + 2 * receiptByteCount
+              let rate = pathRate
+        else {
+            target = RemoteAccess.linkWindowByteCount
+            return
+        }
+        let sized = UInt64(rate * Double(roundTrip) / 1e9) + 2 * receiptByteCount
         target = sized > RemoteAccess.linkWindowByteCount + Self.growthMarginByteCount
             ? min(sized, Self.maximumByteCount) : RemoteAccess.linkWindowByteCount
     }
