@@ -4,6 +4,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/clienthello"
@@ -165,14 +166,22 @@ func (s *Server) expire(pl *parkedLeg, joined bool) {
 	}
 }
 
+// parkedReadHook, when set, runs between a parked leg's read and what the
+// relay makes of it; for tests.
+var parkedReadHook atomic.Pointer[func(*parkedLeg)]
+
 // serveParked waits on a parked leg for its first byte. While it is
 // parked, anything ends it: the host closing it, the relay closing it, the
 // host speaking out of turn. Once it is joined, the host's answer makes it
 // the client's for good and the rest is copied as any splice's; an end
-// before that sends the client the old way.
+// before that, or a join given up as the answer came, sends the client the
+// old way. It reads one byte, so a leg parked for minutes holds no buffer.
 func (s *Server) serveParked(pl *parkedLeg) {
-	buf := make([]byte, holdBuffer)
-	n, _ := pl.conn.Read(buf)
+	var first [1]byte
+	n, _ := pl.conn.Read(first[:])
+	if hook := parkedReadHook.Load(); hook != nil {
+		(*hook)(pl)
+	}
 	s.mu.Lock()
 	s.unparkLocked(pl)
 	delete(pl.host.joining, pl)
@@ -189,7 +198,7 @@ func (s *Server) serveParked(pl *parkedLeg) {
 	}
 	if answered && sp.commit(pl.conn) {
 		defer sp.finish()
-		if _, err := sp.client.Write(buf[:n]); err == nil {
+		if _, err := sp.client.Write(first[:n]); err == nil {
 			copyConn(sp.client, pl.conn)
 		}
 		return

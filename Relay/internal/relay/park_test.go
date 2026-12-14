@@ -528,3 +528,23 @@ func TestJoinWaitAllowsForTheLegsRoundTrip(t *testing.T) {
 	}
 	expectQuiet(t, hs.conn, 200*time.Millisecond)
 }
+
+// The host's answer and JoinWait running out can land together. A join
+// given up stays given up, whatever the read brought: its client goes the
+// old way, and never gets the start of an answer from a leg the relay has
+// closed.
+func TestJoinGivenUpAsTheAnswerArrives(t *testing.T) {
+	h := start(t, fastLimits())
+	expireJoined := func(pl *parkedLeg) { h.s.expire(pl, true) }
+	parkedReadHook.Store(&expireJoined)
+	defer parkedReadHook.Store(nil)
+	key := newKey(t)
+	hs := h.register(hostA, key, "")
+	leg := h.park(hostA, key, "")
+	client, sent := h.client(hostA, nil)
+	joined(t, leg)
+	readExactly(t, leg, len(sent))
+	leg.Write([]byte("answer"))
+	h.acceptFallback(hs, key, client, sent)
+	expectClosed(t, leg)
+}
