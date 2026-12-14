@@ -547,7 +547,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             let proof = RemoteDeviceProof.make(key: host.deviceKey, exporterSecret: exporter, deviceID: host.deviceID)
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceID, host.deviceID)
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceName, RemoteDeviceIdentity.deviceName)
-            xpc_dictionary_set_string(message, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
+            RemoteRelease.state(in: message)
             xpc_dictionary_set_uint64(message, iGhostVTWireKey.received, 0)
             RemoteFrameCompression.offer(in: message)
             XPCWire.setData(proof, iGhostVTWireKey.confirmation, in: message)

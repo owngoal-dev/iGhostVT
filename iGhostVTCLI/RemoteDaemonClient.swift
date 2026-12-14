@@ -225,7 +225,7 @@ final class RemoteDaemonClient: DaemonRequester {
         if let deviceName {
             xpc_dictionary_set_string(message, iGhostVTWireKey.deviceName, deviceName)
         }
-        xpc_dictionary_set_string(message, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
+        RemoteRelease.state(in: message)
         RemoteFrameCompression.offer(in: message)
         DaemonClient.setData(proof, iGhostVTWireKey.confirmation, in: message)
         return true

@@ -14,9 +14,9 @@ struct DiscoveredRemoteHost: Identifiable, Equatable, Sendable {
     /// The address it advertises, for a list to tell same-named devices
     /// apart; nil from a host that does not say.
     var address: String?
-    /// The iGhostVT version it runs; nil from a host older than the
-    /// version rule, which no longer matches anything.
-    var appVersion: String?
+    /// The release it states (`RemoteRelease`); no version from a host
+    /// older than the version rule, which no longer connects.
+    var release: RemoteRelease.Statement
     /// Found at the relay rather than on this network: `endpoint` is the
     /// relay's, and a connection has to name the host by SNI.
     var viaRelay = false
@@ -83,7 +83,7 @@ final class RemoteHostDirectory: ObservableObject {
     private nonisolated static let lock = NSLock()
     private nonisolated(unsafe) static var endpoints: [String: NWEndpoint] = [:]
     private nonisolated(unsafe) static var addresses: [String: String] = [:]
-    private nonisolated(unsafe) static var versions: [String: String] = [:]
+    private nonisolated(unsafe) static var releases: [String: RemoteRelease.Statement] = [:]
 
     private init() {
         relayObserver = NotificationCenter.default.addObserver(
@@ -120,10 +120,11 @@ final class RemoteHostDirectory: ObservableObject {
         lock.withLock { addresses[id] }
     }
 
-    /// Returns the host's advertised version when known to be incompatible with this app.
+    /// The version a refusal reports (`RemoteRelease.refusal(of:)`) when
+    /// what the host advertises is known not to connect to this app.
     nonisolated static func mismatchedVersion(ofHostID id: String) -> String? {
-        guard let theirs = lock.withLock({ versions[id] }), !RemoteAccess.isCompatible(theirs) else { return nil }
-        return theirs
+        guard let theirs = lock.withLock({ releases[id] }) else { return nil }
+        return RemoteRelease.current?.refusal(of: theirs)
     }
 
     func mismatchedVersion(of hostID: String) -> String? {
@@ -152,7 +153,15 @@ final class RemoteHostDirectory: ObservableObject {
         let known = Set(paired.map(\.id)).union(hosts.map(\.id))
         return relayHosts.values.filter { !known.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { DiscoveredRemoteHost(id: $0.id, name: $0.name, endpoint: relay.endpoint, appVersion: $0.appVersion, viaRelay: true) }
+            .map {
+                DiscoveredRemoteHost(
+                    id: $0.id,
+                    name: $0.name,
+                    endpoint: relay.endpoint,
+                    release: RemoteRelease.Statement(version: $0.appVersion),
+                    viaRelay: true,
+                )
+            }
     }
 
     /// Asks the relay which hosts it has. At most every few seconds unless
@@ -281,12 +290,14 @@ final class RemoteHostDirectory: ObservableObject {
                 visible.compactMap { host in host.address.map { (host.id, $0) } },
                 uniquingKeysWith: { first, _ in first },
             )
-            var versions = relayHosts.mapValues(\.appVersion).filter { !$0.value.isEmpty }
+            // The relay's list may hold no version, which judges nothing;
+            // an advertisement without one is older than the rule.
+            var releases = relayHosts.filter { !$0.value.appVersion.isEmpty }
+                .mapValues { RemoteRelease.Statement(version: $0.appVersion) }
             for host in visible {
-                // Missing version means older than the release-line rule (incompatible).
-                versions[host.id] = host.appVersion ?? ""
+                releases[host.id] = host.release
             }
-            Self.versions = versions
+            Self.releases = releases
         }
         if visible != hosts {
             hosts = visible
@@ -308,7 +319,11 @@ final class RemoteHostDirectory: ObservableObject {
             name = serviceName
         }
         let address = record[RemoteAccess.TXTKey.address].flatMap { $0.isEmpty ? nil : $0 }
-        let version = record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 }
-        return DiscoveredRemoteHost(id: id, name: name, endpoint: result.endpoint, address: address, appVersion: version)
+        let release = RemoteRelease.Statement(
+            version: record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 },
+            line: record[RemoteAccess.TXTKey.releaseLine],
+            floor: record[RemoteAccess.TXTKey.releaseFloor],
+        )
+        return DiscoveredRemoteHost(id: id, name: name, endpoint: result.endpoint, address: address, release: release)
     }
 }
