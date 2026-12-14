@@ -83,8 +83,18 @@ struct RemoteOutputWindow {
     /// next, not a round's quartile, and a round that bunched moves no more
     /// than itself.
     private var pathRate: Double? {
-        let rounds = rates.map { $0.samples.sorted()[($0.samples.count - 1) * 3 / 4] }.sorted()
+        let rounds = roundRates
         return rounds.isEmpty ? nil : rounds[rounds.count / 2]
+    }
+
+    /// The fastest of them: what a burst drains at, while 1.6's window
+    /// keeps the path from showing more than its own rate in most rounds.
+    private var burstRate: Double? {
+        roundRates.last
+    }
+
+    private var roundRates: [Double] {
+        rates.map { $0.samples.sorted()[($0.samples.count - 1) * 3 / 4] }.sorted()
     }
 
     /// A round of delivery rates.
@@ -102,6 +112,13 @@ struct RemoteOutputWindow {
     /// completing) is ignored.
     mutating func noteSent(total: UInt64, now: UInt64) {
         guard total > sentTotal else { return }
+        // Output after ten rounds without holding any back starts from
+        // 1.6's window: the path it was sized for may be gone, and the
+        // first receipt would find the rounds that sized it stale.
+        if let last = rates.last, now &- last.at > 10 * round {
+            rates.removeAll()
+            target = RemoteAccess.linkWindowByteCount
+        }
         if let last = sends.last, now &- last.at < grain || sends.count - sendsStart >= Self.recordLimit {
             sends[sends.count - 1].end = total
         } else {
@@ -133,7 +150,7 @@ struct RemoteOutputWindow {
         guard let receiptByteCount, let (sentAt, ahead) = send else { return }
         // The frame waited behind those sent with it, at the path's rate:
         // once a round of that is known, the rest is the round trip.
-        if rates.count >= 2, let rate = pathRate {
+        if rates.count >= 2, let rate = burstRate {
             let roundTrip = now &- sentAt
             let queued = UInt64(Double(ahead) / rate * 1e9)
             shortestRoundTrip = min(shortestRoundTrip ?? .max, roundTrip - min(queued, roundTrip / 2))

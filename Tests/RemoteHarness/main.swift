@@ -381,7 +381,7 @@ func rate(_ span: OutputWindowPath.Span) -> String {
 
 let fat = compared(rate: 20e6, roundTrip: 0.15, varied: true)
 check(
-    fat.sized.throughput >= 3 * fat.legacy.throughput && fat.sized.throughput >= 0.8 * 20e6,
+    fat.sized.throughput >= 3 * fat.legacy.throughput && fat.sized.throughput >= 0.95 * 20e6,
     "20 MB/s, 150 ms, frames of any size: the window widens to the path (\(rate(fat.sized)); 1.6's \(rate(fat.legacy)))",
 )
 let wide = compared(rate: 20e6, roundTrip: 0.05)
@@ -392,17 +392,20 @@ check(
 let huge = compared(rate: 100e6, roundTrip: 0.15)
 check(huge.sized.largestWindow == RemoteOutputWindow.maximumByteCount, "and no further than 8 MiB")
 
+// Output that stops and starts again: never slower than 1.6's in any
+// half second, and back at the path's rate within 3 s.
 let idle = path(20e6, 0.15)
-idle.run(10)
-let busyWindow = idle.window.byteCount
-idle.hasOutput = false
-let quiet = idle.run(60)
-idle.hasOutput = true
-idle.run(3)
+let idleLegacy = OutputWindowPath(rate: 20e6, roundTrip: 0.15, legacyDevice: true)
+for link in [idle, idleLegacy] {
+    link.run(10)
+    link.hasOutput = false
+    link.run(60)
+    link.hasOutput = true
+}
+let resumed = (0 ..< 6).map { _ in (idle.run(0.5).throughput, idleLegacy.run(0.5).throughput) }
 check(
-    busyWindow > RemoteAccess.linkWindowByteCount && quiet.smallestWindow == busyWindow && quiet.largestWindow == busyWindow
-        && idle.run(10).throughput >= 0.95 * 20e6,
-    "a minute without output leaves the window as it was, and output is back at the path's rate within 3 s",
+    resumed.allSatisfy { $0.0 >= 0.95 * $0.1 } && idle.run(10).throughput >= 0.95 * 20e6,
+    "output after a minute without any starts at no less than 1.6's rate (\(resumed.map { String(format: "%.1f", $0.0 / 1e6) }.joined(separator: ", ")) MB/s a half second) and is back at the path's within 3 s",
 )
 
 let shorter = path(20e6, 0.15)
