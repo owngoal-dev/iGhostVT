@@ -12,7 +12,8 @@ final class StrandingProxy {
     private var listener: NWListener?
     /// In the order they came.
     private var carried: [(near: NWConnection, far: NWConnection)] = []
-    private var cut: Set<ObjectIdentifier> = []
+    /// Kept, so that no later connection takes the place of one cut.
+    private var cut: [NWConnection] = []
     private var stranded: [NWConnection] = []
 
     init(to upstream: NWEndpoint) {
@@ -46,7 +47,7 @@ final class StrandingProxy {
 
     private func pump(from source: NWConnection, to destination: NWConnection) {
         source.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self, !cut.contains(ObjectIdentifier(source)) else { return }
+            guard let self, !cut.contains(where: { $0 === source }) else { return }
             if let data, !data.isEmpty {
                 destination.send(content: data, completion: .idempotent)
             }
@@ -62,7 +63,7 @@ final class StrandingProxy {
     func strand(keeping: Int) {
         queue.sync {
             for (near, far) in carried.dropFirst(keeping) {
-                cut.insert(ObjectIdentifier(near))
+                cut.append(near)
                 stranded.append(far)
                 near.forceCancel()
             }
@@ -87,6 +88,7 @@ final class StrandingProxy {
                 far.forceCancel()
             }
             carried.removeAll()
+            cut.removeAll()
         }
     }
 }
