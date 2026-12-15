@@ -21,22 +21,30 @@ enum DaemonTarget {
 }
 
 /// One-shot remote client over `ighostvtd-remote` (same TLS-PSK and hello proof as the app).
-/// Races last known address, Bonjour, and the relay; first ready handshake wins.
+/// Races last known address, Bonjour, and the relay; first ready handshake wins. Where direct
+/// failed or lost to the relay on this network before (`RemotePathFile`, shared with the app),
+/// the relay starts with the last known address instead of after it.
 final class RemoteDaemonClient: DaemonRequester {
     private static let connectTimeout: TimeInterval = 15
     private static let requestTimeout: TimeInterval = 30
     private static let browseWindow: TimeInterval = 1.5
     private static let relayDelay: TimeInterval = 0.3
+    /// For the first path report, which takes well under a millisecond.
+    private static let networkWait: TimeInterval = 0.1
 
     private let host: PairedRemoteHost
     private let relay: RelayConfiguration?
     private let deviceName: String?
+    /// The network the device is on as the command starts.
+    private let network: String?
+    private let pathsURL: URL
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.remote")
     private let channel = RemoteRequestChannel()
 
     // Used on `queue` only.
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
+    private var relayAttempt: RemoteFrameConnection?
     private var failures: [String] = []
     private var browser: NWBrowser?
     private var dialledBonjour = false
@@ -49,6 +57,8 @@ final class RemoteDaemonClient: DaemonRequester {
         self.host = host
         relay = AppFiles.relay()
         deviceName = AppFiles.deviceName()
+        network = RemotePathFile.currentNetwork(within: Self.networkWait)
+        pathsURL = AppFiles.pairedHostsURL.deletingLastPathComponent().appendingPathComponent(RemotePathFile.fileName)
     }
 
     static func connect(to host: PairedRemoteHost) throws -> RemoteDaemonClient {
@@ -87,6 +97,9 @@ final class RemoteDaemonClient: DaemonRequester {
 
     private func start() {
         if let endpoint = host.lastEndpoint {
+            if relay != nil, RemotePathFile.relayLeads(to: host, on: network, at: pathsURL) {
+                startRelay()
+            }
             dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
         browse()
@@ -125,10 +138,11 @@ final class RemoteDaemonClient: DaemonRequester {
     private func startRelay() {
         guard !relayStarted, frames == nil, connectDone != nil, let relay else { return }
         relayStarted = true
-        dial(relay.endpoint, label: "through the relay")
+        relayAttempt = dial(relay.endpoint, label: "through the relay")
     }
 
-    private func dial(_ endpoint: NWEndpoint, label: String) {
+    @discardableResult
+    private func dial(_ endpoint: NWEndpoint, label: String) -> RemoteFrameConnection {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(host.deviceID.utf8), secret: host.deviceKey)],
             serverName: host.id,
@@ -149,12 +163,19 @@ final class RemoteDaemonClient: DaemonRequester {
         }
         attempts.append(attempt)
         attempt.start()
+        return attempt
     }
 
     private func won(_ winner: RemoteFrameConnection) {
         guard frames == nil, let done = connectDone else { return }
         frames = winner
         attempts.removeAll { $0 === winner }
+        if winner !== relayAttempt {
+            RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
+        } else if attempts.contains(where: { $0 !== relayAttempt }) {
+            // Direct still racing: as good as failed.
+            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        }
         stopTrying()
         connectDone = nil
         done.signal()
@@ -167,6 +188,9 @@ final class RemoteDaemonClient: DaemonRequester {
         }
         attempts.removeAll { $0 === attempt }
         failures.append("\(label): \(reason)")
+        if attempt !== relayAttempt {
+            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        }
         // No point waiting out the head start of a path that is gone.
         startRelay()
         checkExhausted()

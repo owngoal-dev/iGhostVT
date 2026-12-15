@@ -423,7 +423,7 @@ do {
     checkNothingLost(tab, host, isPrinting: isPrinting)
     check(host.read { $0.clients.count } == 2, "over one direct connection")
     check(host.read { $0.clients[0].isClosed }, "and the relayed one is closed")
-    check(!RemotePathMemory.directFailedRecently(forHostID: hostID), "direct counts as answering")
+    check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct counts as answering")
     tab.transport.disconnect()
     host.stop()
 }
@@ -458,7 +458,7 @@ print("link-switch: a relayed tab whose direct address never answers")
 do {
     let host = SessionHost(relayDelay: 0.03)
     let silent = SilentListener()
-    RemotePathMemory.noteDirectAnswered(forHostID: hostID)
+    RemotePathMemory.noteDirectAnswered(to: LoopbackHost.paired!, on: RemotePathMemory.network)
     let (tab, isPrinting) = relayedTab(host)
     LoopbackHost.endpoint = silent.endpoint
     let found = Date()
@@ -475,7 +475,7 @@ do {
     print("        after \(milliseconds(Date().timeIntervalSince(found)))")
     check(Date().timeIntervalSince(found) >= 2.9, "not before 3 s")
     check(host.read { $0.holder?.isRelayed == true && $0.clients.count == 1 }, "the session stays on the relay")
-    check(!RemotePathMemory.directFailedRecently(forHostID: hostID), "with no mark against direct")
+    check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
     hostFound()
     NotificationCenter.default.post(
         name: NetworkPathWatcher.pathDidChange,
@@ -684,6 +684,8 @@ do {
     tab.transport.disconnect()
     host.stop()
 }
+
+try? FileManager.default.removeItem(at: PairedRemoteHostStore.directory)
 
 if failures == 0 {
     print("link-switch: all passed")

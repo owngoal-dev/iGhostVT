@@ -1,0 +1,337 @@
+import Foundation
+import Network
+import XPC
+
+// Where a paired host's direct address has stopped answering, kept per host
+// and per network (RemotePathFile, RemotePathMemory), and what a link
+// (RemoteDaemonLink) makes of it: on loopback, with the relay a lab host on
+// an ephemeral port and the host's last address one that answers nothing.
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+let wifi = "wifi 192.0.2.1"
+let elsewhere = "wifi 198.51.100.1"
+let directory = scratchDirectory("path-memory")
+let url = directory.appendingPathComponent(RemotePathFile.fileName)
+PairedRemoteHostStore.directory = directory
+
+/// Dials a link, says hello as every link does, and closes it: how long
+/// until the hello's answer, and how long until the relay heard from it.
+func connect(
+    relay: LabHost,
+    dialsReplacement: Bool = false,
+    keep: ((RemoteDaemonLink) -> Void)? = nil,
+) -> (answered: TimeInterval, relayAfter: TimeInterval?) {
+    let relayedBefore = relay.acceptedAt.count
+    let start = Date()
+    let link = RemoteDaemonLink(
+        hostID: hostID,
+        queue: DispatchQueue(label: "path-memory.link"),
+        dialsReplacement: dialsReplacement,
+    )!
+    link.activate { _ in }
+    let answered = Locked<Date?>(nil)
+    link.send(XPCWire.message(.hello)) { reply in
+        if XPCWire.validReplyCode(of: reply) == .success {
+            answered.value = Date()
+        }
+    }
+    precondition(waitUntil(5) { answered.value != nil }, "the link says hello")
+    let accepted = relay.acceptedAt
+    let relayAfter = accepted.count > relayedBefore ? accepted[relayedBefore].timeIntervalSince(start) : nil
+    if let keep {
+        keep(link)
+    } else {
+        link.cancel()
+    }
+    return (answered.value!.timeIntervalSince(start), relayAfter)
+}
+
+/// The relay was dialled with the hello, not after direct's head start.
+let atOnce: TimeInterval = 0.2
+/// The head start direct has over the relay when Bonjour does not see the host.
+let headStart: TimeInterval = 0.3
+
+// A relaunch: this check run again, which dials once and says how long
+// its hello took.
+if let relayPort = ProcessInfo.processInfo.environment["PATH_MEMORY_RELAUNCH_RELAY_PORT"].flatMap(UInt16.init) {
+    PairedRemoteHostStore.directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PATH_MEMORY_RELAUNCH_DIRECTORY"]!)
+    try? FileManager.default.removeItem(at: directory)
+    NetworkPathWatcher.network = ProcessInfo.processInfo.environment["PATH_MEMORY_RELAUNCH_NETWORK"]
+    Lab.paired = pairedHost()
+    RelayConfigurationStore.current = relayConfiguration(to: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: relayPort)!))
+    let start = Date()
+    let link = RemoteDaemonLink(hostID: hostID, queue: DispatchQueue(label: "path-memory.relaunch"))!
+    link.activate { _ in }
+    let answered = Locked<Date?>(nil)
+    link.send(XPCWire.message(.hello)) { reply in
+        if XPCWire.validReplyCode(of: reply) == .success {
+            answered.value = Date()
+        }
+    }
+    guard waitUntil(5, { answered.value != nil }) else { exit(1) }
+    print(answered.value!.timeIntervalSince(start))
+    exit(0)
+}
+
+/// How long the hello of a link in a process of its own took.
+func connectAfterRelaunch(relay: LabHost) -> TimeInterval? {
+    guard case let .hostPort(_, port) = relay.endpoint else { return nil }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    process.environment = [
+        "PATH_MEMORY_RELAUNCH_RELAY_PORT": "\(port.rawValue)",
+        "PATH_MEMORY_RELAUNCH_DIRECTORY": directory.path,
+        "PATH_MEMORY_RELAUNCH_NETWORK": NetworkPathWatcher.network ?? "",
+    ]
+    let output = Pipe()
+    process.standardOutput = output
+    try? process.run()
+    process.waitUntilExit()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    guard process.terminationStatus == 0 else { return nil }
+    return TimeInterval(text.trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+/// The file's inode and modification time: the same pair, the same write.
+func stamp() -> String? {
+    var info = stat()
+    guard lstat(url.path, &info) == 0 else { return nil }
+    return "\(info.st_ino) \(info.st_mtimespec.tv_sec) \(info.st_mtimespec.tv_nsec)"
+}
+
+func forget() {
+    try? FileManager.default.removeItem(at: url)
+}
+
+// MARK: - The file
+
+let host = pairedHost()
+let other = PairedRemoteHost(
+    id: "HOST-2",
+    name: "another",
+    deviceID: deviceID,
+    deviceKey: Data(repeating: 7, count: 32),
+    pairedAt: Date(),
+)
+
+print("path-memory: nothing remembered")
+do {
+    forget()
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url), "direct leads")
+    RemotePathFile.noteDirectAnswered(to: host, on: wifi, at: url)
+    check(stamp() == nil, "and a direct answer writes nothing")
+}
+
+print("path-memory: direct fails on one network")
+do {
+    forget()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url)
+    check(RemotePathFile.relayLeads(to: host, on: wifi, at: url), "the relay leads to that host there")
+    check(!RemotePathFile.relayLeads(to: host, on: elsewhere, at: url), "not on another network")
+    check(!RemotePathFile.relayLeads(to: other, on: wifi, at: url), "nor to another host")
+    check(!RemotePathFile.relayLeads(to: host, on: nil, at: url), "nor with no network")
+    let before = stamp()
+    RemotePathFile.noteDirectFailed(to: host, on: nil, at: url)
+    check(stamp() == before, "and with no network nothing is noted")
+    let bytes = (try? Data(contentsOf: url)) ?? Data()
+    let text = String(decoding: bytes, as: UTF8.self)
+    check(!text.contains(hostID) && !text.contains("192.0.2.1") && !text.contains("wifi"), "the file names neither host nor network")
+    var info = stat()
+    check(lstat(url.path, &info) == 0 && info.st_mode & 0o777 == 0o600, "and only this user reads it")
+}
+
+print("path-memory: direct keeps failing")
+do {
+    forget()
+    let now = Date()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: now)
+    let first = stamp()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: now.addingTimeInterval(60))
+    check(stamp() == first, "within the hour the mark is not rewritten")
+    let later = now.addingTimeInterval(RemotePathFile.renewalInterval + 1)
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: later)
+    check(stamp() != first, "after it, it is renewed")
+    check(
+        RemotePathFile.relayLeads(to: host, on: wifi, at: url, now: later.addingTimeInterval(RemotePathFile.lifetime - 1)),
+        "and lasts its lifetime from then",
+    )
+}
+
+print("path-memory: a mark ages out")
+do {
+    forget()
+    let now = Date()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: now)
+    check(RemotePathFile.relayLeads(to: host, on: wifi, at: url, now: now.addingTimeInterval(RemotePathFile.lifetime - 1)), "kept for its lifetime")
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url, now: now.addingTimeInterval(RemotePathFile.lifetime + 1)), "forgotten after it")
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url, now: now.addingTimeInterval(-60)), "and one from a clock since set back counts for nothing")
+}
+
+print("path-memory: more networks than it keeps")
+do {
+    forget()
+    let now = Date()
+    let count = RemotePathFile.capacity + 6
+    for index in 0 ..< count {
+        RemotePathFile.noteDirectFailed(to: host, on: "wifi 10.0.\(index).1", at: url, now: now.addingTimeInterval(Double(index)))
+    }
+    let marks = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [Any]
+    check(marks?.count == RemotePathFile.capacity, "\(RemotePathFile.capacity) marks kept")
+    let kept = (0 ..< count).filter { RemotePathFile.relayLeads(to: host, on: "wifi 10.0.\($0).1", at: url, now: now.addingTimeInterval(Double(count))) }
+    check(kept == Array(6 ..< count), "the newest")
+}
+
+print("path-memory: direct answers on one of two networks")
+do {
+    forget()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url)
+    RemotePathFile.noteDirectFailed(to: host, on: elsewhere, at: url)
+    RemotePathFile.noteDirectAnswered(to: host, on: wifi, at: url)
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url), "its mark is cleared")
+    check(RemotePathFile.relayLeads(to: host, on: elsewhere, at: url), "the other's is kept")
+}
+
+print("path-memory: a file that is not ours")
+do {
+    forget()
+    try? Data("not json".utf8).write(to: url)
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url), "garbage is no marks")
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url)
+    check(RemotePathFile.relayLeads(to: host, on: wifi, at: url), "and the next failure replaces it")
+    let target = directory.appendingPathComponent("elsewhere.json")
+    forget()
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url)
+    try? FileManager.default.moveItem(at: url, to: target)
+    try? FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+    check(!RemotePathFile.relayLeads(to: host, on: wifi, at: url), "a symlink at the name is not followed")
+    let targetBefore = try? Data(contentsOf: target)
+    RemotePathFile.noteDirectFailed(to: host, on: elsewhere, at: url)
+    var info = stat()
+    check(lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG, "a write replaces it")
+    check((try? Data(contentsOf: target)) == targetBefore, "and leaves what it pointed at alone")
+    try? FileManager.default.removeItem(at: target)
+}
+
+print("path-memory: the network changes while a link dials")
+do {
+    forget()
+    NetworkPathWatcher.network = elsewhere
+    RemotePathMemory.noteDirectFailed(to: host, on: wifi)
+    check(!RemotePathMemory.relayLeads(to: host, on: wifi) && !RemotePathMemory.relayLeads(to: host, on: elsewhere), "what direct did on the old one is not noted")
+    RemotePathMemory.noteDirectFailed(to: host, on: elsewhere)
+    NetworkPathWatcher.network = wifi
+    RemotePathMemory.noteDirectAnswered(to: host, on: elsewhere)
+    check(RemotePathMemory.relayLeads(to: host, on: elsewhere), "nor an answer")
+}
+
+// MARK: - A link's race
+
+let relay = LabHost()
+Lab.paired = host
+RelayConfigurationStore.current = relayConfiguration(to: relay.endpoint)
+
+print("path-memory: direct never answers, nothing remembered")
+do {
+    forget()
+    NetworkPathWatcher.network = wifi
+    let (answered, relayAfter) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check((relayAfter ?? 0) >= headStart - 0.01, "the relay is dialled after direct's head start")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "direct, still racing when the relay answered, is marked")
+}
+
+print("path-memory: the next link on that network")
+do {
+    let (answered, relayAfter) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check((relayAfter ?? .infinity) < atOnce, "dials the relay at once")
+    check(answered < atOnce, "and is through without waiting out a head start")
+}
+
+print("path-memory: the app launched again")
+do {
+    let answered = connectAfterRelaunch(relay: relay)
+    print("        hello answered after \(answered.map(milliseconds) ?? "never")")
+    check((answered ?? .infinity) < atOnce, "remembers, and dials the relay at once")
+}
+
+print("path-memory: direct is dialled with the relay, not after it")
+do {
+    forget()
+    let now = Date()
+    let old = now.addingTimeInterval(-RemotePathFile.renewalInterval - 60)
+    RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: old)
+    let (_, relayAfter) = connect(relay: relay)
+    check((relayAfter ?? .infinity) < atOnce, "the relay leads")
+    check(
+        RemotePathFile.relayLeads(to: host, on: wifi, at: url, now: now.addingTimeInterval(RemotePathFile.lifetime - 30)),
+        "and direct, racing beside it, renews the mark",
+    )
+}
+
+print("path-memory: another network")
+do {
+    NetworkPathWatcher.network = elsewhere
+    let (_, relayAfter) = connect(relay: relay)
+    check((relayAfter ?? 0) >= headStart - 0.01, "direct has its head start there")
+    check(RemotePathMemory.relayLeads(to: host, on: elsewhere), "and is marked there once it loses")
+    NetworkPathWatcher.network = wifi
+}
+
+print("path-memory: Bonjour sees the host")
+do {
+    let direct = LabHost()
+    Lab.bonjour = direct.endpoint
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "with a mark against direct")
+    let (answered, relayAfter) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check(direct.acceptedAt.count == 1 && relayAfter == nil, "direct leads, and answers alone")
+    check(!RemotePathMemory.relayLeads(to: host, on: wifi), "its answer clears the mark")
+    Lab.bonjour = nil
+    direct.stop()
+}
+
+print("path-memory: a relayed link moves to direct")
+do {
+    RemotePathMemory.noteDirectFailed(to: host, on: wifi)
+    let direct = LabHost()
+    let offered = Locked(false)
+    var kept: RemoteDaemonLink?
+    let (_, relayAfter) = connect(relay: relay, dialsReplacement: true) { link in
+        link.offerBetterConnections { offered.value = true }
+        kept = link
+    }
+    check((relayAfter ?? .infinity) < atOnce, "the relay leads")
+    Thread.sleep(forTimeInterval: 0.1)
+    Lab.bonjour = direct.endpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { offered.value }, "direct is offered once Bonjour finds the host")
+    check(!RemotePathMemory.relayLeads(to: host, on: wifi), "and clears the mark")
+    kept?.cancel()
+    Lab.bonjour = nil
+    direct.stop()
+}
+
+print("path-memory: no network reported yet")
+do {
+    forget()
+    NetworkPathWatcher.network = nil
+    let (_, relayAfter) = connect(relay: relay)
+    check((relayAfter ?? 0) >= headStart - 0.01, "direct has its head start")
+    check(stamp() == nil, "and nothing is noted")
+}
+
+relay.stop()
+try? FileManager.default.removeItem(at: directory)
+
+if failures == 0 {
+    print("path-memory: all passed")
+} else {
+    print("path-memory: \(failures) failed")
+    exit(1)
+}

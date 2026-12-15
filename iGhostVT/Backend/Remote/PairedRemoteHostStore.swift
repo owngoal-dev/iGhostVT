@@ -135,6 +135,12 @@ enum PairedRemoteHostStore {
         return RemoteHostDirectory.advertisedAddress(forHostID: hostID)
     }
 
+    /// Where the paired hosts are kept, and what else the app and
+    /// `ighostvt-cli` share (`RemotePathFile`).
+    static var directory: URL {
+        fileURL.deletingLastPathComponent()
+    }
+
     private static var fileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         #if targetEnvironment(macCatalyst)

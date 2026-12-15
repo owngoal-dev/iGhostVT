@@ -396,6 +396,7 @@ harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
@@ -403,6 +404,23 @@ harness:
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/LinkSwitch" -name '*.swift' | sort) \
 		-o "$$harness_dir/link-switch" && \
 	"$$harness_dir/link-switch" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/App" -name '*.swift' | sort) \
+		-o "$$harness_dir/path-memory" && \
+	"$$harness_dir/path-memory" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVTCLI/RemoteDaemonClient.swift" \
+		"$(ROOT_DIR)/iGhostVTCLI/DaemonClient.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/CLI" -name '*.swift' | sort) \
+		-o "$$harness_dir/path-memory-cli" && \
+	"$$harness_dir/path-memory-cli" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
 		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \

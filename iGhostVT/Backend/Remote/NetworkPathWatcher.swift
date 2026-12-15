@@ -22,6 +22,7 @@ final class NetworkPathWatcher: @unchecked Sendable {
     /// Defaults to true so startup never blocks connects before the first path report.
     private var satisfied = true
     private var expensive = false
+    private var network: String?
     private var signature: String?
     private var settleGeneration = 0
 
@@ -30,6 +31,12 @@ final class NetworkPathWatcher: @unchecked Sendable {
 
     var isSatisfied: Bool {
         lock.withLock { satisfied }
+    }
+
+    /// The network the device is on (`RemotePathFile.network(of:)`), as of
+    /// the last report, undebounced: nil before the first, and with none.
+    static var network: String? {
+        shared.lock.withLock { shared.network }
     }
 
     private init() {}
@@ -48,6 +55,7 @@ final class NetworkPathWatcher: @unchecked Sendable {
     private func pathChanged(_ path: NWPath) {
         let isSatisfied = path.status == .satisfied
         let isExpensive = path.isExpensive || path.isConstrained
+        let network = RemotePathFile.network(of: path)
         let signature = isSatisfied
             ? path.availableInterfaces.map(\.name).joined(separator: ",")
             : "unsatisfied"
@@ -56,6 +64,7 @@ final class NetworkPathWatcher: @unchecked Sendable {
                 self.signature = signature
                 satisfied = isSatisfied
                 expensive = isExpensive
+                self.network = network
             }
             return self.signature
         }
