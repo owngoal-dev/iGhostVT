@@ -257,6 +257,26 @@ do {
     check(answered < atOnce, "and is through without waiting out a head start")
 }
 
+print("path-memory: the relay leads, and TLS has no secret until the host's Finished")
+do {
+    let newer = LabHost(namesProtocol: true)
+    RelayConfigurationStore.current = relayConfiguration(to: newer.endpoint)
+    RemoteDaemonLink.exporterSecret = { connection in
+        let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+        let agreed = metadata.flatMap { sec_protocol_metadata_get_negotiated_protocol($0.securityProtocolMetadata) }
+        return agreed == nil ? RemoteTLS.exporterSecret(of: connection) : nil
+    }
+    let (answered, relayAfter) = connect(relay: newer)
+    print("        hello answered after \(milliseconds(answered))")
+    check((relayAfter ?? .infinity) < atOnce && answered < atOnce, "the relay is dialled, and dialled again, at once")
+    check(newer.acceptedAt.count == 2 && newer.requests.value == 1, "and the second connection carries the hello")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "the mark stands")
+    RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+    RemoteDaemonLink.falseStarts = true
+    RelayConfigurationStore.current = relayConfiguration(to: relay.endpoint)
+    newer.stop()
+}
+
 print("path-memory: the app launched again")
 do {
     let answered = connectAfterRelaunch(relay: relay)
