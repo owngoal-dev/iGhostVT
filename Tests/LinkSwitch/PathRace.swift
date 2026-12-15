@@ -53,7 +53,7 @@ final class RaceHost: @unchecked Sendable {
         self.behavior = behavior
         let keys = keys ?? [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         let parameters = namesProtocol ? RemoteTLS.listenerParameters(keys: keys) : RemoteTLS.parameters(keys: keys)
-        listener = try! NWListener(using: parameters, on: .any)
+        listener = try! NWListener(using: parameters, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
@@ -181,7 +181,7 @@ final class DelayHop: @unchecked Sendable {
         self.oneWay = oneWay
         self.passing = passing
         self.keepsAfterReset = keepsAfterReset
-        listener = try! NWListener(using: .tcp, on: .any)
+        listener = try! NWListener(using: .tcp, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)

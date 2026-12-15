@@ -34,7 +34,7 @@ final class Shaper: @unchecked Sendable {
     /// Starts listening; false if it cannot.
     func start() -> Bool {
         let parameters = Self.parameters()
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
         guard let listener = try? NWListener(using: parameters) else { return false }
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { state in

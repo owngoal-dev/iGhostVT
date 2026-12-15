@@ -5,7 +5,7 @@ import Network
 import XPC
 
 // A remote link (RemoteDaemonLink) when the network changes under it, on
-// loopback and an ephemeral port — never RemoteAccess.port, and never the
+// loopback and a free port — never RemoteAccess.port, and never the
 // user's own daemon — against a TLS-PSK host that can go quiet, answer late,
 // or drop the connection: when the link dials a replacement, when it gives
 // the old connection up, that the owner reattaches over the replacement with
@@ -81,7 +81,7 @@ final class Host: @unchecked Sendable {
 
     init() {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
-        listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
+        listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: ListenerPort.free())
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }

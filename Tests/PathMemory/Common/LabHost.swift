@@ -100,7 +100,7 @@ final class LabHost: @unchecked Sendable {
 
     /// `port`: where a last address is dialled (`RemoteAccess.port`), or
     /// any free one.
-    init(port: NWEndpoint.Port = .any) {
+    init(port: NWEndpoint.Port = ListenerPort.free()) {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         let parameters = RemoteTLS.parameters(keys: keys)
         parameters.allowLocalEndpointReuse = true

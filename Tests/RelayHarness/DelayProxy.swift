@@ -19,7 +19,7 @@ final class DelayProxy {
         self.upstream = upstream
         self.oneWay = oneWay
         let parameters = Self.parameters()
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
         let listener = try! NWListener(using: parameters)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
