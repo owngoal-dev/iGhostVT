@@ -45,13 +45,14 @@ final class RemoteDaemonClient: DaemonRequester {
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
     private var relayAttempt: RemoteFrameConnection?
-    /// The attempt at the last known address: the one path memory is about.
+    /// The attempt at the last known address. Only its own failure, or its
+    /// losing to the relay despite its head start, is noted against direct.
     private weak var lastAddressAttempt: RemoteFrameConnection?
-    /// The relay was dialled with the last known address, not after it.
-    private var isRelayLed = false
+    /// The relay waited out the last known address's head start: it was not
+    /// dialled with it, nor early because another attempt had failed.
+    private var hadHeadStart = false
     private var failures: [String] = []
-    private var browser: NWBrowser?
-    private var dialledBonjour = false
+    private var browser: HostBrowser?
     private var relayStarted = false
     private var browseOver = false
     private var connectDone: DispatchSemaphore?
@@ -102,42 +103,28 @@ final class RemoteDaemonClient: DaemonRequester {
     private func start() {
         if let endpoint = host.lastEndpoint {
             if relay != nil, RemotePathFile.relayLeads(to: host, on: network, at: pathsURL) {
-                isRelayLed = true
                 startRelay()
             }
             lastAddressAttempt = dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
-        browse()
+        browser = HostBrowser(hostID: host.id, queue: queue) { [weak self] endpoint in
+            guard let self, frames == nil else { return }
+            dial(endpoint, label: "on this network")
+        }
         if relay != nil {
             if attempts.isEmpty {
                 startRelay()
             } else {
-                queue.asyncAfter(deadline: .now() + Self.relayDelay) { [self] in startRelay() }
+                queue.asyncAfter(deadline: .now() + Self.relayDelay) { [self] in
+                    hadHeadStart = !relayStarted
+                    startRelay()
+                }
             }
         }
         queue.asyncAfter(deadline: .now() + Self.browseWindow) { [self] in
             browseOver = true
             checkExhausted()
         }
-    }
-
-    private func browse() {
-        let parameters = NWParameters()
-        parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
-            guard let self, !dialledBonjour, frames == nil else { return }
-            for result in results {
-                guard case let .bonjour(record) = result.metadata,
-                      record[RemoteAccess.TXTKey.hostID] == host.id
-                else { continue }
-                dialledBonjour = true
-                dial(result.endpoint, label: "on this network")
-                return
-            }
-        }
-        browser.start(queue: queue)
-        self.browser = browser
     }
 
     private func startRelay() {
@@ -179,7 +166,7 @@ final class RemoteDaemonClient: DaemonRequester {
         // through.
         if winner !== relayAttempt {
             RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
-        } else if !isRelayLed, attempts.contains(where: { $0 === lastAddressAttempt }) {
+        } else if hadHeadStart, attempts.contains(where: { $0 === lastAddressAttempt }) {
             // Still racing despite its head start: as good as failed.
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
@@ -197,7 +184,7 @@ final class RemoteDaemonClient: DaemonRequester {
         failures.append("\(label): \(reason)")
         // No point waiting out the head start of a path that is gone.
         startRelay()
-        if attempt !== relayAttempt {
+        if attempt === lastAddressAttempt {
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
         checkExhausted()
