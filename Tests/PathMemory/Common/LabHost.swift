@@ -91,10 +91,13 @@ final class LabHost: @unchecked Sendable {
     private var answerEvent: (() -> Bool)?
     private var closesUnanswered = false
     private var closesUnused = false
-    /// Over every connection: the requests that came in, the connections
-    /// through TLS, and those this host closed as unused.
+    /// Over every connection: the requests that came in, those answered,
+    /// the connections through TLS, those open now, and those this host
+    /// closed as unused.
     let requests = Locked(0)
+    let answers = Locked(0)
     let through = Locked(0)
+    let open = Locked(0)
     let unused = Locked(0)
     private(set) var endpoint: NWEndpoint!
 
@@ -137,8 +140,8 @@ final class LabHost: @unchecked Sendable {
 
     /// From now on a request closes the connection it came on, when it
     /// would have been answered.
-    func closeUnanswered() {
-        queue.sync { closesUnanswered = true }
+    func closeUnanswered(_ closes: Bool = true) {
+        queue.sync { closesUnanswered = closes }
     }
 
     /// From now on a connection through TLS is closed if nothing is asked
@@ -162,6 +165,8 @@ final class LabHost: @unchecked Sendable {
         accepted.append(Date())
         let frames = RemoteFrameConnection(connection: connection, queue: queue)
         connections.append(frames)
+        open.mutate { $0 += 1 }
+        frames.onClosed = { [open] _ in open.mutate { $0 -= 1 } }
         var isUsed = false
         frames.onReady = { [weak self, weak frames] in
             guard let self else { return }
@@ -180,11 +185,12 @@ final class LabHost: @unchecked Sendable {
             let reply = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
             xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
-            once(answerEvent) { [closesUnanswered] in
+            once(answerEvent) { [closesUnanswered, answers] in
                 if closesUnanswered {
                     frames.close(reason: "not answering")
                 } else {
                     frames.send(.reply, tag: header.tag, object: reply)
+                    answers.mutate { $0 += 1 }
                 }
             }
         }
