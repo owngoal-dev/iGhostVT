@@ -755,6 +755,40 @@ func runPathRaceCases() {
         nowhere.stop()
     }
 
+    // The relay is dialled over the network there is now, but direct, which
+    // may work there as well, only by the next link.
+    for relayAnswers in [false, true] {
+        print("path-race: the network changes with direct silent, before the relay is dialled; the relay \(relayAnswers ? "answers" : "is silent too")")
+        var direct: RaceHost!, relay: RaceHost!, link: RemoteDaemonLink!
+        var answer: Locked<(at: Date, isSuccess: Bool)?>!, isLost: Locked<Bool>!, changed: Date!
+        // Again if direct takes as long to get through as the relay waits.
+        for _ in 0 ..< 5 {
+            direct = RaceHost(.silent, namesProtocol: true)
+            relay = RaceHost(relayAnswers ? .answers(after: 0) : .silent, namesProtocol: true)
+            race(direct: direct.endpoint, relay: relay.endpoint)
+            (link, answer, isLost, _) = raceHello()
+            _ = waitUntil(moveLimit) { direct.isThrough }
+            changed = networkChanged()
+            guard !relay.firstOperations.isEmpty else { break }
+            link.cancel()
+            direct.stop()
+            relay.stop()
+        }
+        check(relay.firstOperations.isEmpty, "the relay is not dialled yet")
+        if relayAnswers {
+            check(waitUntil(2 + moveLimit) { answer.value?.isSuccess == true }, "the relay answers")
+            check(!waitUntil(RemoteAccess.pathChangeReplyLimit) { isLost.value }, "and the link stays up")
+        } else {
+            check(waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value }, "the link is given up as one that had chosen direct")
+            print("        after \(milliseconds(Date().timeIntervalSince(changed)))")
+            check(relay.firstOperations == [hello], "the relay was asked meanwhile")
+            check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
+        }
+        link.cancel()
+        direct.stop()
+        relay.stop()
+    }
+
     // A replacement is chosen as soon as TLS is ready, so it must not False
     // Start: TLS would say ready before the host had shown it holds the key.
     print("path-race: what a link and its replacement offer the host in TLS")

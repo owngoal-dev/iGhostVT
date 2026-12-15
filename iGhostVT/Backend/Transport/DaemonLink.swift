@@ -950,17 +950,19 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             return
         }
         // None chosen yet. What was dialled before the change has as long to
-        // answer as a chosen connection.
+        // answer as a chosen connection. The first candidate ends the link
+        // then, as a chosen one would: only the owner's next link dials its
+        // path over the network there is now.
         guard candidates.isEmpty else {
             let dialled = attempts
             queue.asyncAfter(deadline: .now() + RemoteAccess.pathChangeReplyLimit) { [weak self] in
-                guard let self else { return }
-                // The first candidate last: before the rest, it would hand
-                // over to them.
-                let first = candidates.first?.frames
-                for attempt in dialled.filter({ $0 !== first }) + dialled.filter({ $0 === first })
-                    where attempts.contains(where: { $0 === attempt })
-                {
+                guard let self, frames == nil, !isFinished else { return }
+                if let first = candidates.first, dialled.contains(where: { $0 === first.frames }) {
+                    AppLog.info(.transport, "remote link to \(host.name): no answer after the network changed")
+                    finish(lost: true)
+                    return
+                }
+                for attempt in dialled where attempts.contains(where: { $0 === attempt }) {
                     giveUp(attempt, reason: "nothing from the host since the network changed")
                 }
             }
