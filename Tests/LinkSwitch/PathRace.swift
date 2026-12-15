@@ -363,12 +363,12 @@ func runPathRaceCases() {
         print("path-race: the first path through closes unanswered while the second is through (\(hosts))")
         do {
             // Direct is through TLS first and never answers; it closes
-            // once the relay, dialled at 1 s, is through as well.
+            // once the relay, dialled 1 s later and farther away, is
+            // through as well.
             let host = RaceHost(.answers(after: 0), namesProtocol: namesProtocol)
             let silent = RaceHost(.silent, namesProtocol: namesProtocol)
-            let farDirect = DelayHop(to: silent.endpoint, oneWay: 0.4)
-            let farRelay = DelayHop(to: host.endpoint, oneWay: 0.4)
-            race(direct: farDirect.endpoint, relay: farRelay.endpoint)
+            let farRelay = DelayHop(to: host.endpoint, oneWay: 0.2)
+            race(direct: silent.endpoint, relay: farRelay.endpoint)
             let (link, answer, isLost, start) = raceHello()
             let pipelined = request(link, .ping)
             check(waitUntil(moveLimit) { host.isThrough && silent.firstOperations == [hello] }, "both are through, and direct has the hello")
@@ -383,7 +383,6 @@ func runPathRaceCases() {
             check(host.read { $0.clients.first?.operations } == [hello, iGhostVTOperation.ping.rawValue], "and the request after it, once each")
             check(!isLost.value, "and the link is up")
             link.cancel()
-            farDirect.stop()
             farRelay.stop()
             host.stop()
             silent.stop()
@@ -490,21 +489,21 @@ func runPathRaceCases() {
         host.stop()
     }
 
-    print("path-race: every answer takes longer than direct has before the relay is asked too")
+    print("path-race: direct answers only once the relay has been asked too")
     do {
-        let direct = RaceHost(.answers(after: 2.5), namesProtocol: true)
-        let relay = RaceHost(.answers(after: 2.5), namesProtocol: true)
+        let direct = RaceHost(.holdsAnswers, namesProtocol: true)
+        let relay = RaceHost(.silent, namesProtocol: true)
         race(direct: direct.endpoint, relay: relay.endpoint)
         let (link, answer, isLost, start) = raceHello()
         let behind = request(link, .ping)
-        check(waitUntil(2.5 + promptly) { answer.value != nil && behind.value != nil }, "the hello and the request behind it are answered")
-        if let at = answer.value?.at {
-            print("        after \(milliseconds(at.timeIntervalSince(start)))")
-        }
-        check(relay.read { $0.clients.map(\.operations) } == [[hello]], "the relay was asked meanwhile, with the hello alone")
-        check(waitUntil(promptly) { relay.read { $0.clients.allSatisfy(\.isClosed) } }, "and is closed, as direct answered first")
-        check(direct.read { $0.clients.allSatisfy { !$0.isClosed } } && !isLost.value, "over which the link is up")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct does not count as failed")
+        check(waitUntil(2 + moveLimit) { relay.firstOperations == [hello] }, "the relay is asked, direct having had its time")
+        check(Date().timeIntervalSince(start) >= 2, "and not before")
+        direct.answerHeld()
+        check(waitUntil(promptly) { answer.value != nil && behind.value != nil }, "the hello and the request behind it are answered")
+        check(waitUntil(promptly) { relay.read { $0.clients.allSatisfy(\.isClosed) } }, "the relay is closed, as direct answered first")
+        check(relay.read { $0.clients.map(\.operations) } == [[hello]], "having had the hello alone")
+        check(direct.read { $0.clients.allSatisfy { !$0.isClosed } } && !isLost.value, "and the link is up over direct")
+        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "which does not count as failed")
         link.cancel()
         direct.stop()
         relay.stop()
