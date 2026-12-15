@@ -7,7 +7,7 @@ import Network
 // The relay end to end: a real `ighostvt-relay` (the Go server under
 // `Relay/`), the helper's own `RelayLink` registering a stand-in host, and
 // clients reaching that host through the relay with remote-access TLS and an
-// SNI — the same parameters the app uses. Loopback and ephemeral ports only.
+// SNI — the same parameters the app uses. Loopback only.
 //
 //   relay-harness <ighostvt-relay binary> [--stress]
 //       spawns the relay itself, so it can also kill and restart it
@@ -73,7 +73,7 @@ final class RelayProcess {
         dataDirectory = NSTemporaryDirectory() + "relay-harness-\(getpid())"
         try? FileManager.default.removeItem(atPath: dataDirectory)
         try? FileManager.default.createDirectory(atPath: dataDirectory, withIntermediateDirectories: true)
-        port = Self.freePort()
+        port = ListenerPort.free().rawValue
     }
 
     var environment: [String: String] {
@@ -152,23 +152,6 @@ final class RelayProcess {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return String(decoding: data, as: UTF8.self)
-    }
-
-    private static func freePort() -> UInt16 {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(socket) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_port = 0
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                _ = bind(socket, $0, length)
-                _ = getsockname(socket, $0, &length)
-            }
-        }
-        return UInt16(bigEndian: address.sin_port)
     }
 }
 
@@ -299,7 +282,7 @@ final class FakeHost: RelayLinkHost {
         self.gatesHandshakes = gatesHandshakes
         let listener = try! NWListener(using: {
             let parameters = RemoteTLS.parameters(keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)])
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
             return parameters
         }())
         listener.stateUpdateHandler = { [weak self, weak listener] state in
@@ -768,6 +751,10 @@ let nobody = Client(hostID: UUID().uuidString)
 let nobodyStart = Date()
 check(!nobody.waitReady(), "an unregistered host id goes nowhere")
 check(Date().timeIntervalSince(nobodyStart) < 5 * slowFactor, "and says so at once, not after a timeout")
+
+#if !LEGACY_HOST
+    checkSpliceEnds()
+#endif
 
 print("parked legs")
 if isLegacyHost {

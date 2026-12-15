@@ -107,7 +107,7 @@ final class SessionHost: @unchecked Sendable {
     private func listen(isRelayed: Bool) -> NWEndpoint {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         let parameters = namesProtocol ? RemoteTLS.listenerParameters(keys: keys) : RemoteTLS.parameters(keys: keys)
-        let listener = try! NWListener(using: parameters, on: .any)
+        let listener = try! NWListener(using: parameters, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection, isRelayed: isRelayed)
@@ -390,7 +390,7 @@ final class SilentListener: @unchecked Sendable {
     private(set) var endpoint: NWEndpoint!
 
     init() {
-        listener = try! NWListener(using: .tcp, on: .any)
+        listener = try! NWListener(using: .tcp, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
@@ -463,6 +463,7 @@ final class Tab: @unchecked Sendable {
     let isPaused = Locked(false)
     private let isPausingAtNextOutput = Locked(false)
     private let isTyping = Locked(false)
+    private let hasStoppedTyping = Locked(true)
 
     /// `sessionID` nil: a new session.
     init(sessionID: UInt64?) {
@@ -507,6 +508,7 @@ final class Tab: @unchecked Sendable {
     /// Keystrokes every few milliseconds until `stopTyping`.
     func startTyping() {
         isTyping.value = true
+        hasStoppedTyping.value = false
         Thread.detachNewThread { [self] in
             var count = 0
             while isTyping.value {
@@ -516,12 +518,14 @@ final class Tab: @unchecked Sendable {
                 count += 1
                 Thread.sleep(forTimeInterval: 0.003)
             }
+            hasStoppedTyping.value = true
         }
     }
 
+    /// Returns once the last key has been sent.
     func stopTyping() {
         isTyping.value = false
-        Thread.sleep(forTimeInterval: 0.02)
+        _ = waitUntil(promptly) { hasStoppedTyping.value }
     }
 }
 

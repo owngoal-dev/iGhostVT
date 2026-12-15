@@ -57,7 +57,7 @@ build() {
         -I "$ROOT/Shared/XPCShim" -I "$ROOT/Shared/CoreCryptoShim" \
         "$ROOT/Shared/Protocol/iGhostVTProtocol.swift" \
         "$ROOT/Shared/Protocol/iGhostVTXPC.swift" \
-        $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/Tests/RemoteLab" -name '*.swift' | sort) \
+        $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/Tests/Common" "$ROOT/Tests/RemoteLab" -name '*.swift' | sort) \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemCRC.swift" \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemFrame.swift" \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemTransfer.swift" \
@@ -140,7 +140,7 @@ build_host() {
         "$ROOT/Shared/Protocol/iGhostVTXPC.swift" \
         "$ROOT/Shared/Protocol/ReleaseVersion.swift" \
         $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/iGhostVTDaemonShared" \
-            "$ROOT/iGhostVTDaemon/Server" "$ROOT/Tests/RemoteLabHost" -name '*.swift' | sort) \
+            "$ROOT/iGhostVTDaemon/Server" "$ROOT/Tests/Common" "$ROOT/Tests/RemoteLabHost" -name '*.swift' | sort) \
         "$ROOT/iGhostVTRemote/RemoteClient.swift" \
         "$ROOT/iGhostVTRemote/RemoteLog.swift" \
         "$ROOT/iGhostVTRemote/RelayLink.swift" \

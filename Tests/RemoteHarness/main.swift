@@ -4,7 +4,7 @@ import Foundation
 import Network
 import XPC
 
-// The remote-access building blocks, on loopback and an ephemeral port —
+// The remote-access building blocks, on loopback and a free port —
 // never RemoteAccess.port, and never the user's own daemon: the system's
 // SPAKE2+ with the right and a wrong code, the device key both ends derive,
 // a real TLS 1.2 ECDHE-PSK handshake through Network.framework, the
@@ -75,7 +75,7 @@ let serverKeys = [
     RemoteTLS.Key(identity: RemoteAccess.pairingIdentity, secret: RemoteAccess.pairingKey),
     RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey),
 ]
-let listener = try! NWListener(using: RemoteTLS.parameters(keys: serverKeys), on: .any)
+let listener = try! NWListener(using: RemoteTLS.parameters(keys: serverKeys), on: ListenerPort.free())
 var serverSide: RemoteFrameConnection?
 var serverExporter: Data?
 var serverReceived: [xpc_object_t] = []

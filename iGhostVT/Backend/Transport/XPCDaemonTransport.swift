@@ -589,6 +589,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     private func openOrAttachSession(busyRetries: Int = 0) {
         guard let connection = lock.withLock({ self.connection }) else { return }
         if let resumeSessionID = lock.withLock({ self.resumeSessionID }) {
+            noteAsking(for: resumeSessionID)
             let message = XPCWire.message(.attachSession, sessionID: resumeSessionID)
             if let held = outputPosition?.offset(in: resumeSessionID) {
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.outputOffset, held)
@@ -654,6 +655,21 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             return
         }
         openSession()
+    }
+
+    /// The tab that last asked for a session, by host and session. The host
+    /// gives a device what another connection of its own holds, so a tab that
+    /// ends must not ask again for one that another tab has opened since.
+    private static let askedLock = NSLock()
+    private nonisolated(unsafe) static var lastAsked: [String: ObjectIdentifier] = [:]
+
+    private func noteAsking(for sessionID: UInt64) {
+        Self.askedLock.withLock { Self.lastAsked["\(endpoint) \(sessionID)"] = ObjectIdentifier(self) }
+    }
+
+    private func isAskedForByAnother(_ sessionID: UInt64) -> Bool {
+        let last = Self.askedLock.withLock { Self.lastAsked["\(endpoint) \(sessionID)"] }
+        return last.map { $0 != ObjectIdentifier(self) } ?? false
     }
 
     /// What a reattach shows: the session as the host has it, and what this
@@ -942,10 +958,12 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         if !move.isReturning {
             move.from.setReceivingPaused(isPaused)
         }
+        // Again: a pause may reach it after `readOnIfEnding` ended that pause.
+        move.to.setReceivingPaused(isPaused)
         let now = ProcessInfo.processInfo.systemUptime
         if isPaused {
             movePausedAt = movePausedAt ?? now
-            leaveMoveIfEndingPaused()
+            readOnIfEnding()
         } else if let pausedAt = movePausedAt {
             movePausedAt = nil
             moveAttachDeadline += now - pausedAt
@@ -954,19 +972,19 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     /// The tab ends while its attach is out: the end follows the attach's
-    /// answer, unless receiving is paused, which nothing resumes now. Then
-    /// the move ends here, and the end goes out as after a lost link — a
-    /// close on a connection of its own.
+    /// answer, behind what was typed before it, on the connection that has
+    /// the session by then. A paused connection cannot read that answer, and
+    /// nothing resumes a tab that is gone, so it reads on.
     private func endDuringMove() {
         guard move?.isAttaching == true else { return }
         move?.isEnding = true
-        leaveMoveIfEndingPaused()
+        readOnIfEnding()
     }
 
-    private func leaveMoveIfEndingPaused() {
+    private func readOnIfEnding() {
         guard let move, move.isAttaching, move.isEnding, lock.withLock({ isReceivingPaused }) else { return }
-        AppLog.info(.transport, "the tab ends while it is paused; leaving the move")
-        dropConnection()
+        AppLog.info(.transport, "the tab ends while it is paused; reading on until the move is over")
+        setReceivingPaused(false)
     }
 
     private func armMoveAttachLimit(sessionID: UInt64, generation: Int) {
@@ -1193,6 +1211,17 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             emit(.state(.interrupted(
                 reason: String(localized: "The terminal connection was interrupted. Try again."),
             )))
+            return
+        }
+        if move.isEnding, isAskedForByAnother(sessionID) {
+            // The old connection may have it until that tab's attach lands,
+            // so it is told of the end; it is ignored once it has lost it.
+            AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since")
+            self.move = nil
+            moveGeneration &+= 1
+            lock.withLock { connection = move.from }
+            move.to.cancel()
+            runHeldForMove()
             return
         }
         AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); going back to the old connection")

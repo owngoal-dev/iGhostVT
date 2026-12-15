@@ -619,14 +619,20 @@ final class ParkedLeg: @unchecked Sendable {
 }
 
 /// Two connections, each one's bytes written to the other, until either
-/// ends — then both end, nothing left half open. A read waits for the write
-/// before it, so a side that does not read slows the side that writes
+/// ends — then both end, nothing left half open: the end is passed on behind
+/// the last bytes, a device's detach or close among them, and the other side
+/// is given `lastBytesLimit` to take those and end too. A read waits for the
+/// write before it, so a side that does not read slows the side that writes
 /// instead of filling memory here.
 final class RelaySplice {
     private let first: NWConnection
     private let second: NWConnection
     private let queue: DispatchQueue
     private var isEnded = false
+    /// Both sides are up, and each is read until it ends.
+    private var isPumping = false
+    private var endedSourceCount = 0
+    private var isEnding = false
     /// Once: true when both sides are up, false when it ended before that.
     var onSettled: ((Bool) -> Void)?
     /// Holds itself while running: nothing else does.
@@ -639,6 +645,7 @@ final class RelaySplice {
     /// whatever TCP says — a proxy on the way keeps answering keepalive
     /// for a relay that is gone.
     static let idleLimit = RemoteAccess.deviceSilenceLimit + 15
+    static let lastBytesLimit: TimeInterval = 2
 
     /// The hop into the relay listener, without Nagle like every other
     /// remote-access hop (`RemoteTLS.tcpOptions`): Nagle holds a small write
@@ -666,6 +673,7 @@ final class RelaySplice {
             guard let self else { return }
             if case .ready = state {
                 settle(true)
+                isPumping = true
                 pump(from: first, to: second)
                 pump(from: second, to: first)
                 watchIdle()
@@ -677,6 +685,8 @@ final class RelaySplice {
 
     private func stateChanged(_ state: NWConnection.State) {
         switch state {
+        case .failed where isPumping:
+            endSoon()
         case .failed, .cancelled, .waiting:
             end()
         default:
@@ -705,18 +715,34 @@ final class RelaySplice {
         source.receive(minimumIncompleteLength: 1, maximumLength: Self.chunkByteCount) { [weak self] data, _, isComplete, error in
             guard let self, !isEnded else { return }
             lastActivity = Date()
-            let finishAfter = isComplete || error != nil
+            if isComplete || error != nil {
+                destination.send(content: data, contentContext: .finalMessage, completion: .idempotent)
+                endedSourceCount += 1
+                return endedSourceCount == 2 ? end() : endSoon()
+            }
             guard let data, !data.isEmpty else {
-                return finishAfter ? end() : pump(from: source, to: destination)
+                return pump(from: source, to: destination)
             }
             destination.send(content: data, completion: .contentProcessed { [weak self] sendError in
                 guard let self, !isEnded else { return }
-                if sendError != nil || finishAfter {
-                    end()
-                } else {
-                    pump(from: source, to: destination)
+                if sendError != nil {
+                    // Gone, though what it sent before may still be unread:
+                    // its own pump says when it has ended. This one drops
+                    // what it reads until then.
+                    endSoon()
                 }
+                pump(from: source, to: destination)
             })
+        }
+    }
+
+    /// Ends in `lastBytesLimit`, if both sides have not ended before: one
+    /// that stopped reading, or keeps its side open, holds nothing here.
+    private func endSoon() {
+        guard !isEnding else { return }
+        isEnding = true
+        queue.asyncAfter(deadline: .now() + Self.lastBytesLimit) { [weak self] in
+            self?.end()
         }
     }
 

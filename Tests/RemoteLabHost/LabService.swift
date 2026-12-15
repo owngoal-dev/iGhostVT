@@ -62,7 +62,7 @@ final class RemoteService: RelayLinkHost, @unchecked Sendable {
 
     /// The relay's calls back come in here, as `RemoteService` takes them.
     func startRelayListener(_ parameters: NWParameters) {
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
         let listener = try! NWListener(using: parameters)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             if case .ready = state {

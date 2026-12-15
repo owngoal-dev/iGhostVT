@@ -1323,6 +1323,23 @@ def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]
                         f'[{rule}] {repo.rel(path)}:{line}: never call `t.Fatal`/`t.Fatalf`/`t.FailNow` inside a spawned goroutine (report errors via channel/mutex to the test goroutine)'
                     )
 
+    # 14c. A harness listener on a port the system picks can refuse the harness's own dials.
+    any_port = r'(?:NWEndpoint\.Port)?\.any\b'
+    system_picked_port = re.compile(
+        rf'\bon:\s*(?:{any_port}|0\b)'
+        rf'|\bNWEndpoint\.Port\s*=\s*{any_port}'
+        rf'|\brequiredLocalEndpoint\s*=(?!=)[^\n]*(?:\bport:|\?\?)\s*{any_port}'
+    )
+    for path in repo.all_swift_files():
+        if not repo.rel(path).startswith('Tests/'):
+            continue
+        code = repo.swift_code(path)
+        for match in system_picked_port.finditer(code):
+            line = line_of(code, match.start())
+            violations.append(
+                f'[{rule}] {repo.rel(path)}:{line}: listen on `ListenerPort.free()` (Tests/Common), not on a port the system picks'
+            )
+
 
 CHECKS = (
     check_01_no_project_generators,

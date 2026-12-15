@@ -132,7 +132,7 @@ let service = RemoteService(
 let listenerKeys = [RemoteTLS.Key(identity: Data(device.deviceID.utf8), secret: device.deviceKey)]
 let parameters = RemoteTLS.listenerParameters(keys: listenerKeys)
 parameters.allowLocalEndpointReuse = true
-parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(options["port"] ?? "0") ?? 0) ?? .any)
+parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: options["port"].flatMap { NWEndpoint.Port($0) } ?? ListenerPort.free())
 guard let listener = try? NWListener(using: parameters) else {
     fputs("remote-lab-host: could not make the listener\n", stderr)
     exit(1)
