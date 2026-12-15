@@ -45,6 +45,8 @@ final class RemoteDaemonClient: DaemonRequester {
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
     private var relayAttempt: RemoteFrameConnection?
+    /// The attempt at the last known address: the one path memory is about.
+    private weak var lastAddressAttempt: RemoteFrameConnection?
     /// The relay was dialled with the last known address, not after it.
     private var isRelayLed = false
     private var failures: [String] = []
@@ -103,7 +105,7 @@ final class RemoteDaemonClient: DaemonRequester {
                 isRelayLed = true
                 startRelay()
             }
-            dial(endpoint, label: "\(host.lastAddress ?? "") directly")
+            lastAddressAttempt = dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
         browse()
         if relay != nil {
@@ -173,10 +175,12 @@ final class RemoteDaemonClient: DaemonRequester {
         guard frames == nil, let done = connectDone else { return }
         frames = winner
         attempts.removeAll { $0 === winner }
+        // Noted before the command goes on: it may exit as soon as it is
+        // through.
         if winner !== relayAttempt {
             RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
-        } else if !isRelayLed, attempts.contains(where: { $0 !== relayAttempt }) {
-            // Direct still racing despite its head start: as good as failed.
+        } else if !isRelayLed, attempts.contains(where: { $0 === lastAddressAttempt }) {
+            // Still racing despite its head start: as good as failed.
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
         stopTrying()

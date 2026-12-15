@@ -305,6 +305,15 @@ do {
     check(relayAfter == nil, "direct wins within its head start, alone")
     check(stamp() == nil, "and nothing is noted")
     direct.answerHandshakes(after: 0)
+}
+
+print("path-memory: direct refused")
+do {
+    forget()
+    direct.stop()
+    let (_, relayAfter) = connect(relay: relay)
+    check((relayAfter ?? .infinity) < headStart - 0.1, "the relay is dialled once direct is refused")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "and direct is marked")
     Lab.paired = host
 }
 
@@ -366,7 +375,6 @@ do {
 }
 
 relay.stop()
-direct.stop()
 try? FileManager.default.removeItem(at: directory)
 
 if failures == 0 {

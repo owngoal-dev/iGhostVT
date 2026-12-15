@@ -341,8 +341,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private var network: String?
     /// The direct attempt, while it races.
     private weak var directAttempt: RemoteFrameConnection?
-    /// The relay was dialled with direct, not after it: direct had failed
-    /// or lost here before.
+    /// The relay was dialled with direct, not after it (`plan`).
     private var isRelayLed = false
 
     /// Confined to `queue`.
@@ -450,8 +449,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             return
         }
         network = RemotePathMemory.network
-        untried = pinnedDirect.map { [(.direct($0), 0)] } ?? Self.plan(hostID: hostID, host: host, network: network)
-        isRelayLed = untried.count > 1 && untried[0].path.isRelay
+        if let pinnedDirect {
+            (untried, isRelayLed) = ([(.direct(pinnedDirect), 0)], false)
+        } else {
+            (untried, isRelayLed) = Self.plan(hostID: hostID, host: host, network: network)
+        }
         guard !untried.isEmpty else {
             AppLog.warning(.transport, "remote host \(hostID) has no known address and no relay")
             finish(lost: true)
@@ -463,12 +465,16 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// Orders candidate paths and stagger delays: direct first, the relay
     /// after a head start. Where direct has failed or lost to the relay on
     /// this network (`RemotePathMemory`) and Bonjour does not see the host,
-    /// both at once, the relay a hair ahead — direct that answers again
-    /// still wins, and clears the mark.
-    private static func plan(hostID: String, host: PairedRemoteHost, network: String?) -> [(path: Path, delay: TimeInterval)] {
+    /// both at once, the relay a hair ahead (`isRelayLed`) — direct that
+    /// answers again still wins, and clears the mark.
+    private static func plan(
+        hostID: String,
+        host: PairedRemoteHost,
+        network: String?,
+    ) -> (paths: [(path: Path, delay: TimeInterval)], isRelayLed: Bool) {
         #if DEBUG
             if UserDefaults.standard.bool(forKey: "RemoteLab.relayOnly") {
-                return RelayConfigurationStore.current.map { [(.relay($0), 0)] } ?? []
+                return (RelayConfigurationStore.current.map { [(.relay($0), 0)] } ?? [], false)
             }
         #endif
         let bonjour = RemoteHostDirectory.endpoint(forHostID: hostID)
@@ -480,9 +486,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             paths.append((.relay(relay), paths.isEmpty ? 0 : (bonjour != nil ? 1 : 0.3)))
         }
         if bonjour == nil, paths.count == 2, RemotePathMemory.relayLeads(to: host, on: network) {
-            paths = [(paths[1].path, 0), (paths[0].path, 0)]
+            return ([(paths[1].path, 0), (paths[0].path, 0)], true)
         }
-        return paths
+        return (paths, false)
     }
 
     private func launchNext() {
