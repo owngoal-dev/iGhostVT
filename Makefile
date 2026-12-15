@@ -308,7 +308,9 @@ test: harness
 # exactly as they do on device. The path-memory checks dial a paired host's
 # last address, at RemoteAccess.port: they are built with a free port in its
 # place, never the one this Mac's own daemon may hold, and from the range
-# Tests/Common/ListenerPort.swift takes the others from.
+# Tests/Common/ListenerPort.swift takes the others from. The defaults
+# observer is built in Swift 6 mode, as the app is: only there does a
+# main-actor closure that runs off the main thread trap.
 harness:
 	@harness_dir="$$(mktemp -d /tmp/ighostvt-harness.XXXXXX)"; \
 	trap 'rm -rf "$$harness_dir"' EXIT; \
@@ -405,6 +407,11 @@ harness:
 		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
 		-o "$$harness_dir/link-doubt" && \
 	"$$harness_dir/link-doubt" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
+		"$(ROOT_DIR)/Tests/DefaultsObserver/main.swift" \
+		-o "$$harness_dir/defaults-observer" && \
+	"$$harness_dir/defaults-observer" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
