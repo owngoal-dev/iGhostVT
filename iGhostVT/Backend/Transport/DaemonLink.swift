@@ -954,6 +954,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         // then, as a chosen one would: only the owner's next link dials its
         // path over the network there is now.
         guard candidates.isEmpty else {
+            // The host may be long with the hello's answer; a ping is
+            // answered meanwhile, and chooses the path. Not before the hello.
+            for candidate in candidates where candidate.sentCount > 0 {
+                ping(over: candidate.frames)
+            }
             let dialled = attempts
             queue.asyncAfter(deadline: .now() + RemoteAccess.pathChangeReplyLimit) { [weak self] in
                 guard let self, frames == nil, !isFinished else { return }

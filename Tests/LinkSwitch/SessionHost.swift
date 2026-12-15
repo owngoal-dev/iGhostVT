@@ -61,6 +61,13 @@ final class SessionHost: @unchecked Sendable {
     private var strayAttach: (release: () -> Void, operation: iGhostVTOperation)?
     private var behindStrayAttach: (() -> Void)?
     private var isStrayAttachUnnoted = false
+    enum AttachFailure {
+        case refused
+        case dropped
+    }
+
+    private var nextRelayedAttachFailure: AttachFailure?
+    private(set) var refusedAttachCount = 0
     /// Everything the session printed, and every byte written to it.
     private(set) var output = Data("$ ".utf8)
     private(set) var input = Data()
@@ -193,6 +200,16 @@ final class SessionHost: @unchecked Sendable {
                 code = .unknownSession
                 break
             }
+            if client.isRelayed, let failure = nextRelayedAttachFailure {
+                nextRelayedAttachFailure = nil
+                guard failure == .refused else {
+                    client.frames.close(reason: "dropped")
+                    return
+                }
+                refusedAttachCount += 1
+                code = .sessionBusy
+                break
+            }
             let isRefused = isElsewhere || (isStrayAttachUnnoted && !isStray)
             guard !isRefused || xpc_dictionary_get_bool(object, iGhostVTWireKey.takeover) else {
                 isStrayAttachUnnoted = false
@@ -269,6 +286,11 @@ final class SessionHost: @unchecked Sendable {
     /// this device's own, and the daemon refuses it.
     func land(strayAttach release: @escaping () -> Void, aheadOf operation: iGhostVTOperation) {
         queue.sync { strayAttach = (release, operation) }
+    }
+
+    /// The next attach over the relay is refused, or its connection drops.
+    func fail(nextRelayedAttach failure: AttachFailure) {
+        queue.sync { nextRelayedAttachFailure = failure }
     }
 
     /// Another device takes the session.

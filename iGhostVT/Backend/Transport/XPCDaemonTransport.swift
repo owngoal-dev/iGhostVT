@@ -596,10 +596,15 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                         return
                     }
                     expectStrayAttach(leftBy: connection)
-                    if !takesBackFromStrayAttach() {
+                    if !takesBackFromStrayAttach(isRefused: true) {
                         noteHeldElsewhere(holder: holder)
                     }
                 default:
+                    // The link was lost with the session being taken back:
+                    // its `.lost` follows, as for any attached tab.
+                    if lock.withLock({ self.sessionID }) != nil, xpc_dictionary_get_value(reply, iGhostVTWireKey.code) == nil {
+                        return
+                    }
                     if endpoint.isRemote || (!reopensLostSession && code == .unknownSession) {
                         // A codeless reply means the link dropped with attach in flight; send deferred close on a fresh link.
                         if xpc_dictionary_get_value(reply, iGhostVTWireKey.code) == nil {
@@ -675,8 +680,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     /// Until when an attach of this tab's may still reach the host over a
     /// connection its link let go (`DaemonLink.leftAttachBehind`); past once
-    /// one has. Confined to `queue`.
+    /// one has. Confined to `queue`, as is the next.
     private var strayAttachUntil: DispatchTime?
+    private var hasTakenBack = false
     /// Longer than a network holds on to what it was sent.
     private static let strayAttachLimit: TimeInterval = 60
 
@@ -686,14 +692,18 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     /// The session was taken or refused, and an attach of this tab's own may
-    /// be what has it: asked for again, once, without taking over. The host
-    /// lets a device have what another connection of its own holds, and
-    /// answers `sessionBusy` if another device has it. A refusal can come
-    /// before the host has noted which connection that is; by the second
-    /// time it has.
-    private func takesBackFromStrayAttach() -> Bool {
-        guard let strayAttachUntil, .now() < strayAttachUntil else { return false }
-        self.strayAttachUntil = .now()
+    /// be what has it: asked for again, without taking over, once after each.
+    /// The host lets a device have what another connection of its own holds,
+    /// and answers `sessionBusy` if another device has it. It says the
+    /// session is taken before it has noted by which connection, and may
+    /// refuse this tab until then; a refusal comes after that attach is done
+    /// with, so the next is not refused for it.
+    private func takesBackFromStrayAttach(isRefused: Bool) -> Bool {
+        guard let strayAttachUntil, .now() < strayAttachUntil, isRefused || !hasTakenBack else { return false }
+        hasTakenBack = true
+        if isRefused {
+            self.strayAttachUntil = .now()
+        }
         AppLog.info(.transport, "the session is taken, perhaps by this tab's own late attach; attaching again")
         takesOver = false
         openOrAttachSession()
@@ -824,7 +834,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         case .processName:
             emitSessionState(in: event)
         case .sessionTaken:
-            guard !takesBackFromStrayAttach() else { return }
+            guard !takesBackFromStrayAttach(isRefused: false) else { return }
             noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: event))
         case .sessionOpened, .sessionReleased:
             break
@@ -1103,7 +1113,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             self.move = nil
             moveGeneration &+= 1
             move.from.cancel()
-            if takesBackFromStrayAttach() {
+            if takesBackFromStrayAttach(isRefused: true) {
                 runHeldForMove()
             } else {
                 noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: reply))

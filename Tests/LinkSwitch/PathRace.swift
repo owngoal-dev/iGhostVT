@@ -19,6 +19,9 @@ final class RaceHost: @unchecked Sendable {
         case holdsAnswers
         /// Closes the connection once TLS is through, before reading.
         case closesWhenThrough
+        /// Holds its answers, but for a ping's: the remote helper answers
+        /// those itself, however busy the daemon behind it is.
+        case holdsAllButPings
         /// Reads, and answers nothing.
         case silent
     }
@@ -78,20 +81,21 @@ final class RaceHost: @unchecked Sendable {
             switch behavior {
             case .closesWhenThrough:
                 frames.close(reason: "not answering")
-            case .answers, .holdsAnswers, .silent:
+            case .answers, .holdsAnswers, .holdsAllButPings, .silent:
                 break
             }
         }
         frames.onFrame = { [weak self] header, object in
-            client.operations.append(xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation))
+            let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
+            client.operations.append(operation)
             guard let self, header.tag != 0 else { return }
             let delay: TimeInterval
             switch behavior {
             case let .answers(after):
                 delay = after
-            case .holdsAnswers where held == nil:
+            case .holdsAnswers where held == nil, .holdsAllButPings where held == nil || operation == iGhostVTOperation.ping.rawValue:
                 delay = 0
-            case .closesWhenThrough, .holdsAnswers, .silent:
+            case .closesWhenThrough, .holdsAnswers, .holdsAllButPings, .silent:
                 delay = .infinity
             }
             let reply = xpc_dictionary_create(nil, nil, 0)
@@ -505,6 +509,32 @@ func runPathRaceCases() {
         host.stop()
     }
 
+    // The session is taken as the host starts on the late attach, and this
+    // device's once it is done: what the tab asks between is refused.
+    for isDropped in [false, true] {
+        print("path-race: the late attach takes the session, and the tab's next \(isDropped ? "is lost with its connection" : "comes before the host is done with it")")
+        let host = SessionHost(relayDelay: 0, namesProtocol: true)
+        let stalled = DelayHop(to: host.directEndpoint, oneWay: 0, passing: 1, keepsAfterReset: true)
+        race(direct: stalled.endpoint, relay: host.relayEndpoint)
+        let tab = Tab(sessionID: host.sessionID)
+        tab.transport.connect(takingOver: true)
+        check(waitUntil(2 + moveLimit) { tab.isConnected }, "the tab connects")
+        host.fail(nextRelayedAttach: isDropped ? .dropped : .refused)
+        stalled.release()
+        if isDropped {
+            check(
+                waitUntil(promptly) { if case .interrupted = tab.states.value.last { true } else { false } },
+                "the tab shows its connection lost, and so reconnects",
+            )
+        } else {
+            check(waitUntil(promptly) { host.read { $0.refusedAttachCount == 1 && $0.holder?.isRelayed == true } } && tab.isConnected, "the tab asks once more, and has the session back")
+            check(!tab.wasHeldElsewhere, "and never shows it as held elsewhere")
+        }
+        tab.transport.disconnect()
+        stalled.stop()
+        host.stop()
+    }
+
     // The move's list request, and its attach: each with the late attach
     // just ahead of it.
     for operation in [iGhostVTOperation.listSessions, .attachSession] {
@@ -737,6 +767,23 @@ func runPathRaceCases() {
         check(after >= RemoteAccess.pathChangeReplyLimit - 0.1, "once they have had their time")
         check(relay.firstOperations == [hello], "the relay was asked meanwhile")
         check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct: the network is another now")
+        link.cancel()
+        direct.stop()
+        relay.stop()
+    }
+
+    for namesProtocol in [false, true] {
+        print("path-race: the network changes, and the host is alive but long with the hello (\(namesProtocol ? "hosts after 1.7.0 (462)" : "hosts as 1.7.0 (462)"))")
+        let direct = RaceHost(.holdsAllButPings, namesProtocol: namesProtocol)
+        let relay = RaceHost(.holdsAllButPings, namesProtocol: namesProtocol)
+        race(direct: direct.endpoint, relay: relay.endpoint)
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(moveLimit) { direct.firstOperations == [hello] }, "the host has the hello")
+        _ = networkChanged()
+        check(!waitUntil(RemoteAccess.pathChangeReplyLimit + 1) { isLost.value }, "the link is kept")
+        direct.answerHeld()
+        relay.answerHeld()
+        check(waitUntil(promptly) { answer.value?.isSuccess == true }, "and the hello answered")
         link.cancel()
         direct.stop()
         relay.stop()
