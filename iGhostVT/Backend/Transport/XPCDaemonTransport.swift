@@ -566,6 +566,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     private func openOrAttachSession(busyRetries: Int = 0) {
         guard let connection = lock.withLock({ self.connection }) else { return }
         if let resumeSessionID = lock.withLock({ self.resumeSessionID }) {
+            noteAsking(for: resumeSessionID)
             let message = XPCWire.message(.attachSession, sessionID: resumeSessionID)
             if let held = outputPosition?.offset(in: resumeSessionID) {
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.outputOffset, held)
@@ -631,6 +632,21 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             return
         }
         openSession()
+    }
+
+    /// The tab that last asked for a session, by host and session. The host
+    /// gives a device what another connection of its own holds, so a tab that
+    /// ends must not ask again for one that another tab has opened since.
+    private static let askedLock = NSLock()
+    private nonisolated(unsafe) static var lastAsked: [String: ObjectIdentifier] = [:]
+
+    private func noteAsking(for sessionID: UInt64) {
+        Self.askedLock.withLock { Self.lastAsked["\(endpoint) \(sessionID)"] = ObjectIdentifier(self) }
+    }
+
+    private func isAskedForByAnother(_ sessionID: UInt64) -> Bool {
+        let last = Self.askedLock.withLock { Self.lastAsked["\(endpoint) \(sessionID)"] }
+        return last.map { $0 != ObjectIdentifier(self) } ?? false
     }
 
     /// What a reattach shows: the session as the host has it, and what this
@@ -1172,6 +1188,17 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             emit(.state(.interrupted(
                 reason: String(localized: "The terminal connection was interrupted. Try again."),
             )))
+            return
+        }
+        if move.isEnding, isAskedForByAnother(sessionID) {
+            // The old connection may have it until that tab's attach lands,
+            // so it is told of the end; it is ignored once it has lost it.
+            AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since")
+            self.move = nil
+            moveGeneration &+= 1
+            lock.withLock { connection = move.from }
+            move.to.cancel()
+            runHeldForMove()
             return
         }
         AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); going back to the old connection")

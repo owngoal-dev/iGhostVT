@@ -714,6 +714,74 @@ for answer in ["before that", "after that", "never"] {
     host.stop()
 }
 
+print("link-switch: a pause lands right behind the tab's detach mid-move")
+do {
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(moveLimit) { host.read { $0.isHoldingAttach } }, "the tab's attach is out")
+    tab.stopTyping()
+    // Both from another thread while the transport is busy with output: the
+    // detach ends the pause before the connection has even heard of it.
+    let isEnded = Locked(false)
+    tab.transport.onEvent = { [weak transport = tab.transport] event in
+        guard case .received = event, !isEnded.value else { return }
+        DispatchQueue.global().sync {
+            transport?.disconnect()
+            transport?.setReceivingPaused(true)
+        }
+        isEnded.value = true
+    }
+    check(waitUntil(promptly) { isEnded.value }, "the tab detaches, then stops reading")
+    isPrinting.value = false
+    host.answerAttach()
+    let detachSession = iGhostVTOperation.detachSession.rawValue
+    check(
+        waitUntil(promptly) { host.read { $0.clients.contains { $0.operations.last == detachSession } } },
+        "the detach follows the attach's answer, not its time limit",
+    )
+    host.stop()
+}
+
+for isPaused in [false, true] {
+    // The end waits for the attach's 5 s. Going back to the relay then, the
+    // tab would take the session from the one that has it by now: the host
+    // gives a device what another connection of its own holds.
+    print("link-switch: another tab opens the session of one that detached \(isPaused ? "while paused " : "")mid-move")
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(
+        isPaused ? pauseWithAttachOut(tab, host) : waitUntil(moveLimit) { host.read { $0.isHoldingAttach } },
+        "the tab's attach is out",
+    )
+    tab.stopTyping()
+    tab.transport.disconnect()
+    LoopbackHost.endpoint = nil
+    let other = Tab(sessionID: host.sessionID)
+    other.transport.connect(takingOver: false)
+    check(waitUntil(promptly) { other.isConnected }, "the other tab has the session")
+    check(
+        waitUntil(5 + promptly) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } },
+        "both connections of the first one close once the attach's time is over",
+    )
+    isPrinting.value = false
+    let isShown = waitUntil(promptly) { other.shown.value == host.read { $0.output } }
+    check(other.states.value == [.connecting, .connected] && isShown, "and the other tab keeps it, with all it prints")
+    other.transport.disconnect()
+    host.stop()
+}
+
 print("link-switch: the tab pauses on and off while the attach goes unanswered")
 do {
     let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
