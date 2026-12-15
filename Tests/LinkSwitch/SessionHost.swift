@@ -1,0 +1,319 @@
+import CryptoKit
+import Dispatch
+import Foundation
+import Network
+import XPC
+
+/// A host with one shell session, answering a tab as `ighostvtd-remote` and
+/// the daemon behind it do — hello, attach from an output offset (resending
+/// only what the tab missed), write, resize, ping — reached two ways: through
+/// a "relay" whose frames take `relayDelay` each way, and direct. As on the
+/// real host, attaching the session over another connection takes it from
+/// the one that had it (`sessionTaken`), whose writes are refused from then.
+final class SessionHost: @unchecked Sendable {
+    final class Client {
+        let frames: RemoteFrameConnection
+        let isRelayed: Bool
+        let lane: DispatchQueue
+        let connectedAt = Date()
+        var isClosed = false
+        var operations: [UInt64] = []
+
+        init(frames: RemoteFrameConnection, isRelayed: Bool) {
+            self.frames = frames
+            self.isRelayed = isRelayed
+            lane = DispatchQueue(label: "link-switch.session-host.lane")
+        }
+    }
+
+    let sessionID: UInt64 = 7
+    let relayDelay: TimeInterval
+    /// Confined to `queue`, as is everything below.
+    let queue = DispatchQueue(label: "link-switch.session-host")
+    private(set) var clients: [Client] = []
+    private(set) var holder: Client?
+    /// Everything the session printed, and every byte written to it.
+    private(set) var output = Data("$ ".utf8)
+    private(set) var input = Data()
+    private(set) var refusedWrites = 0
+    /// When the session was last attached, and over which client.
+    private(set) var attachedAt: Date?
+    private var listeners: [NWListener] = []
+    private(set) var relayEndpoint: NWEndpoint!
+    private(set) var directEndpoint: NWEndpoint!
+
+    init(relayDelay: TimeInterval) {
+        self.relayDelay = relayDelay
+        relayEndpoint = listen(isRelayed: true)
+        directEndpoint = listen(isRelayed: false)
+    }
+
+    private func listen(isRelayed: Bool) -> NWEndpoint {
+        let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
+        let listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
+        let isListening = Locked(false)
+        listener.newConnectionHandler = { [unowned self] connection in
+            accept(connection, isRelayed: isRelayed)
+        }
+        listener.stateUpdateHandler = { state in
+            if case .ready = state {
+                isListening.value = true
+            }
+        }
+        listener.start(queue: queue)
+        _ = waitUntil(5) { isListening.value }
+        queue.sync { listeners.append(listener) }
+        return .hostPort(host: "127.0.0.1", port: listener.port!)
+    }
+
+    private func accept(_ connection: NWConnection, isRelayed: Bool) {
+        let frames = RemoteFrameConnection(connection: connection, queue: queue)
+        let client = Client(frames: frames, isRelayed: isRelayed)
+        clients.append(client)
+        frames.onClosed = { _ in client.isClosed = true }
+        frames.onFrame = { [unowned self] header, object in
+            guard client.isRelayed else {
+                handle(header, object, from: client)
+                return
+            }
+            // In order, each `relayDelay` after it arrived.
+            let due = Date().addingTimeInterval(relayDelay)
+            client.lane.async { [unowned self] in
+                Thread.sleep(until: due)
+                queue.async { self.handle(header, object, from: client) }
+            }
+        }
+        frames.start()
+    }
+
+    private func handle(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
+        let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
+        client.operations.append(operation)
+        let reply = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
+        var code = iGhostVTReplyCode.success
+        switch iGhostVTOperation(rawValue: operation) {
+        case .attachSession:
+            guard xpc_dictionary_get_uint64(object, iGhostVTWireKey.sessionID) == sessionID else {
+                code = .unknownSession
+                break
+            }
+            if let previous = holder, previous !== client {
+                send(event(.sessionTaken), to: previous)
+            }
+            holder = client
+            attachedAt = Date()
+            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.columns, 80)
+            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.rows, 24)
+            var resend = output
+            if let value = xpc_dictionary_get_value(object, iGhostVTWireKey.outputOffset),
+               case let shown = Int(xpc_uint64_get_value(value)), shown <= output.count
+            {
+                resend = output.subdata(in: shown ..< output.count)
+                xpc_dictionary_set_bool(reply, iGhostVTWireKey.outputResumed, true)
+            }
+            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.outputOffset, UInt64(output.count))
+            XPCWire.setData(resend, iGhostVTWireKey.data, in: reply)
+            xpc_dictionary_set_value(reply, iGhostVTWireKey.attributes, xpc_dictionary_create(nil, nil, 0))
+        case .write:
+            if holder === client, let data = XPCWire.data(iGhostVTWireKey.data, in: object) {
+                input.append(data)
+            } else {
+                refusedWrites += 1
+                code = .unknownSession
+            }
+        case .detachSession, .closeSession:
+            if holder === client {
+                holder = nil
+            }
+        default:
+            break
+        }
+        guard header.tag != 0 else { return }
+        xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
+        send(reply, kind: .reply, tag: header.tag, to: client)
+    }
+
+    private func event(_ kind: iGhostVTEvent) -> xpc_object_t {
+        let event = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_uint64(event, iGhostVTWireKey.version, iGhostVTProtocol.version)
+        xpc_dictionary_set_uint64(event, iGhostVTWireKey.event, kind.rawValue)
+        xpc_dictionary_set_uint64(event, iGhostVTWireKey.sessionID, sessionID)
+        return event
+    }
+
+    private func send(_ object: xpc_object_t, kind: IOWire.Kind = .event, tag: UInt64 = 0, to client: Client) {
+        guard client.isRelayed else {
+            client.frames.send(kind, tag: tag, object: object)
+            return
+        }
+        let due = Date().addingTimeInterval(relayDelay)
+        let box = XPCBox(object)
+        client.lane.async { [unowned self] in
+            Thread.sleep(until: due)
+            queue.async { client.frames.send(kind, tag: tag, object: box.object) }
+        }
+    }
+
+    /// The session prints `bytes`, sent to whoever has it.
+    func print(_ bytes: Data) {
+        queue.async { [self] in
+            output.append(bytes)
+            guard let holder else { return }
+            let event = event(.output)
+            XPCWire.setData(bytes, iGhostVTWireKey.data, in: event)
+            send(event, to: holder)
+        }
+    }
+
+    func read<T>(_ body: (SessionHost) -> T) -> T {
+        queue.sync { body(self) }
+    }
+
+    func stop() {
+        queue.sync {
+            for client in clients {
+                client.frames.close(reason: "done")
+            }
+            for listener in listeners {
+                listener.cancel()
+            }
+        }
+    }
+}
+
+/// Accepts TCP connections and never says a word: a direct address that
+/// does not answer.
+final class SilentListener: @unchecked Sendable {
+    let queue = DispatchQueue(label: "link-switch.silent")
+    private let listener: NWListener
+    /// Confined to `queue`.
+    private(set) var connections: [(connection: NWConnection, isClosed: Locked<Bool>)] = []
+    private(set) var endpoint: NWEndpoint!
+
+    init() {
+        listener = try! NWListener(using: .tcp, on: .any)
+        let isListening = Locked(false)
+        listener.newConnectionHandler = { [unowned self] connection in
+            let isClosed = Locked(false)
+            connections.append((connection, isClosed))
+            connection.start(queue: queue)
+            drain(connection, isClosed: isClosed)
+        }
+        listener.stateUpdateHandler = { state in
+            if case .ready = state {
+                isListening.value = true
+            }
+        }
+        listener.start(queue: queue)
+        _ = waitUntil(5) { isListening.value }
+        endpoint = .hostPort(host: "127.0.0.1", port: listener.port!)
+    }
+
+    private func drain(_ connection: NWConnection, isClosed: Locked<Bool>) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] _, _, isComplete, error in
+            if isComplete || error != nil {
+                isClosed.value = true
+                return
+            }
+            self?.drain(connection, isClosed: isClosed)
+        }
+    }
+
+    var count: Int {
+        queue.sync { connections.count }
+    }
+
+    var closedCount: Int {
+        queue.sync { connections.filter(\.isClosed.value).count }
+    }
+
+    func stop() {
+        queue.sync {
+            for entry in connections {
+                entry.connection.cancel()
+            }
+            listener.cancel()
+        }
+    }
+}
+
+/// A relay configuration that reaches `endpoint` — the host's "relay"
+/// listener, which TLS-PSK runs through end to end as through a relay.
+func relayConfiguration(to endpoint: NWEndpoint) -> RelayConfiguration {
+    guard case let .hostPort(_, port) = endpoint else { fatalError("a host and port") }
+    let object: [String: Any] = [
+        "format": RelayConfiguration.format,
+        "version": RelayConfiguration.formatVersion,
+        "endpoint": "127.0.0.1:\(port.rawValue)",
+        "relayID": "linkswitch",
+        "key": P256.Signing.PrivateKey().rawRepresentation.base64EncodedString(),
+    ]
+    let data = try! JSONSerialization.data(withJSONObject: object)
+    return try! RelayConfiguration(data: data)
+}
+
+/// A remote tab's transport, and what its store would see of it.
+final class Tab: @unchecked Sendable {
+    let transport: XPCDaemonTransport
+    let shown = Locked(Data())
+    let states = Locked<[TerminalTransportState]>([])
+    let typed = Locked(Data())
+    private let isTyping = Locked(false)
+
+    init(sessionID: UInt64) {
+        transport = XPCDaemonTransport(
+            endpoint: .remote(hostID: hostID),
+            resumeSessionID: sessionID,
+            outputPosition: SessionOutputPosition(),
+        )
+        transport.onEvent = { [shown, states] event in
+            switch event {
+            case let .received(data, replay):
+                shown.value = replay ? data : shown.value + data
+            case let .state(state):
+                states.value.append(state)
+            default:
+                break
+            }
+        }
+    }
+
+    var isConnected: Bool {
+        states.value.last == .connected
+    }
+
+    /// Keystrokes every few milliseconds until `stopTyping`.
+    func startTyping() {
+        isTyping.value = true
+        Thread.detachNewThread { [self] in
+            var count = 0
+            while isTyping.value {
+                let key = Data("k\(count);".utf8)
+                typed.value.append(key)
+                transport.send(key)
+                count += 1
+                Thread.sleep(forTimeInterval: 0.003)
+            }
+        }
+    }
+
+    func stopTyping() {
+        isTyping.value = false
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+}
+
+/// Output every few milliseconds until the returned flag is cleared.
+func keepPrinting(_ host: SessionHost) -> Locked<Bool> {
+    let isPrinting = Locked(true)
+    Thread.detachNewThread {
+        var count = 0
+        while isPrinting.value {
+            host.print(Data("o\(count);".utf8))
+            count += 1
+            Thread.sleep(forTimeInterval: 0.003)
+        }
+    }
+    return isPrinting
+}

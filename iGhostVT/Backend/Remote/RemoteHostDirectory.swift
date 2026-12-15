@@ -112,6 +112,12 @@ final class RemoteHostDirectory: ObservableObject {
         }
     }
 
+    /// Posted on the main queue when Bonjour finds hosts at a new endpoint,
+    /// their ids under `hostIDsKey` (a `Set<String>`): a tab relayed to one
+    /// of them tries direct (`RemoteDaemonLink`).
+    nonisolated static let hostsResolved = Notification.Name("wiki.qaq.ighostvt.remote-hosts-resolved")
+    nonisolated static let hostIDsKey = "hostIDs"
+
     nonisolated static func endpoint(forHostID id: String) -> NWEndpoint? {
         lock.withLock { endpoints[id] }
     }
@@ -275,7 +281,8 @@ final class RemoteHostDirectory: ObservableObject {
         let visible = results.filter { $0.id != ownHostID && seen.insert($0.id).inserted }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let relayHosts = relayHosts
-        Self.lock.withLock {
+        let resolved = Self.lock.withLock {
+            let previous = Self.endpoints
             Self.endpoints = Dictionary(visible.map { ($0.id, $0.endpoint) }, uniquingKeysWith: { first, _ in first })
             Self.addresses = Dictionary(
                 visible.compactMap { host in host.address.map { (host.id, $0) } },
@@ -287,6 +294,14 @@ final class RemoteHostDirectory: ObservableObject {
                 versions[host.id] = host.appVersion ?? ""
             }
             Self.versions = versions
+            return Set(Self.endpoints.filter { previous[$0.key] != $0.value }.keys)
+        }
+        if !resolved.isEmpty {
+            NotificationCenter.default.post(
+                name: Self.hostsResolved,
+                object: nil,
+                userInfo: [Self.hostIDsKey: resolved],
+            )
         }
         if visible != hosts {
             hosts = visible

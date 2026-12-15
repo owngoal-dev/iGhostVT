@@ -396,6 +396,10 @@ harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/LinkSwitch" -name '*.swift' | sort) \
 		-o "$$harness_dir/link-switch" && \
 	"$$harness_dir/link-switch" && \

@@ -2,8 +2,8 @@ import Foundation
 import Network
 import XPC
 
-// What RemoteDaemonLink reads from the rest of the app, reduced to the one
-// loopback host this harness serves.
+// What RemoteDaemonLink and XPCDaemonTransport read from the rest of the
+// app, reduced to the one loopback host this harness serves.
 
 enum AppLog {
     enum Category: String {
@@ -43,6 +43,7 @@ enum RemoteDeviceIdentity {
 enum NetworkPathWatcher {
     static let pathDidChange = Notification.Name("link-switch.network-path-changed")
     static let isSatisfiedKey = "isSatisfied"
+    static let isExpensiveKey = "isExpensive"
 }
 
 /// The paired host and where it listens; set before a link is made.
@@ -60,6 +61,9 @@ enum PairedRemoteHostStore {
 }
 
 enum RemoteHostDirectory {
+    static let hostsResolved = Notification.Name("link-switch.remote-hosts-resolved")
+    static let hostIDsKey = "hostIDs"
+
     static func endpoint(forHostID _: String) -> NWEndpoint? {
         LoopbackHost.endpoint
     }
@@ -73,6 +77,13 @@ enum RemoteHostVersions {
     static func note(_: xpc_object_t, fromHostID _: String) {}
 }
 
+/// Set by a case that starts a tab on the relay.
 enum RelayConfigurationStore {
-    static let current: RelayConfiguration? = nil
+    nonisolated(unsafe) static var current: RelayConfiguration?
+}
+
+enum RemoteVersionText {
+    static func mismatch(theirs: String, name _: String?) -> String {
+        "the host runs \(theirs)"
+    }
 }

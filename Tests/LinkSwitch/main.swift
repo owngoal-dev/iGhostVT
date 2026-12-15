@@ -367,6 +367,125 @@ do {
     host.stop()
 }
 
+// A tab relayed to a host it can now reach direct. The relay here is a
+// second listener on the same host whose frames each take 30 ms, so a
+// keystroke still on its way over it would land after a careless move.
+
+/// Starts a tab on the relay — no direct address known yet — typing while
+/// the session prints.
+func relayedTab(_ host: SessionHost) -> (tab: Tab, isPrinting: Locked<Bool>) {
+    LoopbackHost.endpoint = nil
+    RelayConfigurationStore.current = relayConfiguration(to: host.relayEndpoint)
+    let tab = Tab(sessionID: host.sessionID)
+    tab.transport.connect(takingOver: false)
+    precondition(waitUntil(5) { tab.isConnected }, "the tab connects over the relay")
+    precondition(host.read { $0.holder?.isRelayed == true }, "through the relay")
+    tab.startTyping()
+    let isPrinting = keepPrinting(host)
+    Thread.sleep(forTimeInterval: 0.3)
+    return (tab, isPrinting)
+}
+
+/// Stops typing and printing, and checks every byte arrived once, in order.
+func checkNothingLost(_ tab: Tab, _ host: SessionHost, isPrinting: Locked<Bool>) {
+    tab.stopTyping()
+    isPrinting.value = false
+    let isTypedIn = waitUntil(3) { host.read { $0.input } == tab.typed.value }
+    let isShown = waitUntil(3) { tab.shown.value == host.read { $0.output } }
+    print("        \(tab.typed.value.count) bytes typed, \(host.read { $0.output.count }) printed")
+    check(isTypedIn, "every keystroke reached the session once, in order")
+    check(host.read { $0.refusedWrites } == 0, "none was refused for arriving after the session moved")
+    check(isShown, "the tab shows every byte the session printed, once, in order")
+    check(tab.states.value == [.connecting, .connected], "with no reconnect the tab would show")
+}
+
+print("link-switch: a relayed tab moves direct when Bonjour finds the host")
+do {
+    let host = SessionHost(relayDelay: 0.03)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    let found = Date()
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    let moved = waitUntil(3) { host.read { $0.holder?.isRelayed == false } }
+    check(moved, "the session moves to the direct connection")
+    if moved, let at = host.read({ $0.attachedAt }) {
+        print("        attached direct \(milliseconds(at.timeIntervalSince(found))) after the host was found")
+    }
+    Thread.sleep(forTimeInterval: 0.3)
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    check(host.read { $0.clients.count } == 2, "over one direct connection")
+    check(host.read { $0.clients[0].isClosed }, "and the relayed one is closed")
+    check(!RemotePathMemory.directFailedRecently(forHostID: hostID), "direct counts as answering")
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: a relayed tab moves direct once the host answers after a network change")
+do {
+    let host = SessionHost(relayDelay: 0.03)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    let changed = Date()
+    NotificationCenter.default.post(
+        name: NetworkPathWatcher.pathDidChange,
+        object: nil,
+        userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
+    )
+    let moved = waitUntil(3) { host.read { $0.holder?.isRelayed == false } }
+    check(moved, "the session moves to the direct connection")
+    if moved, let at = host.read({ $0.attachedAt }) {
+        print("        attached direct \(milliseconds(at.timeIntervalSince(changed))) after the change")
+    }
+    let (asked, dialled) = host.read { host in
+        (host.clients[0].operations.contains(iGhostVTOperation.ping.rawValue), host.clients.count > 1 ? host.clients[1].connectedAt : nil)
+    }
+    check(asked && dialled.map { $0.timeIntervalSince(changed) >= 0.06 } == true, "direct dialled only after the relayed link's ping came back")
+    Thread.sleep(forTimeInterval: 0.3)
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: a relayed tab whose direct address never answers")
+do {
+    let host = SessionHost(relayDelay: 0.03)
+    let silent = SilentListener()
+    RemotePathMemory.noteDirectAnswered(forHostID: hostID)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = silent.endpoint
+    let found = Date()
+    func hostFound() {
+        NotificationCenter.default.post(
+            name: RemoteHostDirectory.hostsResolved,
+            object: nil,
+            userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+        )
+    }
+    hostFound()
+    check(waitUntil(1) { silent.count == 1 }, "the tab tries direct")
+    check(waitUntil(4) { silent.closedCount == 1 }, "and gives the try up")
+    print("        after \(milliseconds(Date().timeIntervalSince(found)))")
+    check(Date().timeIntervalSince(found) >= 2.9, "not before 3 s")
+    check(host.read { $0.holder?.isRelayed == true && $0.clients.count == 1 }, "the session stays on the relay")
+    check(!RemotePathMemory.directFailedRecently(forHostID: hostID), "with no mark against direct")
+    hostFound()
+    NotificationCenter.default.post(
+        name: NetworkPathWatcher.pathDidChange,
+        object: nil,
+        userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
+    )
+    Thread.sleep(forTimeInterval: 1)
+    check(silent.count == 1, "nor another try within 30 s")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    silent.stop()
+    host.stop()
+}
+
 if failures == 0 {
     print("link-switch: all passed")
 } else {
