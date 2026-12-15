@@ -368,6 +368,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private weak var directAttempt: RemoteFrameConnection?
     /// The relay was dialled with direct, not after it (`plan`).
     private var isRelayLed = false
+    /// Direct was still racing when the relay got through despite its head
+    /// start: as good as failed, if the relay then answers. Without one it
+    /// may only be the slower path.
+    private var isDirectBeaten = false
 
     /// Confined to `queue`.
     private var isReceivingPaused = false
@@ -580,6 +584,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// what the owner sent, and is chosen when the host answers on it.
     private func attemptReady(_ attempt: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
+        if leader == nil {
+            isDirectBeaten = path.isRelay && !isRelayLed && attempts.contains { $0 === directAttempt }
+        }
         if isStandingBy {
             commit(attempt, path: path)
         } else if leader == nil {
@@ -629,9 +636,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         unconfirmed.removeAll()
         held.removeAll()
         untried.removeAll()
-        // Still racing when the relay answered despite its head start: as
-        // good as failed. Without one it may only be the slower path.
-        let isDirectBeaten = path.isRelay && !isRelayLed && attempts.contains { $0 === directAttempt }
         for attempt in attempts where attempt !== winner {
             attempt.onClosed = nil
             attempt.onFrame = nil
@@ -718,6 +722,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             return
         }
         attempts.removeAll { $0 === attempt }
+        let wasHeld = held.contains { $0.frames === attempt }
         held.removeAll { $0.frames === attempt }
         let wasLeader = leader?.frames === attempt
         AppLog.info(
@@ -725,10 +730,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed\(wasLeader ? " before the host answered" : ""): \(reason)",
         )
         // Only an organic direct failure counts; race losers have `onClosed`
-        // cleared, and a link dialled to move to is not one. Noted once the
-        // next path is under way.
+        // cleared, and a link dialled to move to is not one. Nor is one that
+        // was held: it got through, and a host closes a connection nothing
+        // is sent on; whether it lost is for the relay's answer to say
+        // (`isDirectBeaten`). Noted once the next path is under way.
         defer {
-            if !path.isRelay, pinnedDirect == nil {
+            if !path.isRelay, pinnedDirect == nil, !wasHeld {
                 RemotePathMemory.noteDirectFailed(to: host, on: network)
             }
         }

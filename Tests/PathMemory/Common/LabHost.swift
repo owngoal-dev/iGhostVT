@@ -87,6 +87,10 @@ final class LabHost: @unchecked Sendable {
     private var accepted: [Date] = []
     private var isListening = false
     private var handshakeDelay: TimeInterval = 0
+    private var answerDelay: TimeInterval = 0
+    private var closesUnanswered = false
+    private var unusedLimit: TimeInterval?
+    private var requestCount = 0
     private(set) var endpoint: NWEndpoint!
 
     /// `port`: where a last address is dialled (`RemoteAccess.port`), or
@@ -115,16 +119,58 @@ final class LabHost: @unchecked Sendable {
         queue.sync { handshakeDelay = delay }
     }
 
+    /// Each request from now on is answered this late.
+    func answerRequests(after delay: TimeInterval) {
+        queue.sync { answerDelay = delay }
+    }
+
+    /// From now on a request closes the connection it came on, unanswered.
+    func closeUnanswered() {
+        queue.sync { closesUnanswered = true }
+    }
+
+    /// From now on a connection through TLS that asks nothing is closed
+    /// after this long, as a host does after ten seconds.
+    func closeUnused(after limit: TimeInterval?) {
+        queue.sync { unusedLimit = limit }
+    }
+
+    /// Requests that came in, over every connection.
+    var requests: Int {
+        queue.sync { requestCount }
+    }
+
     private func accept(_ connection: NWConnection) {
         accepted.append(Date())
         let frames = RemoteFrameConnection(connection: connection, queue: queue)
         connections.append(frames)
-        frames.onFrame = { [weak frames] header, _ in
-            guard let frames, header.tag != 0 else { return }
+        var isUsed = false
+        frames.onReady = { [weak self, weak frames] in
+            guard let self, let unusedLimit else { return }
+            queue.asyncAfter(deadline: .now() + unusedLimit) {
+                if !isUsed {
+                    frames?.close(reason: "asked nothing")
+                }
+            }
+        }
+        frames.onFrame = { [weak self, weak frames] header, _ in
+            guard let self, let frames, header.tag != 0 else { return }
+            isUsed = true
+            requestCount += 1
+            guard !closesUnanswered else {
+                frames.close(reason: "not answering")
+                return
+            }
             let reply = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
             xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
-            frames.send(.reply, tag: header.tag, object: reply)
+            guard answerDelay > 0 else {
+                frames.send(.reply, tag: header.tag, object: reply)
+                return
+            }
+            queue.asyncAfter(deadline: .now() + answerDelay) {
+                frames.send(.reply, tag: header.tag, object: reply)
+            }
         }
         if handshakeDelay > 0 {
             queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
