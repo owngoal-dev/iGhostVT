@@ -182,6 +182,8 @@ run_local_relay() {
     RELAY_DATA="$data" RELAY_LISTEN="127.0.0.1:$port" RELAY_PUBLIC_HOST=127.0.0.1 RELAY_PUBLIC_PORT="$port" \
         RELAY_NAME="Lab Relay" RELAY_RATE_PER_IP=0 "$LAB/ighostvt-relay" serve >"$data/relay.log" 2>&1 &
     local relay=$!
+    # Expanded now: a Ctrl-C leaves neither behind.
+    trap "kill $relay 2>/dev/null || true" EXIT
     for _ in $(seq 100); do
         [[ -f "$data/ighostvt.vtrpsc" ]] && break
         sleep 0.1
@@ -189,6 +191,7 @@ run_local_relay() {
     "$LAB/remote-lab-host" --state "$state" --io "$LAB/ighostvtd-io" --port "${LOCAL_PORT:-46497}" \
         --relay "$data/ighostvt.vtrpsc" >"$state/host.log" 2>&1 &
     local host=$! status=0
+    trap "kill $host $relay 2>/dev/null || true" EXIT
     for _ in $(seq 100); do
         grep -q '^registered' "$state/host.log" 2>/dev/null && break
         sleep 0.1

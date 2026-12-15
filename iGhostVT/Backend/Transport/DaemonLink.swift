@@ -344,7 +344,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// holds the key (False Start, `RemoteTLS`).
     private var leader: (frames: RemoteFrameConnection, path: Path)?
     /// Sent over `leader`, to go again over the next one should it close
-    /// before the host answered.
+    /// before the host answered. The host may have acted on the first copy,
+    /// so an owner sends nothing ahead of the hello's answer that must not
+    /// happen twice: today only an attach, which the same device takes over
+    /// from itself.
     private var unconfirmed: [(tag: UInt64, message: xpc_object_t)] = []
     /// Through TLS while `leader` waits; nothing sent on them.
     private var held: [(frames: RemoteFrameConnection, path: Path)] = []
@@ -355,6 +358,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// as failed: as long as a chosen connection may go unheard
     /// (`heartbeat`). Settable for tests.
     nonisolated(unsafe) static var leaderAnswerLimit = RemoteAccess.linkReplyLimit
+    /// What a hello's proof is bound to. Settable for tests, where a
+    /// connection that has none is closed as the hello is sent.
+    nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
 
     /// Confined to `queue`.
     private var isReceivingPaused = false
@@ -570,17 +576,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             guard let self, let attempt, leader?.frames === attempt else { return }
             attempt.close(reason: "nothing from the host in \(Int(limit)) s")
         }
-        var queued = queuedBeforeReady[...]
+        let queued = queuedBeforeReady
         queuedBeforeReady.removeAll()
-        // Sending a hello can close the connection (`transmit`), and its
-        // close picks the next leader, which sends what is left.
-        while let item = queued.popFirst() {
-            guard leader?.frames === attempt else {
-                queuedBeforeReady.insert(contentsOf: [item] + queued, at: 0)
-                return
-            }
-            unconfirmed.append(item)
-            transmit(item.message, tag: item.tag, over: attempt)
+        // Sending the hello can close this connection (`transmit`), which
+        // queues the hello again or sends it on the next leader: the rest
+        // goes wherever it went, behind it.
+        for item in queued {
+            enqueue(item.message, tag: item.tag)
         }
     }
 
@@ -793,7 +795,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private func transmit(_ message: xpc_object_t, tag: UInt64, over frames: RemoteFrameConnection) {
         lastSent = Date()
         if xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.hello.rawValue {
-            guard let exporter = RemoteTLS.exporterSecret(of: frames.connection) else {
+            guard let exporter = Self.exporterSecret(frames.connection) else {
                 frames.close(reason: "no exporter secret")
                 return
             }
