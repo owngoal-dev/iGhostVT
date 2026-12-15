@@ -50,8 +50,7 @@ final class RemoteDaemonClient: DaemonRequester {
     /// The relay was dialled with the last known address, not after it.
     private var isRelayLed = false
     private var failures: [String] = []
-    private var browser: NWBrowser?
-    private var dialledBonjour = false
+    private var browser: HostBrowser?
     private var relayStarted = false
     private var browseOver = false
     private var connectDone: DispatchSemaphore?
@@ -107,7 +106,10 @@ final class RemoteDaemonClient: DaemonRequester {
             }
             lastAddressAttempt = dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
-        browse()
+        browser = HostBrowser(hostID: host.id, queue: queue) { [weak self] endpoint in
+            guard let self, frames == nil else { return }
+            dial(endpoint, label: "on this network")
+        }
         if relay != nil {
             if attempts.isEmpty {
                 startRelay()
@@ -119,25 +121,6 @@ final class RemoteDaemonClient: DaemonRequester {
             browseOver = true
             checkExhausted()
         }
-    }
-
-    private func browse() {
-        let parameters = NWParameters()
-        parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
-            guard let self, !dialledBonjour, frames == nil else { return }
-            for result in results {
-                guard case let .bonjour(record) = result.metadata,
-                      record[RemoteAccess.TXTKey.hostID] == host.id
-                else { continue }
-                dialledBonjour = true
-                dial(result.endpoint, label: "on this network")
-                return
-            }
-        }
-        browser.start(queue: queue)
-        self.browser = browser
     }
 
     private func startRelay() {
