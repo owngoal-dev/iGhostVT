@@ -4,10 +4,9 @@ import Network
 @preconcurrency import XPC
 
 // What `RemoteClient` asks of `ighostvtd-remote`'s `RemoteService`, for one
-// device known in advance: no Bonjour, no relay, no store on disk, pairing
-// only with a code given at launch and never kept, and the daemon reached
-// through an anonymous XPC endpoint in this process instead of the mach
-// service.
+// device known in advance: no Bonjour, no relay, no pairing, no store on
+// disk, and the daemon reached through an anonymous XPC endpoint in this
+// process instead of the mach service.
 
 enum RemoteStore {
     struct Device {
@@ -44,18 +43,13 @@ final class RemoteService: @unchecked Sendable {
         autoreleaseFrequency: .workItem,
     )
     private let labDevice: RemoteStore.Device
-    private let hostID: String
     private let daemon: xpc_endpoint_t
-    /// `--pair-code`: a pairing window open for the host's life.
-    private let pairingCode: String?
     private var clients: [ObjectIdentifier: RemoteClient] = [:]
     private var lingering: [ObjectIdentifier: RemoteClient] = [:]
 
-    init(device: RemoteStore.Device, hostID: String, daemon: xpc_endpoint_t, pairingCode: String?) {
+    init(device: RemoteStore.Device, daemon: xpc_endpoint_t) {
         labDevice = device
-        self.hostID = hostID
         self.daemon = daemon
-        self.pairingCode = pairingCode
     }
 
     func accept(_ connection: NWConnection) {
@@ -103,37 +97,21 @@ final class RemoteService: @unchecked Sendable {
 
     func noteSeen(deviceID _: String, name _: String?) {}
 
-    /// As the helper answers a `pairStart`, with no attempt limit.
     func beginPairing(
         client _: RemoteClient,
         deviceID _: String,
-        share: Data,
+        share _: Data,
     ) -> Result<(exchange: PairingExchange, reply: xpc_object_t), PairingRefusal> {
-        guard let pairingCode else { return .failure(.notOpen) }
-        do {
-            let exchange = try PairingExchange(role: .verifier, code: pairingCode)
-            try exchange.receiveShare(share)
-            let reply = xpc_dictionary_create(nil, nil, 0)
-            try RemoteXPC.setData(exchange.makeShare(), for: iGhostVTWireKey.share, in: reply)
-            try RemoteXPC.setData(exchange.makeConfirmation(), for: iGhostVTWireKey.confirmation, in: reply)
-            xpc_dictionary_set_string(reply, iGhostVTWireKey.hostID, hostID)
-            xpc_dictionary_set_string(reply, iGhostVTWireKey.hostName, labDevice.name)
-            return .success((exchange, reply))
-        } catch {
-            return .failure(.mismatch)
-        }
+        .failure(.notOpen)
     }
 
-    /// Whether the device proved the code; the device is not kept.
     func finishPairing(
         client _: RemoteClient,
-        exchange: PairingExchange,
-        deviceID: String,
-        deviceName: String,
-        confirmation: Data,
+        exchange _: PairingExchange,
+        deviceID _: String,
+        deviceName _: String,
+        confirmation _: Data,
     ) -> Bool {
-        guard (try? exchange.verifyConfirmation(confirmation)) != nil else { return false }
-        print("paired \(deviceName) (\(deviceID))")
-        return true
+        false
     }
 }

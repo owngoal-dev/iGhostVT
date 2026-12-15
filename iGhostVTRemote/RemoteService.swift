@@ -214,8 +214,6 @@ final class RemoteService: RelayLinkHost {
                 (RemoteAccess.TXTKey.version, RemoteAccess.protocolVersion),
                 (RemoteAccess.TXTKey.address, advertisedAddress ?? ""),
                 (RemoteAccess.TXTKey.appVersion, RemoteAccess.wireVersion),
-                (RemoteAccess.TXTKey.releaseLine, RemoteRelease.current?.line.version ?? ""),
-                (RemoteAccess.TXTKey.releaseFloor, RemoteRelease.current?.floor.version ?? ""),
             ]),
         )
         listener.stateUpdateHandler = { [weak self] state in
