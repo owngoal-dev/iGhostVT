@@ -57,6 +57,10 @@ final class SessionHost: @unchecked Sendable {
     private(set) var holder: Client?
     /// Another device has the session: only a takeover gets it back.
     private var isElsewhere = false
+    /// What waits for the tab's late attach to land first (`land`).
+    private var strayAttach: (release: () -> Void, operation: iGhostVTOperation)?
+    private var behindStrayAttach: (() -> Void)?
+    private var isStrayAttachUnnoted = false
     /// Everything the session printed, and every byte written to it.
     private(set) var output = Data("$ ".utf8)
     private(set) var input = Data()
@@ -164,6 +168,21 @@ final class SessionHost: @unchecked Sendable {
 
     private func handle(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
         let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
+        let isStray = client === clients.first { !$0.isRelayed }
+        if !isStray, let strayAttach, strayAttach.operation.rawValue == operation {
+            self.strayAttach = nil
+            isStrayAttachUnnoted = strayAttach.operation == .attachSession
+            let box = XPCBox(object)
+            behindStrayAttach = { [weak self] in self?.handle(header, box.object, from: client) }
+            strayAttach.release()
+            return
+        }
+        defer {
+            if isStray, operation == iGhostVTOperation.attachSession.rawValue, let behindStrayAttach {
+                self.behindStrayAttach = nil
+                behindStrayAttach()
+            }
+        }
         client.operations.append(operation)
         let reply = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
@@ -174,7 +193,9 @@ final class SessionHost: @unchecked Sendable {
                 code = .unknownSession
                 break
             }
-            guard !isElsewhere || xpc_dictionary_get_bool(object, iGhostVTWireKey.takeover) else {
+            let isRefused = isElsewhere || (isStrayAttachUnnoted && !isStray)
+            guard !isRefused || xpc_dictionary_get_bool(object, iGhostVTWireKey.takeover) else {
+                isStrayAttachUnnoted = false
                 code = .sessionBusy
                 break
             }
@@ -240,6 +261,14 @@ final class SessionHost: @unchecked Sendable {
     /// session: once more when the session goes back to it. On `queue`.
     var relayedAttachCount: Int {
         clients[0].operations.filter { $0 == iGhostVTOperation.attachSession.rawValue }.count
+    }
+
+    /// `release` lets an attach go that the tab sent on its first direct
+    /// connection, to land just ahead of the next `operation` on another. If
+    /// that is an attach, the helper has yet to note that the session is
+    /// this device's own, and the daemon refuses it.
+    func land(strayAttach release: @escaping () -> Void, aheadOf operation: iGhostVTOperation) {
+        queue.sync { strayAttach = (release, operation) }
     }
 
     /// Another device takes the session.
@@ -421,6 +450,10 @@ final class Tab: @unchecked Sendable {
 
     var isConnected: Bool {
         states.value.last == .connected
+    }
+
+    var wasHeldElsewhere: Bool {
+        states.value.contains { if case .heldElsewhere = $0 { true } else { false } }
     }
 
     /// Stops reading as the next output shows: on the transport's queue, so

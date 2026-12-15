@@ -489,6 +489,59 @@ func runPathRaceCases() {
         host.stop()
     }
 
+    print("path-race: the late attach lands just ahead of the relay's")
+    do {
+        let host = SessionHost(relayDelay: 0, namesProtocol: true)
+        let stalled = DelayHop(to: host.directEndpoint, oneWay: 0, passing: 1, keepsAfterReset: true)
+        race(direct: stalled.endpoint, relay: host.relayEndpoint)
+        host.land(strayAttach: stalled.release, aheadOf: .attachSession)
+        let tab = Tab(sessionID: host.sessionID)
+        tab.transport.connect(takingOver: false)
+        check(waitUntil(2 + moveLimit) { tab.isConnected }, "the tab connects")
+        check(host.read { $0.holder?.isRelayed == true }, "through the relay")
+        check(!tab.wasHeldElsewhere, "and never shows the session as held elsewhere")
+        tab.transport.disconnect()
+        stalled.stop()
+        host.stop()
+    }
+
+    // The move's list request, and its attach: each with the late attach
+    // just ahead of it.
+    for operation in [iGhostVTOperation.listSessions, .attachSession] {
+        print("path-race: the late attach lands as the tab moves to direct, ahead of its \(operation == .listSessions ? "list request" : "attach")")
+        let host = SessionHost(relayDelay: 0, namesProtocol: true)
+        let stalled = DelayHop(to: host.directEndpoint, oneWay: 0, passing: 1, keepsAfterReset: true)
+        race(direct: stalled.endpoint, relay: host.relayEndpoint)
+        let tab = Tab(sessionID: host.sessionID)
+        tab.transport.connect(takingOver: true)
+        check(waitUntil(2 + moveLimit) { tab.isConnected }, "the tab connects")
+        check(host.read { $0.holder?.isRelayed == true }, "through the relay")
+        let isLanded = Locked(false)
+        host.land(strayAttach: { isLanded.value = true; stalled.release() }, aheadOf: operation)
+        let isPrinting = keepPrinting(host)
+        LoopbackHost.endpoint = host.directEndpoint
+        NotificationCenter.default.post(
+            name: RemoteHostDirectory.hostsResolved,
+            object: nil,
+            userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+        )
+        check(waitUntil(moveLimit) { isLanded.value }, "the tab moves, and the late attach lands")
+        check(
+            waitUntil(promptly) { host.read { $0.holder?.operations.contains(iGhostVTOperation.hello.rawValue) == true && $0.holder !== $0.clients.first { !$0.isRelayed } } },
+            "the tab has the session back",
+        )
+        tab.startTyping()
+        Thread.sleep(forTimeInterval: 0.3)
+        tab.stopTyping()
+        isPrinting.value = false
+        check(waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty }, "what is typed reaches it")
+        check(waitUntil(promptly) { tab.shown.value == host.read { $0.output } }, "and what it prints shows, once")
+        check(tab.isConnected && !tab.wasHeldElsewhere, "and the tab never shows it as held elsewhere")
+        tab.transport.disconnect()
+        stalled.stop()
+        host.stop()
+    }
+
     print("path-race: direct answers only once the relay has been asked too")
     do {
         let direct = RaceHost(.holdsAnswers, namesProtocol: true)
@@ -504,6 +557,23 @@ func runPathRaceCases() {
         check(relay.read { $0.clients.map(\.operations) } == [[hello]], "having had the hello alone")
         check(direct.read { $0.clients.allSatisfy { !$0.isClosed } } && !isLost.value, "and the link is up over direct")
         check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "which does not count as failed")
+        link.cancel()
+        direct.stop()
+        relay.stop()
+    }
+
+    print("path-race: direct never answers, and the owner reads nothing as its time runs out")
+    do {
+        let direct = RaceHost(.silent, namesProtocol: true)
+        let relay = RaceHost(.answers(after: 0), namesProtocol: true)
+        race(direct: direct.endpoint, relay: relay.endpoint)
+        let (link, answer, _, _) = raceHello()
+        link.setReceivingPaused(true)
+        check(waitUntil(1 + moveLimit) { direct.isThrough && relay.isThrough }, "both are through")
+        Thread.sleep(forTimeInterval: 2.5)
+        check(relay.firstOperations == [nil], "the relay is not asked while nothing is read")
+        link.setReceivingPaused(false)
+        check(waitUntil(2 + moveLimit) { answer.value?.isSuccess == true }, "it is once reading resumes, and answers")
         link.cancel()
         direct.stop()
         relay.stop()

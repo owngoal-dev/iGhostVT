@@ -592,7 +592,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                         }
                         return
                     }
-                    if !settleDeferredEnd(sessionID: nil) {
+                    if settleDeferredEnd(sessionID: nil) {
+                        return
+                    }
+                    expectStrayAttach(leftBy: connection)
+                    if !takesBackFromStrayAttach() {
                         noteHeldElsewhere(holder: holder)
                     }
                 default:
@@ -663,9 +667,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         outputPosition?.set(sessionID: resumeSessionID, offset: hostOffset)
         emit(.attachSettled)
         guard let connection = lock.withLock({ self.connection }) else { return }
-        if connection.leftAttachBehind, strayAttachUntil == nil {
-            strayAttachUntil = .now() + Self.strayAttachLimit
-        }
+        expectStrayAttach(leftBy: connection)
         if hostOffset != nil {
             offerMoves(on: connection)
         }
@@ -678,16 +680,27 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// Longer than a network holds on to what it was sent.
     private static let strayAttachLimit: TimeInterval = 60
 
-    /// The session was taken, and an attach of this tab's own may be what
-    /// took it: asked for again, once, without taking over. The host lets a
-    /// device have what another connection of its own holds, and answers
-    /// `sessionBusy` if another device has it.
+    private func expectStrayAttach(leftBy connection: DaemonLink) {
+        guard connection.leftAttachBehind, strayAttachUntil == nil else { return }
+        strayAttachUntil = .now() + Self.strayAttachLimit
+    }
+
+    /// The session was taken or refused, and an attach of this tab's own may
+    /// be what has it: asked for again, once, without taking over. The host
+    /// lets a device have what another connection of its own holds, and
+    /// answers `sessionBusy` if another device has it. A refusal can come
+    /// before the host has noted which connection that is; by the second
+    /// time it has.
     private func takesBackFromStrayAttach() -> Bool {
-        guard let strayAttachUntil, .now() < strayAttachUntil, move == nil else { return false }
+        guard let strayAttachUntil, .now() < strayAttachUntil else { return false }
         self.strayAttachUntil = .now()
-        AppLog.info(.transport, "the session was taken, perhaps by this tab's own late attach; attaching again")
+        AppLog.info(.transport, "the session is taken, perhaps by this tab's own late attach; attaching again")
         takesOver = false
         openOrAttachSession()
+        // What waited for a move goes behind the attach.
+        if move != nil, let sessionID = lock.withLock({ sessionID }) {
+            stay(sessionID: sessionID, "the session was taken")
+        }
         return true
     }
 
@@ -1090,7 +1103,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             self.move = nil
             moveGeneration &+= 1
             move.from.cancel()
-            noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: reply))
+            if takesBackFromStrayAttach() {
+                runHeldForMove()
+            } else {
+                noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: reply))
+            }
             return
         case let code:
             moveFailed(sessionID: sessionID, "the attach failed (\(code.rawValue))")
