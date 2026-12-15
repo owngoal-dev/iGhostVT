@@ -81,12 +81,12 @@ final class Host: @unchecked Sendable {
     init() {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
-        listener.newConnectionHandler = { [unowned self] connection in
-            accept(connection)
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
         }
-        listener.stateUpdateHandler = { [unowned self] state in
+        listener.stateUpdateHandler = { [weak self] state in
             if case .ready = state {
-                isListening = true
+                self?.isListening = true
             }
         }
         listener.start(queue: queue)
@@ -100,7 +100,7 @@ final class Host: @unchecked Sendable {
         clients.append(client)
         frames.onReady = { client.isReady = true }
         frames.onClosed = { _ in client.isClosed = true }
-        frames.onFrame = { [unowned self] header, object in
+        frames.onFrame = { [queue] header, object in
             client.operations.append(xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation))
             guard header.tag != 0 else { return }
             let reply = xpc_dictionary_create(nil, nil, 0)
@@ -518,7 +518,7 @@ print("link-switch: the foreground changes while the session moves")
 do {
     let host = SessionHost(relayDelay: 0.03)
     let (tab, isPrinting) = relayedTab(host)
-    host.read { $0.onRelayedList = { [unowned host] in host.setForeground("vim") } }
+    host.read { $0.onRelayedList = { [weak host] in host?.setForeground("vim") } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
@@ -562,6 +562,34 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
     check(waitUntil(3) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
     Thread.sleep(forTimeInterval: 0.5)
     check(host.read { $0.holder?.isRelayed == true }, "the session stays on, or goes back to, the relay")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: direct never answers the attach, while the session prints")
+do {
+    // Past the 5 s the attach has, more than the host's 256 KiB has been
+    // printed since the session started moving.
+    let host = SessionHost(relayDelay: 0.03, directFailure: .ignoresAttach)
+    let (tab, isPrinting) = relayedTab(host)
+    let isFlooding = Locked<Locked<Bool>?>(nil)
+    host.read { $0.onRelayedList = { [weak host] in
+        guard let host else { return }
+        isFlooding.value = keepPrinting(host, chunk: 1024, every: 0.01)
+    } }
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { isFlooding.value != nil }, "the session starts moving")
+    Thread.sleep(forTimeInterval: 5.5)
+    isFlooding.value?.value = false
+    let printed = host.read { $0.output.count }
+    check(printed > 300 * 1024, "more than the host keeps was printed meanwhile")
+    check(host.read { $0.holder?.isRelayed == true }, "the session goes back to the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()

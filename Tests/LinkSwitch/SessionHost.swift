@@ -19,6 +19,7 @@ final class SessionHost: @unchecked Sendable {
         case none
         case closesWhenThrough
         case closesOnAttach
+        case ignoresAttach
     }
 
     final class Client {
@@ -78,8 +79,8 @@ final class SessionHost: @unchecked Sendable {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         let listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
         let isListening = Locked(false)
-        listener.newConnectionHandler = { [unowned self] connection in
-            accept(connection, isRelayed: isRelayed)
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection, isRelayed: isRelayed)
         }
         listener.stateUpdateHandler = { state in
             if case .ready = state {
@@ -98,20 +99,23 @@ final class SessionHost: @unchecked Sendable {
         clients.append(client)
         frames.onClosed = { _ in client.isClosed = true }
         if !isRelayed, directFailure == .closesWhenThrough {
-            frames.onReady = { [unowned self] in
+            frames.onReady = { [queue] in
                 queue.asyncAfter(deadline: .now() + 0.01) { frames.close(reason: "dropped") }
             }
         }
-        frames.onFrame = { [unowned self] header, object in
+        // Weakly throughout: a case's host goes while its delay lines may
+        // still hold frames.
+        frames.onFrame = { [weak self] header, object in
+            guard let self else { return }
             guard client.isRelayed else {
                 read(header, object, from: client)
                 return
             }
             // In order, each `relayDelay` after it arrived.
             let due = Date().addingTimeInterval(relayDelay)
-            client.lane.async { [unowned self] in
+            client.lane.async { [weak self, queue] in
                 Thread.sleep(until: due)
-                queue.async { self.read(header, object, from: client) }
+                queue.async { self?.read(header, object, from: client) }
             }
         }
         frames.start()
@@ -121,11 +125,16 @@ final class SessionHost: @unchecked Sendable {
     /// anything else queues for the daemon.
     private func read(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
         let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
-        if !client.isRelayed, directFailure == .closesOnAttach,
-           operation == iGhostVTOperation.attachSession.rawValue
-        {
-            client.frames.close(reason: "dropped")
-            return
+        if !client.isRelayed, operation == iGhostVTOperation.attachSession.rawValue {
+            switch directFailure {
+            case .closesOnAttach:
+                client.frames.close(reason: "dropped")
+                return
+            case .ignoresAttach:
+                return
+            case .none, .closesWhenThrough:
+                break
+            }
         }
         guard client.isRelayed, relayDaemonLag > 0, operation != iGhostVTOperation.ping.rawValue else {
             handle(header, object, from: client)
@@ -133,9 +142,9 @@ final class SessionHost: @unchecked Sendable {
         }
         let due = Date().addingTimeInterval(relayDaemonLag)
         let box = XPCBox(object)
-        client.daemonLane.async { [unowned self] in
+        client.daemonLane.async { [weak self, queue] in
             Thread.sleep(until: due)
-            queue.async { self.handle(header, box.object, from: client) }
+            queue.async { self?.handle(header, box.object, from: client) }
         }
     }
 
@@ -220,7 +229,7 @@ final class SessionHost: @unchecked Sendable {
         }
         let due = Date().addingTimeInterval(relayDelay)
         let box = XPCBox(object)
-        client.lane.async { [unowned self] in
+        client.lane.async { [queue] in
             Thread.sleep(until: due)
             queue.async { client.frames.send(kind, tag: tag, object: box.object) }
         }
@@ -265,7 +274,8 @@ final class SilentListener: @unchecked Sendable {
     init() {
         listener = try! NWListener(using: .tcp, on: .any)
         let isListening = Locked(false)
-        listener.newConnectionHandler = { [unowned self] connection in
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
             let isClosed = Locked(false)
             connections.append((connection, isClosed))
             connection.start(queue: queue)
