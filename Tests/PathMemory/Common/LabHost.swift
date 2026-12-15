@@ -195,8 +195,8 @@ final class LabHost: @unchecked Sendable {
                 if closesUnanswered {
                     frames.close(reason: "not answering")
                 } else {
-                    frames.send(.reply, tag: header.tag, object: reply)
                     answers.mutate { $0 += 1 }
+                    frames.send(.reply, tag: header.tag, object: reply)
                 }
             }
         }

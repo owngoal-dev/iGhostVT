@@ -773,6 +773,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private func askDirectAgain() {
         let queue = DispatchQueue(label: "wiki.qaq.ighostvt.remote.direct-again")
         guard let endpoint = host.lastEndpoint, let link = RemoteDaemonLink(hostID: hostID, queue: queue) else { return }
+        AppLog.info(.transport, "remote link to \(host.name): the relay answered first; asking direct again")
         link.pinnedDirect = endpoint
         link.activate { _ in }
         link.send(XPCWire.message(.hello)) { _ in link.cancel() }
