@@ -377,13 +377,13 @@ do {
 // keystroke still on its way over it would land after a careless move.
 
 // How soon a step of a move happens is up to the machine: a loaded runner is
-// hundreds of milliseconds late at times. So a case orders its steps by what
-// it sees, never by a delay of its own, and these only bound the wait.
+// hundreds of milliseconds late at times. So a step that has to follow another
+// waits until that one is seen, not for a delay, and these bound the wait.
 
-/// For a move: over by then one way or the other, as the transport gives
-/// direct 3 s to be through, the old connection 3 s to confirm and the attach
-/// 5 s.
-let moveLimit: TimeInterval = 11
+/// For the attach to arrive over the direct connection: the transport gives
+/// direct 3 s to be through and the old connection 3 s to confirm, and the
+/// runner is given one.
+let moveLimit: TimeInterval = 7
 /// For what follows at once: short of the attach's 5 s, so that what only
 /// running out of time brings about is not taken for it.
 let promptly: TimeInterval = 3
@@ -416,6 +416,19 @@ func checkNothingLost(_ tab: Tab, _ host: SessionHost, isPrinting: Locked<Bool>)
     check(tab.states.value == [.connecting, .connected], "with no reconnect the tab would show")
 }
 
+/// Waits for the session to move, and checks that it went once the old
+/// connection confirmed, not because some limit ran out.
+@discardableResult
+func checkMoves(_ host: SessionHost) -> Bool {
+    let isMoved = waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }
+    check(isMoved, "the session moves to the direct connection")
+    let took = host.read { host in
+        host.holder.flatMap { holder in host.attachedAt?.timeIntervalSince(holder.connectedAt) }
+    }
+    check(isMoved && took.map { $0 < promptly } == true, "soon after that is there")
+    return isMoved
+}
+
 /// Waits for the tab's attach to be out on the direct connection of a host
 /// that holds it, then for the tab to stop reading: the old connection's
 /// output still shows, and the next of it stops the tab. A pause any sooner
@@ -438,9 +451,7 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    let moved = waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }
-    check(moved, "the session moves to the direct connection")
-    if moved, let at = host.read({ $0.attachedAt }) {
+    if checkMoves(host), let at = host.read({ $0.attachedAt }) {
         print("        attached direct \(milliseconds(at.timeIntervalSince(found))) after the host was found")
     }
     Thread.sleep(forTimeInterval: 0.3)
@@ -463,9 +474,7 @@ do {
         object: nil,
         userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
     )
-    let moved = waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }
-    check(moved, "the session moves to the direct connection")
-    if moved, let at = host.read({ $0.attachedAt }) {
+    if checkMoves(host), let at = host.read({ $0.attachedAt }) {
         print("        attached direct \(milliseconds(at.timeIntervalSince(changed))) after the change")
     }
     let (asked, dialled) = host.read { host in
@@ -549,7 +558,7 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    checkMoves(host)
     check(waitUntil(promptly) { tab.processNames.value.last == "vim" }, "and the tab learns what runs in it now")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
@@ -566,7 +575,7 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    checkMoves(host)
     Thread.sleep(forTimeInterval: 0.3)
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
@@ -584,8 +593,11 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
     check(waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
+    if failure == .closesOnAttach {
+        check(waitUntil(promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
+    }
     Thread.sleep(forTimeInterval: 0.5)
-    check(waitUntil(promptly) { host.read { $0.holder?.isRelayed == true } }, "the session stays on, or goes back to, the relay")
+    check(host.read { $0.holder?.isRelayed == true }, "the relay has the session")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
@@ -608,11 +620,7 @@ do {
     let isFlooding = keepPrinting(host, chunk: 16 * 1024, every: 0.01)
     check(waitUntil(4) { host.read { $0.output.count } > printed + 2 * host.continuationWindow }, "more than the host keeps is printed meanwhile")
     isFlooding.value = false
-    let attach = iGhostVTOperation.attachSession.rawValue
-    check(
-        waitUntil(moveLimit) { host.read { $0.clients[0].operations.filter { $0 == attach }.count == 2 } },
-        "the session goes back to the relay",
-    )
+    check(waitUntil(5 + promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
@@ -632,7 +640,6 @@ do {
     )
     check(pauseWithAttachOut(tab, host), "the tab stops reading once its attach is out")
     host.answerAttach()
-    check(host.read { $0.holder?.isRelayed == false }, "the session moves to the direct connection")
     Thread.sleep(forTimeInterval: 11)
     tab.transport.setReceivingPaused(false)
     check(host.read { $0.holder?.isRelayed == false }, "and stays there while the tab is paused")
@@ -654,7 +661,6 @@ do {
     )
     check(pauseWithAttachOut(tab, host), "the tab stops reading once its attach is out")
     host.answerAttach()
-    check(host.read { $0.holder?.isRelayed == false }, "the session moves to the direct connection")
     tab.stopTyping()
     isPrinting.value = false
     tab.transport.closeSession()
@@ -680,24 +686,29 @@ do {
     check(waitUntil(moveLimit) { host.read { $0.isHoldingAttach } }, "the session starts moving")
     let moving = Date()
     let isFlapping = Locked(true)
+    let paused = Locked<TimeInterval>(0)
     Thread.detachNewThread {
         // 0.2 s of every second.
         while isFlapping.value {
             Thread.sleep(forTimeInterval: 0.8)
+            let start = Date()
             tab.transport.setReceivingPaused(true)
             Thread.sleep(forTimeInterval: 0.2)
             tab.transport.setReceivingPaused(false)
+            paused.mutate { $0 += Date().timeIntervalSince(start) }
         }
     }
-    // Typed with the attach out, so held until the session is back: 5 s plus
-    // the time paused, and never while the pausing goes on if each pause
-    // started the 5 s again.
+    // Typed with the attach out, so held until the session is back: after
+    // the attach's 5 s, not counting the time paused. Were each pause to
+    // start the 5 s again, not while the pausing goes on.
     let typedBefore = tab.typed.value.count
     _ = waitUntil(promptly) { tab.typed.value.count > typedBefore }
     let typed = tab.typed.value.count
     let isBack = waitUntil(20) { host.read { $0.input.count } >= typed }
-    print("        held input through \(milliseconds(Date().timeIntervalSince(moving))) after the move began")
+    let took = Date().timeIntervalSince(moving)
+    print("        held input through after \(milliseconds(took)), \(milliseconds(paused.value)) of it paused")
     check(isBack, "the session is back on the relay while the tab still pauses, its input through")
+    check(took - paused.value < 5 + promptly, "once the attach's time is over")
     isFlapping.value = false
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()

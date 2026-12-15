@@ -39,8 +39,8 @@ enum AppLog {
 
     /// What the links and transports logged up to now and not yet printed.
     static func printKept() {
-        let lines = kept.value
-        kept.value = []
+        var lines: [String] = []
+        kept.mutate { swap(&$0, &lines) }
         for line in lines {
             print(line)
         }

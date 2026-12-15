@@ -17,6 +17,7 @@ final class SessionHost: @unchecked Sendable {
     /// How the direct connection lets the tab down, if it does.
     enum DirectFailure {
         case none
+        /// Never answering the attach, should that be sooner.
         case closesWhenThrough
         case closesOnAttach
         /// Until `answerAttach()`, if that ever comes.
@@ -136,7 +137,9 @@ final class SessionHost: @unchecked Sendable {
                 let box = XPCBox(object)
                 heldAttach = { [weak self] in self?.handle(header, box.object, from: client) }
                 return
-            case .none, .closesWhenThrough:
+            case .closesWhenThrough:
+                return
+            case .none:
                 break
             }
         }
@@ -219,6 +222,12 @@ final class SessionHost: @unchecked Sendable {
             heldAttach?()
             heldAttach = nil
         }
+    }
+
+    /// How often the tab's first connection, the relayed one, attached the
+    /// session: once more when the session goes back to it. On `queue`.
+    var relayedAttachCount: Int {
+        clients[0].operations.filter { $0 == iGhostVTOperation.attachSession.rawValue }.count
     }
 
     /// Another program takes the foreground, as the session reports it. On
@@ -393,7 +402,7 @@ final class Tab: @unchecked Sendable {
     }
 
     /// Stops reading as the next output shows: on the transport's queue, so
-    /// nothing that arrives after that output is read.
+    /// the connection the tab is on by then reads nothing after it.
     func pauseAtNextOutput() {
         isPausingAtNextOutput.value = true
     }
