@@ -95,7 +95,7 @@ final class TabManager: ObservableObject {
             guard let self else { return }
             let held = Set(ShortcutBridge.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
                 .union(tabs.compactMap(\.daemonSessionID))
-            let resumable = resumable.filter { !held.contains($0) }
+            let resumable = resumable.filter { !held.contains($0.id) }
             guard !resumable.isEmpty else {
                 guard openingFreshTab else { return }
                 if unasked {
@@ -106,7 +106,8 @@ final class TabManager: ObservableObject {
                 return
             }
             AppLog.info(.tabs, "resuming \(resumable.count) terminal(s) left in the daemon")
-            adoptBatch(resumable.map { makeTab(resume: $0) })
+            // A device may end a session it holds before its tab attaches, as in `adoptHeldSession`.
+            adoptBatch(resumable.map { makeTab(resume: $0.id, closesIfSessionIsGone: $0.holder != nil) })
         }
     }
 
@@ -163,8 +164,11 @@ final class TabManager: ObservableObject {
         return adopt(tab)
     }
 
+    /// Mirrors a session a device holds. The device may end it before this
+    /// tab attaches, so a session gone by then closes the tab rather than
+    /// opening a fresh shell in it.
     func adoptHeldSession(_ sessionID: UInt64) {
-        adoptBatch([makeTab(resume: sessionID)])
+        adoptBatch([makeTab(resume: sessionID, closesIfSessionIsGone: true)])
     }
 
     func reattachReleased(_ sessionID: UInt64) {

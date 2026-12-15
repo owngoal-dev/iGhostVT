@@ -18,7 +18,9 @@ final class DaemonSessionDirectory {
     private init() {}
 
     /// Claims unattached or remotely held sessions once per launch window; stays open if the daemon did not reply.
-    func claimResumable(completion: @escaping @MainActor @Sendable (_ ids: [UInt64], _ answered: Bool) -> Void) {
+    func claimResumable(
+        completion: @escaping @MainActor @Sendable (_ rows: [XPCDaemonTransport.SessionSummary], _ answered: Bool) -> Void,
+    ) {
         guard !hasClaimedResumable else {
             completion([], false)
             return
@@ -32,7 +34,7 @@ final class DaemonSessionDirectory {
                 }
                 let rows = rows ?? []
                 self.sessions = rows
-                completion(rows.filter { !$0.isAttached || $0.holder != nil }.map(\.id), answered)
+                completion(rows.filter { !$0.isAttached || $0.holder != nil }, answered)
             }
         }
     }
