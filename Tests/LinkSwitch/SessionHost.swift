@@ -46,6 +46,8 @@ final class SessionHost: @unchecked Sendable {
     let relayDaemonLag: TimeInterval
     let continuationWindow: Int
     let directFailure: DirectFailure
+    /// A listener from after 1.7.0 (462), which lets a client False Start.
+    private let namesProtocol: Bool
     /// Run once, when a relayed connection's list request has been answered.
     var onRelayedList: (() -> Void)?
     private(set) var foreground = "zsh"
@@ -53,6 +55,8 @@ final class SessionHost: @unchecked Sendable {
     let queue = DispatchQueue(label: "link-switch.session-host")
     private(set) var clients: [Client] = []
     private(set) var holder: Client?
+    /// Another device has the session: only a takeover gets it back.
+    private var isElsewhere = false
     /// Everything the session printed, and every byte written to it.
     private(set) var output = Data("$ ".utf8)
     private(set) var input = Data()
@@ -69,7 +73,9 @@ final class SessionHost: @unchecked Sendable {
         relayDaemonLag: TimeInterval = 0,
         continuationWindow: Int = 256 * 1024,
         directFailure: DirectFailure = .none,
+        namesProtocol: Bool = false,
     ) {
+        self.namesProtocol = namesProtocol
         self.relayDelay = relayDelay
         self.relayDaemonLag = relayDaemonLag
         self.continuationWindow = continuationWindow
@@ -80,7 +86,8 @@ final class SessionHost: @unchecked Sendable {
 
     private func listen(isRelayed: Bool) -> NWEndpoint {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
-        let listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
+        let parameters = namesProtocol ? RemoteTLS.listenerParameters(keys: keys) : RemoteTLS.parameters(keys: keys)
+        let listener = try! NWListener(using: parameters, on: .any)
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection, isRelayed: isRelayed)
@@ -167,6 +174,11 @@ final class SessionHost: @unchecked Sendable {
                 code = .unknownSession
                 break
             }
+            guard !isElsewhere || xpc_dictionary_get_bool(object, iGhostVTWireKey.takeover) else {
+                code = .sessionBusy
+                break
+            }
+            isElsewhere = false
             if let previous = holder, previous !== client {
                 send(event(.sessionTaken), to: previous)
             }
@@ -228,6 +240,16 @@ final class SessionHost: @unchecked Sendable {
     /// session: once more when the session goes back to it. On `queue`.
     var relayedAttachCount: Int {
         clients[0].operations.filter { $0 == iGhostVTOperation.attachSession.rawValue }.count
+    }
+
+    /// Another device takes the session.
+    func takeElsewhere() {
+        queue.sync {
+            isElsewhere = true
+            guard let previous = holder else { return }
+            holder = nil
+            send(event(.sessionTaken), to: previous)
+        }
     }
 
     /// Another program takes the foreground, as the session reports it. On

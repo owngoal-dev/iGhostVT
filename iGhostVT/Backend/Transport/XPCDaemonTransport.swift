@@ -662,9 +662,33 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         }
         outputPosition?.set(sessionID: resumeSessionID, offset: hostOffset)
         emit(.attachSettled)
-        if hostOffset != nil, let connection = lock.withLock({ self.connection }) {
+        guard let connection = lock.withLock({ self.connection }) else { return }
+        if connection.leftAttachBehind, strayAttachUntil == nil {
+            strayAttachUntil = .now() + Self.strayAttachLimit
+        }
+        if hostOffset != nil {
             offerMoves(on: connection)
         }
+    }
+
+    /// Until when an attach of this tab's may still reach the host over a
+    /// connection its link let go (`DaemonLink.leftAttachBehind`); past once
+    /// one has. Confined to `queue`.
+    private var strayAttachUntil: DispatchTime?
+    /// Longer than a network holds on to what it was sent.
+    private static let strayAttachLimit: TimeInterval = 60
+
+    /// The session was taken, and an attach of this tab's own may be what
+    /// took it: asked for again, once, without taking over. The host lets a
+    /// device have what another connection of its own holds, and answers
+    /// `sessionBusy` if another device has it.
+    private func takesBackFromStrayAttach() -> Bool {
+        guard let strayAttachUntil, .now() < strayAttachUntil, move == nil else { return false }
+        self.strayAttachUntil = .now()
+        AppLog.info(.transport, "the session was taken, perhaps by this tab's own late attach; attaching again")
+        takesOver = false
+        openOrAttachSession()
+        return true
     }
 
     private func openSession() {
@@ -787,6 +811,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         case .processName:
             emitSessionState(in: event)
         case .sessionTaken:
+            guard !takesBackFromStrayAttach() else { return }
             noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: event))
         case .sessionOpened, .sessionReleased:
             break

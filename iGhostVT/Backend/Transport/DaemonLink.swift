@@ -33,6 +33,10 @@ protocol DaemonLink: AnyObject, Sendable {
     func offerBetterConnections(_ moveOver: @escaping @Sendable () -> Void)
     /// Read on the link's queue: false once it has failed or been cancelled.
     var isLive: Bool { get }
+    /// Read on the link's queue: whether an attach went out on a connection
+    /// this link has since let go, unanswered. It may still reach the host,
+    /// and take the session from this link.
+    var leftAttachBehind: Bool { get }
 }
 
 extension DaemonLink {
@@ -44,6 +48,10 @@ extension DaemonLink {
 
     var isLive: Bool {
         true
+    }
+
+    var leftAttachBehind: Bool {
+        false
     }
 }
 
@@ -310,6 +318,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private var handler: (@Sendable (DaemonLinkEvent) -> Void)?
     private var pendingReplies: [UInt64: @Sendable (xpc_object_t) -> Void] = [:]
     private var nextTag: UInt64 = 1
+    /// What the owner sent before a path was chosen, the hello first. It
+    /// goes out on the first candidate (`candidates`) and again on another
+    /// that is chosen instead. The host may have acted on the first copy, so
+    /// an owner sends nothing ahead of the hello's answer that must not
+    /// happen twice: today only an attach, which the same device takes over
+    /// from itself.
     private var queuedBeforeReady: [(tag: UInt64, message: xpc_object_t)] = []
     private var isReady = false
     private var isFinished = false
@@ -337,27 +351,37 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private var attempts: [RemoteFrameConnection] = []
     private var untried: [(path: Path, delay: TimeInterval)] = []
     private var launchGeneration = 0
-    /// Through TLS and carrying what the owner sent, but not chosen until
-    /// the host's first frame on it (`commit`): something at the address
-    /// may close once TLS is through, before answering, while another
-    /// path would have; and TLS can say ready before the host has shown it
-    /// holds the key (False Start, `RemoteTLS`).
-    private var leader: (frames: RemoteFrameConnection, path: Path, yieldsAt: DispatchTime)?
-    /// Sent over `leader`, to go again over the next one should it close
-    /// before the host answered. The host may have acted on the first copy,
-    /// so an owner sends nothing ahead of the hello's answer that must not
-    /// happen twice: today only an attach, which the same device takes over
-    /// from itself.
-    private var unconfirmed: [(tag: UInt64, message: xpc_object_t)] = []
-    /// Through TLS while `leader` waits; nothing sent on them.
-    private var held: [(frames: RemoteFrameConnection, path: Path)] = []
-    /// How long `leader` has for the host's first frame once another path
-    /// is through (`held`): a round trip, and a lost packet or two. With
-    /// False Start anything that sends a ServerHello can lead.
-    private static let leaderYieldLimit: TimeInterval = 2
-    /// How long it has with no other path through: as long as a chosen
-    /// connection may go unheard (`heartbeat`). Settable for tests.
-    nonisolated(unsafe) static var leaderAnswerLimit = RemoteAccess.linkReplyLimit
+    /// Through TLS, and not chosen until the host's first frame
+    /// (`commit`): something at the address may close once TLS is through,
+    /// before answering, while another path would have; and TLS can say
+    /// ready before the host has shown it holds the key (False Start,
+    /// `RemoteTLS`).
+    private final class Candidate {
+        let frames: RemoteFrameConnection
+        let path: Path
+        /// How much of `queuedBeforeReady` went out on it.
+        var sentCount = 0
+
+        init(frames: RemoteFrameConnection, path: Path) {
+            self.frames = frames
+            self.path = path
+        }
+    }
+
+    /// In the order they got through. The first is sent all the owner
+    /// sends. The others are sent nothing until `othersAskedAt`, and then the
+    /// hello alone: the host may be slow, not gone, so whichever answers
+    /// first is chosen, and gets the rest then.
+    private var candidates: [Candidate] = []
+    private var othersAskedAt = DispatchTime.now()
+    /// How long the first candidate has the host to itself: a round trip,
+    /// and a lost packet or two. With False Start anything that sends a
+    /// ServerHello can be one.
+    private static let firstCandidateLimit: TimeInterval = 2
+    private(set) var leftAttachBehind = false
+    /// How long any candidate has to answer: as long as a chosen connection
+    /// may go unheard (`heartbeat`). Settable for tests.
+    nonisolated(unsafe) static var candidateAnswerLimit = RemoteAccess.linkReplyLimit
     /// What a hello's proof is bound to. Settable for tests, where a
     /// connection that has none is closed as the hello is sent.
     nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
@@ -441,7 +465,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         let apply = { [self] in
             isReceivingPaused = paused
             frames?.setReceivingPaused(paused)
-            leader?.frames.setReceivingPaused(paused)
+            for candidate in candidates {
+                candidate.frames.setReceivingPaused(paused)
+            }
+            // Nothing was read meanwhile, an answer included.
+            if !paused, !candidates.isEmpty {
+                favorFirstCandidate()
+            }
         }
         if DispatchQueue.getSpecific(key: queueKey) != nil {
             apply()
@@ -573,60 +603,84 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     /// A path is through TLS. A link standing by sends nothing to be
     /// answered, and offers no False Start, so TLS ready is the host's
-    /// proof and it is chosen now. Otherwise the first one through carries
-    /// what the owner sent, and is chosen when the host answers on it.
+    /// proof and it is chosen now. Otherwise the host's answer chooses.
     private func attemptReady(_ attempt: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
-        if leader == nil {
+        if candidates.isEmpty {
             isDirectBeaten = path.isRelay && !isRelayLed && attempts.contains { $0 === directAttempt }
         }
-        if isStandingBy {
+        guard !isStandingBy else {
             commit(attempt, path: path)
-        } else if leader == nil {
-            lead(attempt, path: path)
-        } else {
-            held.append((attempt, path))
-            yieldIfDue()
+            return
         }
-    }
-
-    private func lead(_ attempt: RemoteFrameConnection, path: Path) {
-        let yieldsAt = DispatchTime.now() + Self.leaderYieldLimit
-        leader = (attempt, path, yieldsAt)
         if isReceivingPaused {
             attempt.setReceivingPaused(true)
         }
-        watchNetwork()
-        queue.asyncAfter(deadline: yieldsAt) { [weak self] in
-            self?.yieldIfDue()
-        }
-        let limit = Self.leaderAnswerLimit
+        candidates.append(Candidate(frames: attempt, path: path))
+        let limit = Self.candidateAnswerLimit
         queue.asyncAfter(deadline: .now() + limit) { [weak self, weak attempt] in
-            guard let self, let attempt, leader?.frames === attempt else { return }
-            attempt.close(reason: "nothing from the host in \(Int(limit)) s")
+            guard let self, let attempt, candidates.contains(where: { $0.frames === attempt }) else { return }
+            giveUp(attempt, reason: "nothing from the host in \(Int(limit)) s")
         }
-        let queued = queuedBeforeReady
-        queuedBeforeReady.removeAll()
-        // Sending the hello can close this connection (`transmit`), which
-        // queues the hello again or sends it on the next leader: the rest
-        // goes wherever it went, behind it.
-        for item in queued {
-            enqueue(item.message, tag: item.tag)
+        watchNetwork()
+        if candidates.count == 1 {
+            favorFirstCandidate()
+        } else {
+            askCandidates()
         }
     }
 
-    /// `leader` had its time, and another path is through to take over.
-    private func yieldIfDue() {
-        guard let leader, !held.isEmpty, DispatchTime.now() >= leader.yieldsAt else { return }
-        leader.frames.close(reason: "nothing from the host yet, and another path is through")
+    private func favorFirstCandidate() {
+        othersAskedAt = .now() + Self.firstCandidateLimit
+        queue.asyncAfter(deadline: othersAskedAt) { [weak self] in
+            self?.askCandidates()
+        }
+        askCandidates()
+    }
+
+    /// Sends each candidate what it is due. Sending a hello can close the
+    /// connection (`transmit`), and the next one is then due more.
+    private func askCandidates() {
+        let asksOthers = !isReceivingPaused && DispatchTime.now() >= othersAskedAt
+        for candidate in candidates {
+            while candidates.contains(where: { $0 === candidate }) {
+                let isFirst = candidate === candidates.first
+                let count = isFirst ? queuedBeforeReady.count : min(asksOthers ? 1 : 0, queuedBeforeReady.count)
+                guard candidate.sentCount < count else { break }
+                let item = queuedBeforeReady[candidate.sentCount]
+                candidate.sentCount += 1
+                transmit(item.message, tag: item.tag, over: candidate.frames)
+            }
+        }
     }
 
     private func attemptReceived(_ attempt: RemoteFrameConnection, _ header: IOWire.Header, _ object: xpc_object_t) {
-        if let leader, leader.frames === attempt {
-            commit(attempt, path: leader.path)
+        if let candidate = candidates.first(where: { $0.frames === attempt }) {
+            commit(attempt, path: candidate.path)
         }
         guard attempt === frames else { return }
         received(header, object)
+    }
+
+    /// Closes a connection this end no longer waits for. A close would
+    /// still deliver what the owner sent on it once its path recovers, and
+    /// an attach that late takes the session from the path that has it by
+    /// then. A reset drops that, but not what the network already has
+    /// (`leftAttachBehind`).
+    private func drop(_ attempt: RemoteFrameConnection, reason: String) {
+        if let candidate = candidates.first(where: { $0.frames === attempt }), candidate.sentCount > 0 {
+            attempt.connection.forceCancel()
+        }
+        attempt.close(reason: reason)
+    }
+
+    /// Drops an attempt while the race goes on without it. Its silence says
+    /// nothing of direct (`RemotePathMemory`): no other path did better yet.
+    private func giveUp(_ attempt: RemoteFrameConnection, reason: String) {
+        if attempt === directAttempt {
+            directAttempt = nil
+        }
+        drop(attempt, reason: reason)
     }
 
     /// `winner` is the link's connection from now on.
@@ -637,18 +691,24 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         if isReceivingPaused {
             winner.setReceivingPaused(true)
         }
-        leader = nil
-        unconfirmed.removeAll()
-        held.removeAll()
+        if path.isRelay, let first = candidates.first, !first.path.isRelay {
+            // It had the host to itself, and the relay answered first.
+            isDirectBeaten = true
+        }
         untried.removeAll()
         for attempt in attempts where attempt !== winner {
             attempt.onClosed = nil
             attempt.onFrame = nil
-            attempt.close(reason: "another path answered first")
+            drop(attempt, reason: "another path answered first")
         }
         attempts.removeAll()
+        let sentCount = candidates.first { $0.frames === winner }?.sentCount ?? 0
+        if candidates.contains(where: { $0.frames !== winner && $0.sentCount > 1 }) {
+            leftAttachBehind = true
+        }
+        candidates.removeAll()
         AppLog.info(.transport, "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct")")
-        ready()
+        ready(afterSending: sentCount)
         lastHeard = Date()
         // Once what waited for the connection is on its way.
         if !path.isRelay {
@@ -703,8 +763,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
-    /// From a leader on: it may wait on a host the device can no longer
-    /// reach.
+    /// From the first candidate on: it may wait on a host the device can no
+    /// longer reach.
     private func watchNetwork() {
         guard pathObserver == nil else { return }
         pathObserver = NotificationCenter.default.addObserver(
@@ -734,34 +794,30 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             return
         }
         attempts.removeAll { $0 === attempt }
-        let wasHeld = held.contains { $0.frames === attempt }
-        held.removeAll { $0.frames === attempt }
-        let wasLeader = leader?.frames === attempt
+        let position = candidates.firstIndex { $0.frames === attempt }
+        let candidate = position.map { candidates.remove(at: $0) }
+        if let candidate, candidate.sentCount > 1 {
+            leftAttachBehind = true
+        }
         AppLog.info(
             .transport,
-            "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed\(wasLeader ? " before the host answered" : ""): \(reason)",
+            "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed\(candidate == nil ? "" : " before the host answered"): \(reason)",
         )
         // Only an organic direct failure counts; race losers have `onClosed`
-        // cleared, and a link dialled to move to is not one. Nor is one that
-        // was held: it got through, and a host closes a connection nothing
-        // is sent on; whether it lost is for the relay's answer to say
-        // (`isDirectBeaten`). Noted once the next path is under way.
+        // cleared, one given up is no longer `directAttempt`, and a link
+        // dialled to move to is not one. Nor is one through after another:
+        // a host closes a connection nothing is sent on, and whether direct
+        // lost is for the relay's answer to say (`isDirectBeaten`). Noted
+        // once the next path is under way.
         defer {
-            if !path.isRelay, pinnedDirect == nil, !wasHeld {
+            if attempt === directAttempt, pinnedDirect == nil, position ?? 0 == 0 {
                 RemotePathMemory.noteDirectFailed(to: host, on: network)
             }
         }
         guard frames == nil else { return }
-        if wasLeader {
-            // What went out on it goes again, ahead of anything since.
-            leader = nil
-            queuedBeforeReady.insert(contentsOf: unconfirmed, at: 0)
-            unconfirmed.removeAll()
-            if !held.isEmpty {
-                let next = held.removeFirst()
-                lead(next.frames, path: next.path)
-                return
-            }
+        if position == 0, !candidates.isEmpty {
+            favorFirstCandidate()
+            return
         }
         if !untried.isEmpty {
             if attempts.isEmpty {
@@ -824,19 +880,18 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         guard !isFinished, refusedVersion == nil else { return }
         if isReady, let frames {
             transmit(message, tag: tag, over: frames)
-        } else if let leader {
-            unconfirmed.append((tag, message))
-            transmit(message, tag: tag, over: leader.frames)
         } else {
             queuedBeforeReady.append((tag, message))
+            askCandidates()
         }
     }
 
-    private func ready() {
+    /// `sentCount`: how much of `queuedBeforeReady` this connection has had.
+    private func ready(afterSending sentCount: Int) {
         guard let frames else { return }
         isReady = true
         PairedRemoteHostStore.noteReached(frames.connection, forHostID: hostID, viaRelay: isViaRelay)
-        let queued = queuedBeforeReady
+        let queued = queuedBeforeReady.dropFirst(sentCount)
         queuedBeforeReady.removeAll()
         for item in queued {
             transmit(item.message, tag: item.tag, over: frames)
@@ -886,7 +941,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// asked rather than waiting out TCP's timeouts, and on a cheap network
     /// a relayed link tries direct once the host has answered.
     private func networkChanged(isSatisfied: Bool, isExpensive: Bool) {
-        guard !isFinished, leader != nil || (isReady && frames != nil) else { return }
+        guard !isFinished, !candidates.isEmpty || (isReady && frames != nil) else { return }
         guard isSatisfied else {
             AppLog.info(.transport, "remote link to \(host.name): the network went away")
             // Nothing to dial over: the owner backs off until it returns.
@@ -894,14 +949,19 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             finish(lost: true)
             return
         }
-        // Not chosen yet, and asked already: the hello. What was through
-        // before the change has as long to answer as a chosen connection.
-        if let leader {
-            // The leader last: closed first, it would hand over to the rest.
-            let through = held.map(\.frames) + [leader.frames]
+        // None chosen yet. What was dialled before the change has as long to
+        // answer as a chosen connection.
+        guard candidates.isEmpty else {
+            let dialled = attempts
             queue.asyncAfter(deadline: .now() + RemoteAccess.pathChangeReplyLimit) { [weak self] in
-                for attempt in through where self?.attempts.contains(where: { $0 === attempt }) == true {
-                    attempt.close(reason: "nothing from the host since the network changed")
+                guard let self else { return }
+                // The first candidate last: before the rest, it would hand
+                // over to them.
+                let first = candidates.first?.frames
+                for attempt in dialled.filter({ $0 !== first }) + dialled.filter({ $0 === first })
+                    where attempts.contains(where: { $0 === attempt })
+                {
+                    giveUp(attempt, reason: "nothing from the host since the network changed")
                 }
             }
             return
@@ -1222,12 +1282,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         untried.removeAll()
         for attempt in attempts where attempt !== frames {
             attempt.onClosed = nil
-            attempt.close(reason: "link finished")
+            drop(attempt, reason: "link finished")
         }
         attempts.removeAll()
-        leader = nil
-        held.removeAll()
-        unconfirmed.removeAll()
+        candidates.removeAll()
         // A cancel lets the last frames leave first: the owner's close or
         // detach was sent just before it.
         if lost {
