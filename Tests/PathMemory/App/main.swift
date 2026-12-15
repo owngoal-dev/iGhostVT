@@ -334,12 +334,29 @@ do {
 // meanwhile direct can get through as well, and is held with nothing sent.
 // Who won is still settled as the first one gets through.
 
+/// Direct lost by the clock, and answers when asked again.
+func isCleared() -> Bool {
+    waitUntil(3) { !RemotePathMemory.relayLeads(to: host, on: wifi) }
+}
+
 /// Direct handshakes once the relay has the next hello, and the relay
-/// answers it once `event`.
-func directFollows(_ relay: LabHost, whichAnswersOnce event: @escaping () -> Bool) {
+/// answers it once `event`. Asked again after that, direct waits for what
+/// this returns to be set: its answer would clear the mark.
+func directFollows(_ relay: LabHost, whichAnswersOnce event: @escaping () -> Bool) -> Locked<Bool> {
     let asked = relay.requests.value
-    direct.answerHandshakes(once: { relay.requests.value > asked })
+    let answers = relay.answers.value
+    let isMarkSeen = Locked(false)
+    direct.answerHandshakes(once: {
+        relay.requests.value > asked && (relay.answers.value == answers || isMarkSeen.value)
+    })
     relay.answerRequests(once: event)
+    return isMarkSeen
+}
+
+/// Direct was asked again, the second of its connections since `accepted`,
+/// and that is over.
+func isAskedAgain(since accepted: Int) -> Bool {
+    waitUntil(3) { direct.acceptedAt.count == accepted + 2 && direct.open.value == 0 }
 }
 
 print("path-memory: direct gets through while the relay, first through, has yet to answer")
@@ -347,12 +364,15 @@ do {
     forget()
     let requests = direct.requests.value
     let through = direct.through.value
-    directFollows(relay) { direct.through.value > through }
+    let accepted = direct.acceptedAt.count
+    let isMarkSeen = directFollows(relay) { direct.through.value > through }
     let (answered, relayAfter) = connect(relay: relay)
     print("        hello answered after \(milliseconds(answered))")
     check((relayAfter ?? 0) >= headStart - 0.01, "the relay is dialled after direct's head start")
     check(direct.through.value == through + 1 && direct.requests.value == requests, "and answers with direct through, and sent nothing")
     check(RemotePathMemory.relayLeads(to: host, on: wifi), "direct, through too late despite its head start, is marked")
+    isMarkSeen.value = true
+    check(isAskedAgain(since: accepted), "and asked again")
 }
 
 print("path-memory: direct, held, is closed by the host before the relay answers")
@@ -365,13 +385,16 @@ do {
         }
         let before = stamp()
         let unused = direct.unused.value
-        directFollows(relay) { direct.unused.value > unused }
+        let accepted = direct.acceptedAt.count
+        let isMarkSeen = directFollows(relay) { direct.unused.value > unused }
         let (_, relayAfter) = connect(relay: relay)
         check(direct.unused.value == unused + 1, "direct is closed, and the relay answers")
         if isRelayLed {
             check((relayAfter ?? .infinity) < headStart && stamp() == before, "where it had no head start, its mark is not renewed")
         } else {
             check((relayAfter ?? 0) >= headStart - 0.01 && RemotePathMemory.relayLeads(to: host, on: wifi), "where it had one, it is marked all the same")
+            isMarkSeen.value = true
+            check(isAskedAgain(since: accepted), "and asked again")
         }
     }
     direct.closeUnused(false)
@@ -385,7 +408,7 @@ do {
     forget()
     RemotePathMemory.noteDirectFailed(to: host, on: wifi)
     let through = direct.through.value
-    directFollows(closing) { direct.through.value > through }
+    _ = directFollows(closing) { direct.through.value > through }
     let (answered, _) = connect(relay: closing)
     print("        hello answered after \(milliseconds(answered))")
     check(closing.requests.value == 1, "the relay leads, and is asked first")
@@ -399,16 +422,133 @@ do {
 print("path-memory: direct is through, and closes before it answers")
 do {
     forget()
-    let stranger = LabHost()
-    stranger.closeUnanswered()
-    Lab.bonjour = stranger.endpoint
+    direct.closeUnanswered()
+    let requests = direct.requests.value
     let (answered, relayAfter) = connect(relay: relay)
     print("        hello answered after \(milliseconds(answered))")
-    // Bonjour gives direct a second's head start.
-    check(stranger.requests.value == 1 && (relayAfter ?? .infinity) < 0.9, "the relay is dialled once it has")
+    check(direct.requests.value == requests + 1 && (relayAfter ?? .infinity) < headStart - 0.1, "the relay is dialled once it has")
     check(RemotePathMemory.relayLeads(to: host, on: wifi), "and direct is marked")
-    Lab.bonjour = nil
-    stranger.stop()
+    direct.closeUnanswered(false)
+}
+
+// A host slow to answer is slow on both paths. With the relay the nearer,
+// its answer comes first, as it would were direct to lead nowhere.
+
+print("path-memory: the host stalls once asked, then answers on both paths, the relay first")
+do {
+    forget()
+    let asked = relay.requests.value
+    let answers = relay.answers.value
+    relay.answerRequests(once: { relay.requests.value > asked })
+    direct.answerRequests(once: { relay.answers.value > answers })
+    let (answered, _) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check(answered > 2 && relay.requests.value == asked + 1, "the relay is asked once direct has had its time, and answers")
+    check(isCleared(), "direct, which answers now too, is not left marked")
+    check(waitUntil(1) { direct.open.value == 0 }, "nor any connection to it left open")
+}
+
+print("path-memory: the host stalls before TLS is through, then on both paths, the relay first")
+do {
+    forget()
+    let asked = relay.requests.value
+    let stallsUntil = Date().addingTimeInterval(2 * headStart)
+    relay.answerHandshakes(once: { Date() >= stallsUntil })
+    relay.answerRequests(once: nil)
+    direct.answerHandshakes(once: { relay.requests.value > asked })
+    direct.answerRequests(once: nil)
+    let (answered, _) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check(relay.requests.value == asked + 1, "the relay is through first, and answers")
+    check(isCleared(), "direct, which answers now too, is not left marked")
+    relay.answerHandshakes(once: nil)
+    direct.answerHandshakes(once: nil)
+}
+
+print("path-memory: direct is the slower path, by more than its head start")
+do {
+    forget()
+    direct.answerHandshakes(after: 1)
+    let (answered, _) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "direct is marked")
+    Thread.sleep(forTimeInterval: 1.3)
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "and stays so: asked again, it takes as long")
+    direct.answerHandshakes(after: 0)
+}
+
+print("path-memory: direct gets through, and never answers")
+do {
+    forget()
+    let isSilent = Locked(true)
+    direct.answerRequests(once: { !isSilent.value })
+    let (answered, _) = connect(relay: relay)
+    print("        hello answered after \(milliseconds(answered))")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "direct is marked")
+    let (_, relayAfter) = connect(relay: relay)
+    check((relayAfter ?? .infinity) < atOnce, "and the next link dials the relay at once")
+    Thread.sleep(forTimeInterval: answered + 0.3)
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "the mark stays: asked again, direct is as silent")
+    check(waitUntil(3) { direct.open.value == 0 }, "and no connection to it is left open")
+    isSilent.value = false
+    direct.answerRequests(once: nil)
+}
+
+// No other path did better: neither says anything of direct.
+for networkChanges in [false, true] {
+    print("path-memory: \(networkChanges ? "the network changes, and no path answers" : "direct, the only path, gets through and never answers")")
+    forget()
+    let limit = RemoteDaemonLink.candidateAnswerLimit
+    let isSilent = Locked(true)
+    direct.answerRequests(once: { !isSilent.value })
+    relay.answerRequests(once: { !isSilent.value })
+    if !networkChanges {
+        RemoteDaemonLink.candidateAnswerLimit = 1
+        RelayConfigurationStore.current = nil
+    }
+    let through = (direct: direct.through.value, relay: relay.through.value)
+    let isLost = Locked(false)
+    let link = RemoteDaemonLink(hostID: hostID, queue: DispatchQueue(label: "path-memory.unanswered"))!
+    link.activate { _ in isLost.value = true }
+    link.send(XPCWire.message(.hello)) { _ in }
+    if networkChanges {
+        check(waitUntil(3) { direct.through.value > through.direct && relay.through.value > through.relay }, "both are through")
+        NotificationCenter.default.post(
+            name: NetworkPathWatcher.pathDidChange,
+            object: nil,
+            userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
+        )
+    }
+    check(waitUntil(RemoteAccess.pathChangeReplyLimit + 3) { isLost.value }, "the link is lost")
+    check(direct.through.value > through.direct && stamp() == nil, "with nothing noted against direct")
+    link.cancel()
+    isSilent.value = false
+    RemoteDaemonLink.candidateAnswerLimit = limit
+    RelayConfigurationStore.current = relayConfiguration(to: relay.endpoint)
+    direct.answerRequests(once: nil)
+    relay.answerRequests(once: nil)
+}
+
+// Where Bonjour sees the host is dialled instead of the last address: what
+// becomes of it says nothing of that one, which a mark is about.
+
+print("path-memory: Bonjour's address refused, or answering nothing, the last one never dialled")
+do {
+    let gone = LabHost()
+    gone.stop()
+    let unanswered = NWEndpoint.hostPort(host: NWEndpoint.Host(unansweredAddress), port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    for (endpoint, outcome) in [(gone.endpoint!, "refused"), (unanswered, "answering nothing")] {
+        forget()
+        Lab.bonjour = endpoint
+        let dialled = direct.acceptedAt.count
+        let (answered, _) = connect(relay: relay)
+        print("        \(outcome): hello answered after \(milliseconds(answered))")
+        check(stamp() == nil, "nothing is noted against direct")
+        Lab.bonjour = nil
+        check(direct.acceptedAt.count == dialled, "whose last address was not dialled")
+        let (_, relayAfter) = connect(relay: relay)
+        check(relayAfter == nil && direct.acceptedAt.count == dialled + 1, "and answers the next link, within its head start")
+    }
 }
 
 print("path-memory: direct refused")
@@ -438,6 +578,24 @@ do {
     Lab.paired = host
     relay.answerHandshakes(after: 0)
     closing.stop()
+}
+
+print("path-memory: no secret until the host's Finished, and direct, dialled again after the relay, is still not through when that answers")
+do {
+    forget()
+    let newer = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
+    newer.answerHandshakes(after: headStart + 0.1)
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    relay.answerHandshakes(after: headStart)
+    RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
+    _ = connect(relay: relay)
+    check(newer.acceptedAt.count == 2 && newer.requests.value == 0, "direct was dialled twice, and asked nothing")
+    check(stamp() == nil, "and nothing is noted against it: it had no head start")
+    RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+    RemoteDaemonLink.falseStarts = true
+    Lab.paired = host
+    relay.answerHandshakes(after: 0)
+    newer.stop()
 }
 
 print("path-memory: another network")

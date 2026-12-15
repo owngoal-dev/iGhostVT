@@ -386,8 +386,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
     private static let falseStartLock = NSLock()
     private nonisolated(unsafe) static var storedFalseStarts = true
-    /// Whether this process's links False Start: until one finds that TLS
-    /// here has no secret to give before the host's Finished (`redial`).
+    /// Whether this process's links False Start: until one finds TLS without
+    /// a secret under it, and gets through without it (`redial`).
     static var falseStarts: Bool {
         get { falseStartLock.withLock { storedFalseStarts } }
         set { falseStartLock.withLock { storedFalseStarts = newValue } }
@@ -395,9 +395,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// The network the paths were planned on (`RemotePathMemory`), and
     /// what is learned of direct there is noted against.
     private var network: String?
-    /// The direct attempt, while it races.
+    /// The attempt at the host's last known address, while it races: what
+    /// `RemotePathMemory` is about. Where Bonjour sees the host is dialled
+    /// instead of it, and says nothing of it.
     private weak var directAttempt: RemoteFrameConnection?
-    /// The relay was dialled with direct, not after it (`plan`).
+    private var directDialledAt = DispatchTime.now()
+    /// The relay was dialled with direct (`plan`), or before its redial
+    /// (`redial`): direct had no head start.
     private var isRelayLed = false
     /// Direct was still racing when the relay got through despite its head
     /// start: as good as failed, if the relay then answers. Without one it
@@ -589,8 +593,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             attemptClosed(frames, path: path, reason: reason)
         }
         attempts.append(frames)
-        if !path.isRelay {
+        if case let .direct(endpoint) = path, endpoint == host.lastEndpoint {
             directAttempt = frames
+            directDialledAt = .now()
         }
         frames.start()
         guard let next = untried.first else { return }
@@ -727,7 +732,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         if isReceivingPaused {
             winner.setReceivingPaused(true)
         }
-        if path.isRelay, let first = candidates.first, !first.path.isRelay {
+        if path.isRelay, let first = candidates.first, first.frames === directAttempt {
             // It had the host to itself, and the relay answered first.
             isDirectBeaten = true
         }
@@ -751,12 +756,30 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             RemotePathMemory.noteDirectAnswered(to: host, on: network)
         } else if isDirectBeaten {
             RemotePathMemory.noteDirectFailed(to: host, on: network)
+            askDirectAgain()
         }
         if isStandingBy {
             standbyObserver?(true)
         } else {
             watch()
         }
+    }
+
+    /// Direct lost to the relay by the clock alone: it may lead nowhere, or
+    /// the host was slow to answer on both. Now that the host answers,
+    /// direct has as long again as it just had. An answer by then clears
+    /// the mark (`commit`); a path that is only slower than the relay does
+    /// not make it.
+    private func askDirectAgain() {
+        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.remote.direct-again")
+        guard let endpoint = host.lastEndpoint, let link = RemoteDaemonLink(hostID: hostID, queue: queue) else { return }
+        AppLog.info(.transport, "remote link to \(host.name): the relay answered first; asking direct again")
+        link.pinnedDirect = endpoint
+        link.activate { _ in }
+        link.send(XPCWire.message(.hello)) { _ in link.cancel() }
+        let now = DispatchTime.now()
+        let limit = Double(now.uptimeNanoseconds - directDialledAt.uptimeNanoseconds) / 1e9
+        queue.asyncAfter(deadline: now + limit) { link.cancel() }
     }
 
     /// Starts what a link does once its owner has it: the heartbeat, and
