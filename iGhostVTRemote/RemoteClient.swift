@@ -68,6 +68,15 @@ final class RemoteClient {
         .openSession, .attachSession, .write, .injectInput, .uploadFile,
     ]
 
+    /// Said hello as a spare (`iGhostVTWireKey.spare`) and not used since:
+    /// not counted as a device connected (`countsAsConnected`).
+    private var isSpare = false
+
+    /// What the host's status counts as a device connected.
+    var countsAsConnected: Bool {
+        deviceID != nil && !isSpare
+    }
+
     var isAuthenticated: Bool {
         if case .handshaking = mode {
             return false
@@ -232,7 +241,7 @@ final class RemoteClient {
                 reply(.invalidRequest, tag: header.tag, message: PairingRefusal.mismatch.message)
             }
             close(reason: paired ? "paired" : "pairing failed")
-        case .session:
+        case let .session(deviceID):
             if operation == .ping {
                 if xpc_dictionary_get_value(object, iGhostVTWireKey.received) != nil {
                     let received = xpc_dictionary_get_uint64(object, iGhostVTWireKey.received)
@@ -256,6 +265,11 @@ final class RemoteClient {
             }
             if Self.useOperations.contains(operation) {
                 RemoteWakeLock.shared.noteInput()
+                isSpare = false
+            } else if isSpare, operation == .listSessions {
+                // The device is in use now, as a connection and a hello for
+                // each list would have said.
+                service.noteSeen(deviceID: deviceID, name: nil)
             }
             forward(stamped(object, operation: operation), tag: header.tag, operation: operation)
         }
@@ -297,6 +311,7 @@ final class RemoteClient {
             close(reason: "no daemon")
             return
         }
+        isSpare = xpc_dictionary_get_bool(hello, iGhostVTWireKey.spare)
         mode = .session(deviceID: deviceID)
         // Arm the link window from byte 0 when the client advertises receipt support.
         if xpc_dictionary_get_value(hello, iGhostVTWireKey.received) != nil {
@@ -388,14 +403,18 @@ final class RemoteClient {
         }
     }
 
-    /// Stamps this host's full release id (`installedVersion`) onto the daemon's `hello` reply.
+    /// Stamps this host's full release id (`installedVersion`) onto the
+    /// daemon's `hello` reply, and that it takes spares
+    /// (`iGhostVTWireKey.spare`).
     private static func statingVersion(_ reply: xpc_object_t) -> xpc_object_t {
         guard xpc_get_type(reply) == iGhostVTXPC.typeDictionary,
               xpc_dictionary_get_int64(reply, iGhostVTWireKey.code) == iGhostVTReplyCode.success.rawValue,
-              let installed = installedRelease,
               let copy = xpc_copy(reply)
         else { return reply }
-        xpc_dictionary_set_string(copy, iGhostVTWireKey.installedVersion, installed)
+        if let installed = installedRelease {
+            xpc_dictionary_set_string(copy, iGhostVTWireKey.installedVersion, installed)
+        }
+        xpc_dictionary_set_bool(copy, iGhostVTWireKey.spare, true)
         return copy
     }
 

@@ -351,6 +351,17 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteClient.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
+		-o "$$harness_dir/remote-spare" && \
+	"$$harness_dir/remote-spare" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PairedHosts" -name '*.swift' | sort) \
 		-o "$$harness_dir/paired-hosts" && \
 	"$$harness_dir/paired-hosts" && \

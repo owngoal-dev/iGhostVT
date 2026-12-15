@@ -664,7 +664,7 @@ final class RemoteService: RelayLinkHost {
         xpc_dictionary_set_uint64(
             reply,
             iGhostVTWireKey.connectedCount,
-            UInt64(clients.values.filter { $0.deviceID != nil }.count),
+            UInt64(clients.values.filter(\.countsAsConnected).count),
         )
         let devices = xpc_array_create(nil, 0)
         for device in store.devices {
