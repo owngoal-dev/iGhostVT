@@ -769,6 +769,10 @@ let nobodyStart = Date()
 check(!nobody.waitReady(), "an unregistered host id goes nowhere")
 check(Date().timeIntervalSince(nobodyStart) < 5 * slowFactor, "and says so at once, not after a timeout")
 
+#if !LEGACY_HOST
+    checkSpliceEnds()
+#endif
+
 print("parked legs")
 if isLegacyHost {
     print("  skip (a 1.6 host parks none)")
