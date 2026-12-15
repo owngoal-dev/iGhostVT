@@ -444,6 +444,7 @@ final class Tab: @unchecked Sendable {
     let isPaused = Locked(false)
     private let isPausingAtNextOutput = Locked(false)
     private let isTyping = Locked(false)
+    private let hasStoppedTyping = Locked(true)
 
     init(sessionID: UInt64) {
         transport = XPCDaemonTransport(
@@ -487,6 +488,7 @@ final class Tab: @unchecked Sendable {
     /// Keystrokes every few milliseconds until `stopTyping`.
     func startTyping() {
         isTyping.value = true
+        hasStoppedTyping.value = false
         Thread.detachNewThread { [self] in
             var count = 0
             while isTyping.value {
@@ -496,12 +498,14 @@ final class Tab: @unchecked Sendable {
                 count += 1
                 Thread.sleep(forTimeInterval: 0.003)
             }
+            hasStoppedTyping.value = true
         }
     }
 
+    /// Returns once the last key has been sent.
     func stopTyping() {
         isTyping.value = false
-        Thread.sleep(forTimeInterval: 0.02)
+        _ = waitUntil(promptly) { hasStoppedTyping.value }
     }
 }
 

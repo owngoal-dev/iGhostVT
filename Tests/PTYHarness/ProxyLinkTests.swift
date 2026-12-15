@@ -709,6 +709,14 @@ func runProxyLinkTests() {
             && busyReply.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.holder) }.map { String(cString: $0) } == "Phone",
         "an attach without takeover is busy and names the holder",
     )
+    // A detach sent before the peer heard of the takeover.
+    _ = request(supervisor, from: peer, .detachSession) {
+        xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
+    }
+    check(
+        listedString(supervisor, from: watcher, sessionID: sessionID, iGhostVTWireKey.holder) == "Phone",
+        "a detach from the peer that lost it leaves the device its session",
+    )
     check(
         replyCode(request(supervisor, from: second, .detachSession) {
             xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
