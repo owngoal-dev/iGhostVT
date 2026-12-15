@@ -520,6 +520,8 @@ func runPathRaceCases() {
         let isLanded = Locked(false)
         host.land(strayAttach: { isLanded.value = true; stalled.release() }, aheadOf: operation)
         let isPrinting = keepPrinting(host)
+        // All along: what is typed during the move waits for its end.
+        tab.startTyping()
         LoopbackHost.endpoint = host.directEndpoint
         NotificationCenter.default.post(
             name: RemoteHostDirectory.hostsResolved,
@@ -531,7 +533,6 @@ func runPathRaceCases() {
             waitUntil(promptly) { host.read { $0.holder?.operations.contains(iGhostVTOperation.hello.rawValue) == true && $0.holder !== $0.clients.first { !$0.isRelayed } } },
             "the tab has the session back",
         )
-        tab.startTyping()
         Thread.sleep(forTimeInterval: 0.3)
         tab.stopTyping()
         isPrinting.value = false
