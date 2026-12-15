@@ -108,6 +108,14 @@ do {
     check((relayAfter ?? .infinity) < atOnce, "the relay is dialled once Bonjour's address is refused")
     check(direct.acceptedAt.count == directBefore + 1 && answered < 0.15, "and wins, the last address still racing")
     check(!RemotePathFile.relayLeads(to: host, on: network, at: url), "direct, its head start cut short, is not marked")
+
+    relay.answerHandshakes(after: headStart + 0.05)
+    direct.answerHandshakes(after: 1)
+    let late = connect().answered
+    print("        hello answered after \(milliseconds(late))")
+    check(late > headStart && late < 1, "the relay, dialled early, wins once the head start would have been over")
+    check(!RemotePathFile.relayLeads(to: host, on: network, at: url), "and direct is still not marked")
+    relay.answerHandshakes(after: 0)
     direct.answerHandshakes(after: 0)
     HostBrowser.endpoint = nil
 }
