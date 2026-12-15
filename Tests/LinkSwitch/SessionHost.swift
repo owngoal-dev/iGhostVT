@@ -20,6 +20,7 @@ final class SessionHost: @unchecked Sendable {
         case closesWhenThrough
         case closesOnAttach
         case ignoresAttach
+        case answersAttachLate
     }
 
     final class Client {
@@ -131,6 +132,12 @@ final class SessionHost: @unchecked Sendable {
                 client.frames.close(reason: "dropped")
                 return
             case .ignoresAttach:
+                return
+            case .answersAttachLate:
+                let box = XPCBox(object)
+                queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    self?.handle(header, box.object, from: client)
+                }
                 return
             case .none, .closesWhenThrough:
                 break

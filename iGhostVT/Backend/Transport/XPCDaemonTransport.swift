@@ -447,11 +447,8 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             return self.connection
         }
         connection?.setReceivingPaused(paused)
-        // The connection a session moves from still brings output until the
-        // move lands.
         queue.async { [weak self] in
-            guard let self, let move, move.isAttaching, !move.isReturning else { return }
-            move.from.setReceivingPaused(lock.withLock { self.isReceivingPaused })
+            self?.applyReceivingPausedToMove()
         }
     }
 
@@ -835,6 +832,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// Confined to `queue`, as are the properties below.
     private var move: Move?
     private var moveGeneration = 0
+    /// When the attach out runs out of time, in system uptime; it waits
+    /// while receiving is paused.
+    private var moveAttachDeadline: TimeInterval = 0
     /// What needs the attached link, held while a move is under way and run
     /// in order once it ends.
     private var heldForMove: [() -> Void] = []
@@ -856,6 +856,33 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// a relay one-way trip and a direct one later — is rebuilt, as on any
     /// reattach: the screen is whole, the history between is not.
     private static let quietOutputByteCount = 32 * 1024
+
+    /// The connection a session moves from still brings output until the
+    /// move lands. A paused connection cannot read the attach's answer
+    /// either, so the attach's time starts again once it resumes.
+    private func applyReceivingPausedToMove() {
+        guard let move, move.isAttaching, let sessionID = lock.withLock({ self.sessionID }) else { return }
+        let isPaused = lock.withLock { isReceivingPaused }
+        if !move.isReturning {
+            move.from.setReceivingPaused(isPaused)
+        }
+        if !isPaused {
+            moveAttachDeadline = ProcessInfo.processInfo.systemUptime + Self.moveAttachLimit
+            armMoveAttachLimit(sessionID: sessionID, generation: moveGeneration)
+        }
+    }
+
+    private func armMoveAttachLimit(sessionID: UInt64, generation: Int) {
+        let delay = max(0, moveAttachDeadline - ProcessInfo.processInfo.systemUptime)
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == moveGeneration, !lock.withLock({ self.isReceivingPaused }) else { return }
+            guard ProcessInfo.processInfo.systemUptime >= moveAttachDeadline else {
+                armMoveAttachLimit(sessionID: sessionID, generation: generation)
+                return
+            }
+            moveFailed(sessionID: sessionID, "no answer to the attach in \(Int(Self.moveAttachLimit)) s")
+        }
+    }
 
     private func afterMove(_ work: @escaping () -> Void) {
         guard move != nil else {
@@ -983,10 +1010,8 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             guard let self, generation == moveGeneration else { return }
             attachedMoving(reply, sessionID: sessionID)
         }
-        queue.asyncAfter(deadline: .now() + Self.moveAttachLimit) { [weak self] in
-            guard let self, generation == moveGeneration else { return }
-            moveFailed(sessionID: sessionID, "no answer to the attach in \(Int(Self.moveAttachLimit)) s")
-        }
+        moveAttachDeadline = ProcessInfo.processInfo.systemUptime + Self.moveAttachLimit
+        armMoveAttachLimit(sessionID: sessionID, generation: generation)
     }
 
     private func attachedMoving(_ reply: xpc_object_t, sessionID: UInt64) {

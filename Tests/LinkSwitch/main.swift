@@ -569,14 +569,14 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
 
 print("link-switch: direct never answers the attach, while the session prints")
 do {
-    // Past the 5 s the attach has, more than the host's 256 KiB has been
-    // printed since the session started moving.
-    let host = SessionHost(relayDelay: 0.03, directFailure: .ignoresAttach)
+    // Past the 5 s the attach has, more than the host keeps has been printed
+    // since the session started moving — on a slow runner too.
+    let host = SessionHost(relayDelay: 0.03, continuationWindow: 64 * 1024, directFailure: .ignoresAttach)
     let (tab, isPrinting) = relayedTab(host)
     let isFlooding = Locked<Locked<Bool>?>(nil)
     host.read { $0.onRelayedList = { [weak host] in
         guard let host else { return }
-        isFlooding.value = keepPrinting(host, chunk: 1024, every: 0.01)
+        isFlooding.value = keepPrinting(host, chunk: 4096, every: 0.01)
     } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
@@ -588,8 +588,33 @@ do {
     Thread.sleep(forTimeInterval: 5.5)
     isFlooding.value?.value = false
     let printed = host.read { $0.output.count }
-    check(printed > 300 * 1024, "more than the host keeps was printed meanwhile")
+    check(printed > 128 * 1024, "more than the host keeps was printed meanwhile")
     check(host.read { $0.holder?.isRelayed == true }, "the session goes back to the relay")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: the tab stops reading while the session moves")
+do {
+    // Longer than the attach's 5 s twice over: a paused connection cannot
+    // read the answer, which says nothing about the connection.
+    let host = SessionHost(relayDelay: 0.03, directFailure: .answersAttachLate)
+    let (tab, isPrinting) = relayedTab(host)
+    host.read { $0.onRelayedList = { [weak tab] in
+        // Once the attach is out, before its answer.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { tab?.transport.setReceivingPaused(true) }
+    } }
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    Thread.sleep(forTimeInterval: 11)
+    tab.transport.setReceivingPaused(false)
+    check(host.read { $0.holder?.isRelayed == false }, "and stays there while the tab is paused")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
