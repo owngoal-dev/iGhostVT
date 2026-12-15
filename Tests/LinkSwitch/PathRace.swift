@@ -295,6 +295,135 @@ func race(direct: NWEndpoint, relay: NWEndpoint) {
     RelayConfigurationStore.current = relayConfiguration(to: relay)
 }
 
+/// TLS on an OS that has no secret to give under False Start, whose ready
+/// comes before the host's Finished. Only a connection that agreed on
+/// `RemoteTLS.applicationProtocol` False Starts.
+func secretAfterFinishedOnly(_ connection: NWConnection) -> Data? {
+    let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+    if let metadata, sec_protocol_metadata_get_negotiated_protocol(metadata.securityProtocolMetadata) != nil {
+        return nil
+    }
+    return RemoteTLS.exporterSecret(of: connection)
+}
+
+/// The secret a hello's proof needs is missing when TLS says ready: not
+/// seen on macOS 27 and iOS 26, not ruled out on anything older.
+func runSecretAtReadyCases() {
+    let hello = iGhostVTOperation.hello.rawValue
+    let hasMark = { RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network) }
+    func onSuchAnOS(_ body: () -> Void) {
+        RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
+        RemoteDaemonLink.falseStarts = true
+        body()
+        RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+        RemoteDaemonLink.falseStarts = true
+    }
+
+    for isDirect in [true, false] {
+        print("path-race: no secret as TLS is through, \(isDirect ? "direct" : "the relay") the only path")
+        onSuchAnOS {
+            let host = RaceHost(.answers(after: 0), namesProtocol: true)
+            let hop = DelayHop(to: host.endpoint, oneWay: 0.02)
+            race(direct: hop.endpoint, relay: hop.endpoint)
+            if isDirect {
+                RelayConfigurationStore.current = nil
+            } else {
+                LoopbackHost.endpoint = nil
+            }
+            let (link, answer, isLost, _) = raceHello()
+            check(waitUntil(promptly) { answer.value != nil }, "the hello is answered")
+            check(answer.value?.isSuccess == true && !isLost.value, "by the host, and the link is up")
+            check(host.firstOperations == [nil, hello], "over a second connection, the first having carried nothing")
+            check(waitUntil(promptly) { host.read { $0.clients.first?.isClosed == true } }, "and being closed")
+            check(!hasMark(), "with no mark against direct")
+            let (next, nextAnswer, _, _) = raceHello()
+            check(waitUntil(promptly) { nextAnswer.value?.isSuccess == true }, "the next link's hello is answered")
+            check(host.firstOperations == [nil, hello, hello], "over its first connection")
+            check(hop.offeredProtocol == [true, false, false], "only the very first offered to False Start")
+            link.cancel()
+            next.cancel()
+            hop.stop()
+            host.stop()
+        }
+    }
+
+    print("path-race: no secret as TLS is through, on either of two paths")
+    onSuchAnOS {
+        let direct = RaceHost(.answers(after: 0), namesProtocol: true)
+        let relay = RaceHost(.answers(after: 0), namesProtocol: true)
+        race(direct: direct.endpoint, relay: relay.endpoint)
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(promptly) { answer.value != nil }, "the hello is answered")
+        check(answer.value?.isSuccess == true && !isLost.value, "by the host, and the link is up")
+        check(direct.firstOperations == [nil, hello] && relay.connectionCount == 0, "directly, within direct's head start")
+        check(!hasMark(), "with no mark against direct")
+        link.cancel()
+        direct.stop()
+        relay.stop()
+    }
+
+    print("path-race: no secret as TLS is through on direct, the relay already dialled")
+    onSuchAnOS {
+        // Direct is through well after the relay's 1 s, and once more 3.2 s
+        // later; the relay, dialled meanwhile, is through in between.
+        let direct = RaceHost(.answers(after: 0), namesProtocol: true)
+        let relay = RaceHost(.answers(after: 0), namesProtocol: true)
+        let farDirect = DelayHop(to: direct.endpoint, oneWay: 0.8)
+        let farRelay = DelayHop(to: relay.endpoint, oneWay: 0.25)
+        race(direct: farDirect.endpoint, relay: farRelay.endpoint)
+        let (link, answer, _, _) = raceHello()
+        check(waitUntil(5 + promptly) { answer.value?.isSuccess == true }, "the hello is answered")
+        check(relay.firstOperations.contains(hello), "through the relay, through first")
+        check(!hasMark(), "with no mark against direct, dialled again without a head start")
+        link.cancel()
+        farDirect.stop()
+        farRelay.stop()
+        direct.stop()
+        relay.stop()
+    }
+
+    print("path-race: the secret gone as TLS is through, with a host that does not know this device")
+    do {
+        let host = RaceHost(.answers(after: 0), namesProtocol: true)
+        let anotherDevice = RemoteTLS.Key(identity: Data("DEVICE-2".utf8), secret: Data(repeating: 7, count: 32))
+        let stranger = RaceHost(.answers(after: 0), keys: [anotherDevice], namesProtocol: true)
+        // The refusal is in by the time a busy link looks.
+        let wasMissing = Locked(false)
+        RemoteDaemonLink.exporterSecret = { connection in
+            Thread.sleep(forTimeInterval: 0.1)
+            let secret = RemoteTLS.exporterSecret(of: connection)
+            wasMissing.mutate { $0 = $0 || secret == nil }
+            return secret
+        }
+        race(direct: stranger.endpoint, relay: host.endpoint)
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(promptly) { answer.value?.isSuccess == true } && !isLost.value, "the hello is answered, through the relay")
+        check(wasMissing.value && stranger.connectionCount == 2, "direct, its secret missing, was dialled again")
+        check(RemoteDaemonLink.falseStarts, "and refused again: links go on to False Start")
+        RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+        RemoteDaemonLink.falseStarts = true
+        link.cancel()
+        host.stop()
+        stranger.stop()
+    }
+
+    print("path-race: the secret there as TLS is through")
+    do {
+        let host = RaceHost(.answers(after: 0), namesProtocol: true)
+        let hop = DelayHop(to: host.endpoint, oneWay: 0.02)
+        race(direct: hop.endpoint, relay: hop.endpoint)
+        for _ in 0 ..< 2 {
+            let (link, answer, _, _) = raceHello()
+            check(waitUntil(promptly) { answer.value?.isSuccess == true }, "the hello is answered")
+            link.cancel()
+        }
+        check(host.firstOperations == [hello, hello], "each over one connection")
+        check(hop.offeredProtocol == [true, true], "and each offered to False Start")
+        hop.stop()
+        host.stop()
+    }
+}
+
 func runPathRaceCases() {
     let hello = iGhostVTOperation.hello.rawValue
     let anotherDevice = [RemoteTLS.Key(identity: Data("DEVICE-2".utf8), secret: Data(repeating: 7, count: 32))]
@@ -699,18 +828,18 @@ func runPathRaceCases() {
 
     let ping = iGhostVTOperation.ping.rawValue
 
+    runSecretAtReadyCases()
+
     print("path-race: sending the hello closes the first path through")
     do {
         let host = RaceHost(.answers(after: 0), namesProtocol: true)
         let direct = RaceHost(.answers(after: 0), namesProtocol: true)
         race(direct: direct.endpoint, relay: host.endpoint)
-        let hasFailed = Locked(false)
+        // Asked as TLS is through, then for the hello.
+        let asked = Locked(0)
         RemoteDaemonLink.exporterSecret = { connection in
-            guard hasFailed.value else {
-                hasFailed.value = true
-                return nil
-            }
-            return RemoteTLS.exporterSecret(of: connection)
+            asked.mutate { $0 += 1 }
+            return asked.value == 2 ? nil : RemoteTLS.exporterSecret(of: connection)
         }
         let (link, answer, isLost, _) = raceHello()
         let behind = [request(link, .ping), request(link, .ping)]
@@ -719,6 +848,7 @@ func runPathRaceCases() {
         check(direct.firstOperations.compactMap { $0 }.isEmpty, "direct saw none of them")
         check(host.read { $0.clients.first?.operations } == [hello, ping, ping], "the relay had them in order, the hello first")
         check(!isLost.value, "and the link is up")
+        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
         link.cancel()
         RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
         host.stop()

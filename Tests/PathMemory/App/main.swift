@@ -257,6 +257,29 @@ do {
     check(answered < atOnce, "and is through without waiting out a head start")
 }
 
+/// TLS on an OS that has no secret before the host's Finished.
+func secretAfterFinishedOnly(_ connection: NWConnection) -> Data? {
+    let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+    let agreed = metadata.flatMap { sec_protocol_metadata_get_negotiated_protocol($0.securityProtocolMetadata) }
+    return agreed == nil ? RemoteTLS.exporterSecret(of: connection) : nil
+}
+
+print("path-memory: the relay leads, and TLS has no secret until the host's Finished")
+do {
+    let newer = LabHost(namesProtocol: true)
+    RelayConfigurationStore.current = relayConfiguration(to: newer.endpoint)
+    RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
+    let (answered, relayAfter) = connect(relay: newer)
+    print("        hello answered after \(milliseconds(answered))")
+    check((relayAfter ?? .infinity) < atOnce && answered < atOnce, "the relay is dialled, and dialled again, at once")
+    check(newer.acceptedAt.count == 2 && newer.requests.value == 1, "and the second connection carries the hello")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "the mark stands")
+    RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+    RemoteDaemonLink.falseStarts = true
+    RelayConfigurationStore.current = relayConfiguration(to: relay.endpoint)
+    newer.stop()
+}
+
 print("path-memory: the app launched again")
 do {
     let answered = connectAfterRelaunch(relay: relay)
@@ -520,6 +543,25 @@ do {
     check((relayAfter ?? .infinity) < headStart - 0.1, "the relay is dialled once direct is refused")
     check(RemotePathMemory.relayLeads(to: host, on: wifi), "and direct is marked")
     Lab.paired = host
+}
+
+print("path-memory: no secret until the host's Finished, and direct, dialled again after the relay, closes before it answers")
+do {
+    forget()
+    let closing = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
+    closing.closeUnanswered()
+    closing.answerHandshakes(after: headStart + 0.1)
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    relay.answerHandshakes(after: 5 * headStart)
+    RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
+    _ = connect(relay: relay)
+    check(closing.acceptedAt.count == 2 && closing.requests.value == 1, "direct is asked over its second connection")
+    check(RemotePathMemory.relayLeads(to: host, on: wifi), "and is marked: it closed, which is not losing by the clock")
+    RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+    RemoteDaemonLink.falseStarts = true
+    Lab.paired = host
+    relay.answerHandshakes(after: 0)
+    closing.stop()
 }
 
 print("path-memory: another network")
