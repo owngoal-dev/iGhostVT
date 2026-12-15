@@ -580,6 +580,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         frames = nil
         isReady = false
         network = RemotePathMemory.network
+        // Its last address may have changed since the spare was dialled.
+        let host = PairedRemoteHostStore.host(id: hostID) ?? host
         (untried, isRelayLed) = Self.plan(hostID: hostID, host: host, network: network)
         // Direct was through a while ago: that a spare died says nothing of
         // it now.

@@ -471,6 +471,32 @@ do {
     Lab.paired = host
 }
 
+// A spare outlives what it was dialled with: another link has noted a new
+// last address since, and only there does the host answer by now.
+print("path-memory: a relayed spare that died unnoticed, and a last address noted since it was dialled")
+do {
+    forget()
+    let isThrough = Locked(false)
+    let queue = DispatchQueue(label: "path-memory.spare")
+    let spare = RemoteDaemonLink.makeSpare(hostID: hostID, queue: queue) { _, isAnswered in isThrough.value = isAnswered }!
+    check(waitUntil(3) { isThrough.value }, "the spare is through the relay")
+    relay.answerRequests(once: { false })
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    let back = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    let answered = Locked(false)
+    let start = Date()
+    spare.activate { _ in }
+    spare.send(XPCWire.message(.hello)) { reply in
+        answered.value = XPCWire.validReplyCode(of: reply) == .success
+    }
+    check(waitUntil(5) { answered.value }, "its owner's hello is answered at the new address")
+    print("        hello answered after \(milliseconds(Date().timeIntervalSince(start)))")
+    spare.cancel()
+    back.stop()
+    relay.answerRequests(once: nil)
+    Lab.paired = host
+}
+
 print("path-memory: no network reported yet")
 do {
     forget()
