@@ -3,8 +3,8 @@ import Network
 
 // ighostvt-cli's side of RemotePathFile (RemoteDaemonClient): each command
 // is a process of its own, so what one learns of direct the next one, and
-// the app, start from. On loopback, with the relay a lab host on an
-// ephemeral port and the host's last address one that answers nothing.
+// the app, start from. On loopback, with the relay a lab host and
+// the host's last address one that answers nothing.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 

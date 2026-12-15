@@ -82,7 +82,7 @@ final class TracingHop: @unchecked Sendable {
 
     init(to target: NWEndpoint) {
         self.target = target
-        listener = try! NWListener(using: .tcp, on: .any)
+        listener = try! NWListener(using: .tcp, on: ListenerPort.free())
         var isListening = false
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
@@ -226,7 +226,7 @@ func falseStartTrace(
 ) -> (answered: Bool, exportersMatch: Bool, trace: TLSTrace) {
     let queue = DispatchQueue(label: "remote-harness.false-start")
     let key = RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)
-    let listener = try! NWListener(using: listenerParameters, on: .any)
+    let listener = try! NWListener(using: listenerParameters, on: ListenerPort.free())
     var serverExporter: Data?
     var isListening = false
     var server: RemoteFrameConnection?

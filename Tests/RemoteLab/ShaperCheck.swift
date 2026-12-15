@@ -21,7 +21,7 @@ private final class CountingListener: @unchecked Sendable {
 
     init() {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
         listener = try! NWListener(using: parameters)
     }
 

@@ -98,7 +98,7 @@ final class SessionHost: @unchecked Sendable {
     private func listen(isRelayed: Bool) -> NWEndpoint {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
         let parameters = namesProtocol ? RemoteTLS.listenerParameters(keys: keys) : RemoteTLS.parameters(keys: keys)
-        let listener = try! NWListener(using: parameters, on: .any)
+        let listener = try! NWListener(using: parameters, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection, isRelayed: isRelayed)
@@ -371,7 +371,7 @@ final class SilentListener: @unchecked Sendable {
     private(set) var endpoint: NWEndpoint!
 
     init() {
-        listener = try! NWListener(using: .tcp, on: .any)
+        listener = try! NWListener(using: .tcp, on: ListenerPort.free())
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return }

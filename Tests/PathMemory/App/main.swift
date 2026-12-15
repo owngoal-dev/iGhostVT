@@ -4,8 +4,8 @@ import XPC
 
 // Where a paired host's direct address has stopped answering, kept per host
 // and per network (RemotePathFile, RemotePathMemory), and what a link
-// (RemoteDaemonLink) makes of it: on loopback, with the relay a lab host on
-// an ephemeral port and the host's last address one that answers nothing.
+// (RemoteDaemonLink) makes of it: on loopback, with the relay a lab host
+// and the host's last address one that answers nothing.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
