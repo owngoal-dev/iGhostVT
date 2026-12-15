@@ -204,6 +204,8 @@ if let server = queue.sync(execute: { serverSide }) {
     check(acknowledgement(after: 70000) == true, "270 KB on, a receipt naming every byte and 1.6's 256 KiB spacing")
 }
 
+checkFalseStart()
+
 // Frame compression: host to device only, and only to a device that took it.
 print("frame compression")
 if let server = queue.sync(execute: { serverSide }) {

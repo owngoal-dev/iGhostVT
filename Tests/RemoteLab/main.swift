@@ -138,9 +138,17 @@ final class LabLink: @unchecked Sendable {
     private let receiptsAsIn16 = options["receipts"] == "1.6"
     private var acknowledgedAsIn16: UInt64 = 0
 
-    init(to endpoint: NWEndpoint, hostID: String, key: RemoteTLS.Key, isRelayed: Bool) {
+    /// `falseStart` as the app's links have it, with a host that agrees
+    /// (`--false-start 0`: none); its pairing connection has none.
+    init(
+        to endpoint: NWEndpoint,
+        hostID: String,
+        key: RemoteTLS.Key,
+        isRelayed: Bool,
+        falseStart: Bool = options["false-start"] != "0",
+    ) {
         self.isRelayed = isRelayed
-        let parameters = RemoteTLS.parameters(keys: [key], serverName: hostID)
+        let parameters = RemoteTLS.parameters(keys: [key], serverName: hostID, falseStart: falseStart)
         frames = RemoteFrameConnection(connection: NWConnection(to: endpoint, using: parameters), queue: queue)
     }
 
@@ -346,6 +354,7 @@ func pair() {
         hostID: hostID,
         key: RemoteTLS.Key(identity: RemoteAccess.pairingIdentity, secret: RemoteAccess.pairingKey),
         isRelayed: false,
+        falseStart: false,
     )
     guard link.open() else { fail("pairing connection did not come up") }
     guard let exchange = try? PairingExchange(role: .prover, code: option("code")) else { fail("bad code") }

@@ -340,7 +340,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// Through TLS and carrying what the owner sent, but not chosen until
     /// the host's first frame on it (`commit`): something at the address
     /// may close once TLS is through, before answering, while another
-    /// path would have.
+    /// path would have; and TLS can say ready before the host has shown it
+    /// holds the key (False Start, `RemoteTLS`).
     private var leader: (frames: RemoteFrameConnection, path: Path)?
     /// Sent over `leader`, to go again over the next one should it close
     /// before the host answered.
@@ -527,10 +528,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
+    /// A link standing by is trusted as soon as TLS is ready
+    /// (`attemptReady`), so it never False Starts.
     private func makeConnection(_ path: Path) -> NWConnection {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(host.deviceID.utf8), secret: host.deviceKey)],
             serverName: hostID,
+            falseStart: !isStandingBy,
         )
         switch path {
         case let .direct(endpoint):
@@ -542,9 +546,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     }
 
     /// A path is through TLS. A link standing by sends nothing to be
-    /// answered, so TLS ready is the host's proof and it is chosen now.
-    /// Otherwise the first one through carries what the owner sent, and is
-    /// chosen when the host answers on it.
+    /// answered, and offers no False Start, so TLS ready is the host's
+    /// proof and it is chosen now. Otherwise the first one through carries
+    /// what the owner sent, and is chosen when the host answers on it.
     private func attemptReady(_ attempt: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
         if isStandingBy {

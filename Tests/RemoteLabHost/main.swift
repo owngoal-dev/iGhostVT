@@ -1,10 +1,11 @@
+import CryptoKit
 import Darwin
 import Dispatch
 import Foundation
 import Network
 @preconcurrency import XPC
 
-// remote-lab-host --state DIR --io PATH [--port N]
+// remote-lab-host --state DIR --io PATH [--port N] [--relay FILE]
 //
 // A host for `remote-lab`, built from this checkout and run in one process
 // without launchd: the real `RemoteClient` — `ighostvtd-remote`'s side of a
@@ -16,7 +17,10 @@ import Network
 //
 // It makes a device of its own and writes it to DIR/device.json, for
 // `remote-lab latency --state DIR --direct 127.0.0.1:PORT`; it prints
-// `listening on PORT` once ready, and runs until it is killed.
+// `listening on PORT` once ready, and runs until it is killed. With
+// `--relay FILE` (a relay's `.vtrpsc`) it also registers with that relay as
+// the real host does (`RelayLink`), for `--relay FILE`; it prints
+// `registered with the relay` once it is.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
@@ -33,7 +37,7 @@ do {
     while !rest.isEmpty {
         let key = rest.removeFirst()
         guard key.hasPrefix("--"), !rest.isEmpty else {
-            fputs("usage: remote-lab-host --state DIR --io PATH [--port N]\n", stderr)
+            fputs("usage: remote-lab-host --state DIR --io PATH [--port N] [--relay FILE]\n", stderr)
             exit(64)
         }
         options[String(key.dropFirst(2))] = rest.removeFirst()
@@ -41,7 +45,7 @@ do {
 }
 
 guard let state = options["state"], let ioBinary = options["io"] else {
-    fputs("usage: remote-lab-host --state DIR --io PATH [--port N]\n", stderr)
+    fputs("usage: remote-lab-host --state DIR --io PATH [--port N] [--relay FILE]\n", stderr)
     exit(64)
 }
 try? FileManager.default.createDirectory(atPath: state, withIntermediateDirectories: true)
@@ -60,7 +64,8 @@ struct LabDevice: Codable {
 let device = LabDevice(
     deviceID: UUID().uuidString,
     deviceKey: Data((0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) }),
-    hostID: "remote-lab-host",
+    // A relay knows hosts by UUID.
+    hostID: UUID().uuidString,
     hostName: "Remote Lab Host",
 )
 FileManager.default.createFile(
@@ -121,11 +126,11 @@ let service = RemoteService(
         name: device.hostName,
         key: device.deviceKey,
     ),
+    hostID: device.hostID,
     daemon: xpc_endpoint_create(daemonListener),
 )
-let parameters = RemoteTLS.parameters(keys: [
-    RemoteTLS.Key(identity: Data(device.deviceID.utf8), secret: device.deviceKey),
-])
+let listenerKeys = [RemoteTLS.Key(identity: Data(device.deviceID.utf8), secret: device.deviceKey)]
+let parameters = RemoteTLS.listenerParameters(keys: listenerKeys)
 parameters.allowLocalEndpointReuse = true
 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(options["port"] ?? "0") ?? 0) ?? .any)
 guard let listener = try? NWListener(using: parameters) else {
@@ -148,6 +153,35 @@ listener.newConnectionHandler = { connection in
 }
 listener.start(queue: service.queue)
 
-withExtendedLifetime((listener, service, supervisor, daemonListener)) {
+// MARK: - The relay
+
+var relayLink: RelayLink?
+if let path = options["relay"] {
+    guard let data = FileManager.default.contents(atPath: path),
+          let configuration = try? RelayConfiguration(data: data)
+    else {
+        fputs("remote-lab-host: cannot read the relay configuration \(path)\n", stderr)
+        exit(1)
+    }
+    service.queue.sync {
+        service.startRelayListener(RemoteTLS.listenerParameters(keys: listenerKeys))
+        let link = try! RelayLink(
+            service: service,
+            configuration: configuration,
+            hostKey: P256.Signing.PrivateKey().rawRepresentation,
+        )
+        link.start()
+        relayLink = link
+    }
+    func reportRegistered() {
+        service.queue.asyncAfter(deadline: .now() + 0.1) {
+            guard relayLink?.state == .registered, service.relayListenerPort != nil else { return reportRegistered() }
+            print("registered with the relay")
+        }
+    }
+    reportRegistered()
+}
+
+withExtendedLifetime((listener, service, supervisor, daemonListener, relayLink)) {
     dispatchMain()
 }

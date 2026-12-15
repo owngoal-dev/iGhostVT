@@ -193,7 +193,7 @@ final class RemoteService: RelayLinkHost {
         listener = nil
         listenerGeneration += 1
         let generation = listenerGeneration
-        let parameters = RemoteTLS.parameters(keys: listenerKeys())
+        let parameters = RemoteTLS.listenerParameters(keys: listenerKeys())
         parameters.allowLocalEndpointReuse = true
         let listener: NWListener
         do {
@@ -264,7 +264,7 @@ final class RemoteService: RelayLinkHost {
         relayListenerPort = nil
         relayListenerGeneration += 1
         let generation = relayListenerGeneration
-        let parameters = RemoteTLS.parameters(keys: listenerKeys())
+        let parameters = RemoteTLS.listenerParameters(keys: listenerKeys())
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener: NWListener
         do {
