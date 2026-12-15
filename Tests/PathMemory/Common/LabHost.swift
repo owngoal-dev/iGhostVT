@@ -99,10 +99,11 @@ final class LabHost: @unchecked Sendable {
     private(set) var endpoint: NWEndpoint!
 
     /// `port`: where a last address is dialled (`RemoteAccess.port`), or
-    /// any free one.
-    init(port: NWEndpoint.Port = .any) {
+    /// any free one. `namesProtocol`: a host after 1.7.0 (462), which lets a
+    /// client False Start.
+    init(port: NWEndpoint.Port = .any, namesProtocol: Bool = false) {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
-        let parameters = RemoteTLS.parameters(keys: keys)
+        let parameters = namesProtocol ? RemoteTLS.listenerParameters(keys: keys) : RemoteTLS.parameters(keys: keys)
         parameters.allowLocalEndpointReuse = true
         listener = try! NWListener(using: parameters, on: port)
         listener.newConnectionHandler = { [weak self] connection in
