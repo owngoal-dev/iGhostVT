@@ -113,8 +113,13 @@ final class LabHost: @unchecked Sendable {
             self?.accept(connection)
         }
         listener.stateUpdateHandler = { [weak self] state in
-            if case .ready = state {
+            switch state {
+            case .ready:
                 self?.isListening = true
+            case .cancelled:
+                self?.isListening = false
+            default:
+                break
             }
         }
         listener.start(queue: queue)
@@ -207,6 +212,7 @@ final class LabHost: @unchecked Sendable {
         queue.sync { accepted }
     }
 
+    /// Returns once the port is free for another to listen on.
     func stop() {
         queue.sync {
             for frames in connections {
@@ -214,6 +220,7 @@ final class LabHost: @unchecked Sendable {
             }
             listener.cancel()
         }
+        precondition(waitUntil(5) { queue.sync { !isListening } }, "the lab host stops listening")
     }
 }
 

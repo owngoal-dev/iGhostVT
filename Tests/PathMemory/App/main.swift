@@ -564,6 +564,24 @@ do {
     closing.stop()
 }
 
+print("path-memory: no secret until the host's Finished, and direct, dialled again after the relay, is still not through when that answers")
+do {
+    forget()
+    let newer = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
+    newer.answerHandshakes(after: headStart + 0.1)
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    relay.answerHandshakes(after: headStart)
+    RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
+    _ = connect(relay: relay)
+    check(newer.acceptedAt.count == 2 && newer.requests.value == 0, "direct was dialled twice, and asked nothing")
+    check(stamp() == nil, "and nothing is noted against it: it had no head start")
+    RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+    RemoteDaemonLink.falseStarts = true
+    Lab.paired = host
+    relay.answerHandshakes(after: 0)
+    newer.stop()
+}
+
 print("path-memory: another network")
 do {
     NetworkPathWatcher.network = elsewhere

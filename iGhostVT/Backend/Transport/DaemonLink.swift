@@ -386,8 +386,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
     private static let falseStartLock = NSLock()
     private nonisolated(unsafe) static var storedFalseStarts = true
-    /// Whether this process's links False Start: until one finds that TLS
-    /// here has no secret to give before the host's Finished (`redial`).
+    /// Whether this process's links False Start: until one finds TLS without
+    /// a secret under it, and gets through without it (`redial`).
     static var falseStarts: Bool {
         get { falseStartLock.withLock { storedFalseStarts } }
         set { falseStartLock.withLock { storedFalseStarts = newValue } }
@@ -400,7 +400,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// instead of it, and says nothing of it.
     private weak var directAttempt: RemoteFrameConnection?
     private var directDialledAt = DispatchTime.now()
-    /// The relay was dialled with direct, not after it (`plan`).
+    /// The relay was dialled with direct (`plan`), or before its redial
+    /// (`redial`): direct had no head start.
     private var isRelayLed = false
     /// Direct was still racing when the relay got through despite its head
     /// start: as good as failed, if the relay then answers. Without one it
