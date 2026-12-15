@@ -496,11 +496,12 @@ func runPathRaceCases() {
         let relay = RaceHost(.answers(after: 2.5), namesProtocol: true)
         race(direct: direct.endpoint, relay: relay.endpoint)
         let (link, answer, isLost, start) = raceHello()
-        check(waitUntil(2.5 + promptly) { answer.value != nil }, "the hello is answered")
+        let behind = request(link, .ping)
+        check(waitUntil(2.5 + promptly) { answer.value != nil && behind.value != nil }, "the hello and the request behind it are answered")
         if let at = answer.value?.at {
             print("        after \(milliseconds(at.timeIntervalSince(start)))")
         }
-        check(relay.firstOperations == [hello], "the relay was asked meanwhile")
+        check(relay.read { $0.clients.map(\.operations) } == [[hello]], "the relay was asked meanwhile, with the hello alone")
         check(waitUntil(promptly) { relay.read { $0.clients.allSatisfy(\.isClosed) } }, "and is closed, as direct answered first")
         check(direct.read { $0.clients.allSatisfy { !$0.isClosed } } && !isLost.value, "over which the link is up")
         check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct does not count as failed")
