@@ -697,6 +697,28 @@ do {
     Lab.paired = host
 }
 
+// Direct lost a spare's own dial to the relay by the clock alone, and is
+// asked again (`askDirectAgain`): that hello must not count with the host
+// as a device connected either.
+print("path-memory: a spare's dial asks direct again")
+do {
+    forget()
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    let isThrough = Locked(false)
+    // Direct gets through the second time: once the spare is.
+    let late = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    late.answerHandshakes(once: { isThrough.value })
+    let spare = RemoteDaemonLink.makeSpare(hostID: hostID, queue: DispatchQueue(label: "path-memory.spare")) { _, isAnswered in
+        isThrough.value = isAnswered
+    }!
+    check(waitUntil(3) { isThrough.value }, "the spare is through the relay")
+    check(waitUntil(3) { late.requests.value == 1 }, "direct is asked again")
+    check(late.spareHellos.value == 1, "with a hello marked spare")
+    spare.cancel()
+    late.stop()
+    Lab.paired = host
+}
+
 print("path-memory: no network reported yet")
 do {
     forget()

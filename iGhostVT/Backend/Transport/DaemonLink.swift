@@ -888,7 +888,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         AppLog.info(.transport, "remote link to \(host.name): the relay answered first; asking direct again")
         link.pinnedDirect = endpoint
         link.activate { _ in }
-        link.send(XPCWire.message(.hello)) { _ in link.cancel() }
+        // Marked spare: it asks for nothing past the hello, so a host does
+        // not count it as a device connected. 1.7.0 (462) ignores the key.
+        let hello = XPCWire.message(.hello)
+        xpc_dictionary_set_bool(hello, iGhostVTWireKey.spare, true)
+        link.send(hello) { _ in link.cancel() }
         let now = DispatchTime.now()
         let limit = Double(now.uptimeNanoseconds - directDialledAt.uptimeNanoseconds) / 1e9
         queue.asyncAfter(deadline: now + limit) { link.cancel() }
