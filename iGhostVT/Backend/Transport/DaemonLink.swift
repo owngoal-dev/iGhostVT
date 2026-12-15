@@ -361,6 +361,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// What a hello's proof is bound to. Settable for tests, where a
     /// connection that has none is closed as the hello is sent.
     nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
+    /// The network the paths were planned on (`RemotePathMemory`), and
+    /// what is learned of direct there is noted against.
+    private var network: String?
+    /// The direct attempt, while it races.
+    private weak var directAttempt: RemoteFrameConnection?
+    /// The relay was dialled with direct, not after it (`plan`).
+    private var isRelayLed = false
 
     /// Confined to `queue`.
     private var isReceivingPaused = false
@@ -467,7 +474,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             }
             return
         }
-        untried = pinnedDirect.map { [(.direct($0), 0)] } ?? Self.plan(hostID: hostID, host: host)
+        network = RemotePathMemory.network
+        if let pinnedDirect {
+            (untried, isRelayLed) = ([(.direct(pinnedDirect), 0)], false)
+        } else {
+            (untried, isRelayLed) = Self.plan(hostID: hostID, host: host, network: network)
+        }
         guard !untried.isEmpty else {
             AppLog.warning(.transport, "remote host \(hostID) has no known address and no relay")
             finish(lost: true)
@@ -476,11 +488,19 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         launchNext()
     }
 
-    /// Orders candidate paths and stagger delays. Relay leads only when direct failed recently and Bonjour does not see the host.
-    private static func plan(hostID: String, host: PairedRemoteHost) -> [(path: Path, delay: TimeInterval)] {
+    /// Orders candidate paths and stagger delays: direct first, the relay
+    /// after a head start. Where direct has failed or lost to the relay on
+    /// this network (`RemotePathMemory`) and Bonjour does not see the host,
+    /// both at once, the relay a hair ahead (`isRelayLed`) — direct that
+    /// answers again still wins, and clears the mark.
+    private static func plan(
+        hostID: String,
+        host: PairedRemoteHost,
+        network: String?,
+    ) -> (paths: [(path: Path, delay: TimeInterval)], isRelayLed: Bool) {
         #if DEBUG
             if UserDefaults.standard.bool(forKey: "RemoteLab.relayOnly") {
-                return RelayConfigurationStore.current.map { [(.relay($0), 0)] } ?? []
+                return (RelayConfigurationStore.current.map { [(.relay($0), 0)] } ?? [], false)
             }
         #endif
         let bonjour = RemoteHostDirectory.endpoint(forHostID: hostID)
@@ -491,10 +511,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         if let relay = RelayConfigurationStore.current {
             paths.append((.relay(relay), paths.isEmpty ? 0 : (bonjour != nil ? 1 : 0.3)))
         }
-        if bonjour == nil, paths.count == 2, RemotePathMemory.directFailedRecently(forHostID: hostID) {
-            paths = [(paths[1].path, 0), (paths[0].path, 1)]
+        if bonjour == nil, paths.count == 2, RemotePathMemory.relayLeads(to: host, on: network) {
+            return ([(paths[1].path, 0), (paths[0].path, 0)], true)
         }
-        return paths
+        return (paths, false)
     }
 
     private func launchNext() {
@@ -519,6 +539,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             attemptClosed(frames, path: path, reason: reason)
         }
         attempts.append(frames)
+        if !path.isRelay {
+            directAttempt = frames
+        }
         frames.start()
         guard let next = untried.first else { return }
         let generation = launchGeneration
@@ -606,18 +629,24 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         unconfirmed.removeAll()
         held.removeAll()
         untried.removeAll()
+        // Still racing when the relay answered despite its head start: as
+        // good as failed. Without one it may only be the slower path.
+        let isDirectBeaten = path.isRelay && !isRelayLed && attempts.contains { $0 === directAttempt }
         for attempt in attempts where attempt !== winner {
             attempt.onClosed = nil
             attempt.onFrame = nil
             attempt.close(reason: "another path answered first")
         }
         attempts.removeAll()
-        if !path.isRelay {
-            RemotePathMemory.noteDirectAnswered(forHostID: hostID)
-        }
         AppLog.info(.transport, "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct")")
         ready()
         lastHeard = Date()
+        // Once what waited for the connection is on its way.
+        if !path.isRelay {
+            RemotePathMemory.noteDirectAnswered(to: host, on: network)
+        } else if isDirectBeaten {
+            RemotePathMemory.noteDirectFailed(to: host, on: network)
+        }
         if isStandingBy {
             standbyObserver?(true)
         } else {
@@ -696,9 +725,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed\(wasLeader ? " before the host answered" : ""): \(reason)",
         )
         // Only an organic direct failure counts; race losers have `onClosed`
-        // cleared, and a link dialled to move to is not one.
-        if !path.isRelay, pinnedDirect == nil {
-            RemotePathMemory.noteDirectFailed(forHostID: hostID)
+        // cleared, and a link dialled to move to is not one. Noted once the
+        // next path is under way.
+        defer {
+            if !path.isRelay, pinnedDirect == nil {
+                RemotePathMemory.noteDirectFailed(to: host, on: network)
+            }
         }
         guard frames == nil else { return }
         if wasLeader {
@@ -1190,29 +1222,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         if let standbyObserver {
             self.standbyObserver = nil
             standbyObserver(false)
-        }
-    }
-}
-
-/// Tracks recent direct-path failures (5 min TTL) so subsequent connects try the relay first.
-/// Only direct failures set it and direct wins clear it, avoiding sticky relay lock-in.
-enum RemotePathMemory {
-    private static let lock = NSLock()
-    private nonisolated(unsafe) static var directFailures: [String: Date] = [:]
-    private static let lifetime: TimeInterval = 300
-
-    static func noteDirectFailed(forHostID id: String) {
-        lock.withLock { directFailures[id] = Date() }
-    }
-
-    static func noteDirectAnswered(forHostID id: String) {
-        lock.withLock { _ = directFailures.removeValue(forKey: id) }
-    }
-
-    static func directFailedRecently(forHostID id: String) -> Bool {
-        lock.withLock {
-            guard let failed = directFailures[id] else { return false }
-            return Date().timeIntervalSince(failed) < lifetime
         }
     }
 }

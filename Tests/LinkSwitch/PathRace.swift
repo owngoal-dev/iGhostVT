@@ -199,7 +199,7 @@ func raceHello() -> (link: RemoteDaemonLink, answer: Locked<(at: Date, isSuccess
 /// Direct is `direct`, at the address Bonjour gives (relay dialled 1 s
 /// later), the relay `relay`.
 func race(direct: NWEndpoint, relay: NWEndpoint) {
-    RemotePathMemory.noteDirectAnswered(forHostID: hostID)
+    RemotePathMemory.noteDirectAnswered(to: LoopbackHost.paired!, on: RemotePathMemory.network)
     LoopbackHost.endpoint = direct
     RelayConfigurationStore.current = relayConfiguration(to: relay)
 }
@@ -225,7 +225,7 @@ func runPathRaceCases() {
             }
             check(host.firstOperations == [hello], "over one relayed connection, the hello its first frame")
             check(!isLost.value, "and the link is up")
-            check(RemotePathMemory.directFailedRecently(forHostID: hostID), "direct counts as failed")
+            check(RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct counts as failed")
             link.cancel()
             host.stop()
             impostor.stop()
