@@ -387,6 +387,23 @@ harness:
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
+		-o "$$harness_dir/link-doubt" && \
+	"$$harness_dir/link-doubt" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/LinkSwitch" -name '*.swift' | sort) \
+		-o "$$harness_dir/link-switch" && \
+	"$$harness_dir/link-switch" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
 		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \
 		-o "$$harness_dir/key-chord" && \

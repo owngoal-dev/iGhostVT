@@ -96,9 +96,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     deinit {
-        if let connection = lock.withLock({ self.connection }) {
-            connection.cancel()
-        }
+        let (connection, standby) = lock.withLock { (self.connection, self.standby) }
+        connection?.cancel()
+        standby?.cancel()
+        move?.from.cancel()
+        move?.to.cancel()
     }
 
     // Queued operations capture `self` strongly so a caller dropping its reference right after
@@ -115,32 +117,34 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// Sends input in `inputChunkByteCount` chunks; pastes above `pasteByteCount` tag chunks so backlog refusals emit `.inputRefused` once.
     func send(_ data: Data) {
         guard !data.isEmpty else { return }
-        queue.async {
-            guard let link = self.attachedLink() else { return }
-            let paste = data.count > Self.pasteByteCount ? UInt64.random(in: 1 ... .max) : 0
-            var offset = data.startIndex
-            while offset < data.endIndex {
-                let end = data.index(
-                    offset,
-                    offsetBy: iGhostVTProtocol.inputChunkByteCount,
-                    limitedBy: data.endIndex,
-                ) ?? data.endIndex
-                let message = XPCWire.message(.write, sessionID: link.sessionID)
-                XPCWire.setData(data[offset ..< end], iGhostVTWireKey.data, in: message)
-                if paste == 0 {
-                    link.connection.send(message)
-                } else {
-                    xpc_dictionary_set_uint64(message, iGhostVTWireKey.paste, paste)
-                    link.connection.send(message) { [weak self] reply in
-                        guard let self, XPCWire.replyCode(of: reply) == .inputBacklog,
-                              reportedRefusedPaste != paste else { return }
-                        reportedRefusedPaste = paste
-                        AppLog.warning(.transport, "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading")
-                        emit(.inputRefused)
-                    }
+        queue.async { self.afterMove { self.write(data) } }
+    }
+
+    private func write(_ data: Data) {
+        guard let link = attachedLink() else { return }
+        let paste = data.count > Self.pasteByteCount ? UInt64.random(in: 1 ... .max) : 0
+        var offset = data.startIndex
+        while offset < data.endIndex {
+            let end = data.index(
+                offset,
+                offsetBy: iGhostVTProtocol.inputChunkByteCount,
+                limitedBy: data.endIndex,
+            ) ?? data.endIndex
+            let message = XPCWire.message(.write, sessionID: link.sessionID)
+            XPCWire.setData(data[offset ..< end], iGhostVTWireKey.data, in: message)
+            if paste == 0 {
+                link.connection.send(message)
+            } else {
+                xpc_dictionary_set_uint64(message, iGhostVTWireKey.paste, paste)
+                link.connection.send(message) { [weak self] reply in
+                    guard let self, XPCWire.replyCode(of: reply) == .inputBacklog,
+                          reportedRefusedPaste != paste else { return }
+                    reportedRefusedPaste = paste
+                    AppLog.warning(.transport, "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading")
+                    emit(.inputRefused)
                 }
-                offset = end
             }
+            offset = end
         }
     }
 
@@ -152,8 +156,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         guard columns > 0, rows > 0 else { return }
         queue.async {
             self.latestViewport = (columns, rows)
-            guard let link = self.attachedLink() else { return }
-            self.sendResize(columns: columns, rows: rows, over: link)
+            self.afterMove {
+                guard let link = self.attachedLink() else { return }
+                self.sendResize(columns: columns, rows: rows, over: link)
+            }
         }
     }
 
@@ -173,27 +179,29 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     func setSessionAttributes(_ attributes: [String: String]) {
-        queue.async {
-            guard let link = self.attachedLink() else {
-                AppLog.warning(.transport, "session attributes not sent: no attached session")
-                return
-            }
-            let message = XPCWire.message(.setSessionAttributes, sessionID: link.sessionID)
-            let dictionary = xpc_dictionary_create(nil, nil, 0)
-            for (key, value) in attributes {
-                xpc_dictionary_set_string(dictionary, key, value)
-            }
-            xpc_dictionary_set_value(message, iGhostVTWireKey.attributes, dictionary)
-            link.connection.send(message) { reply in
-                switch XPCWire.replyCode(of: reply) {
-                case .success:
-                    break
-                case let code:
-                    AppLog.error(
-                        .transport,
-                        "session \(link.sessionID) attributes not stored: reply code \(code.rawValue)",
-                    )
-                }
+        queue.async { self.afterMove { self.storeSessionAttributes(attributes) } }
+    }
+
+    private func storeSessionAttributes(_ attributes: [String: String]) {
+        guard let link = attachedLink() else {
+            AppLog.warning(.transport, "session attributes not sent: no attached session")
+            return
+        }
+        let message = XPCWire.message(.setSessionAttributes, sessionID: link.sessionID)
+        let dictionary = xpc_dictionary_create(nil, nil, 0)
+        for (key, value) in attributes {
+            xpc_dictionary_set_string(dictionary, key, value)
+        }
+        xpc_dictionary_set_value(message, iGhostVTWireKey.attributes, dictionary)
+        link.connection.send(message) { reply in
+            switch XPCWire.replyCode(of: reply) {
+            case .success:
+                break
+            case let code:
+                AppLog.error(
+                    .transport,
+                    "session \(link.sessionID) attributes not stored: reply code \(code.rawValue)",
+                )
             }
         }
     }
@@ -201,31 +209,43 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// Detaches without killing the daemon-side shell.
     func disconnect() {
         queue.async {
-            if self.deferEnd(.detach) {
-                return
-            }
-            if let link = self.attachedLink() {
-                link.connection.send(XPCWire.message(.detachSession, sessionID: link.sessionID))
-            }
-            self.teardown(reason: nil)
+            self.stayToEnd()
+            self.afterMove { self.detach() }
+            self.endDuringMove()
         }
+    }
+
+    private func detach() {
+        if deferEnd(.detach) {
+            return
+        }
+        if let link = attachedLink() {
+            link.connection.send(XPCWire.message(.detachSession, sessionID: link.sessionID))
+        }
+        teardown(reason: nil)
     }
 
     /// Terminates the daemon-side shell, falling back to a one-shot link if detached or mid-reconnect.
     func closeSession() {
         queue.async {
-            if self.deferEnd(.close) {
-                return
-            }
-            let sessionID = self.lock.withLock { () -> UInt64? in
-                defer { self.resumeSessionID = nil }
-                return self.resumeSessionID
-            }
-            if let link = self.attachedLink() {
-                link.connection.send(XPCWire.message(.closeSession, sessionID: link.sessionID))
-            } else if let sessionID {
-                Self.killSession(sessionID, at: self.endpoint)
-            }
+            self.stayToEnd()
+            self.afterMove { self.close() }
+            self.endDuringMove()
+        }
+    }
+
+    private func close() {
+        if deferEnd(.close) {
+            return
+        }
+        let sessionID = lock.withLock { () -> UInt64? in
+            defer { self.resumeSessionID = nil }
+            return self.resumeSessionID
+        }
+        if let link = attachedLink() {
+            link.connection.send(XPCWire.message(.closeSession, sessionID: link.sessionID))
+        } else if let sessionID {
+            Self.killSession(sessionID, at: endpoint)
         }
     }
 
@@ -414,6 +434,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     /// Under `lock`; applied to links created later.
     private var isReceivingPaused = false
+    /// The connection the lost link dialled before it gave up
+    /// (`DaemonLink.takeReplacement()`); the next `connect` reattaches over
+    /// it. Under `lock`.
+    private var standby: DaemonLink?
+
+    var canReconnectInPlace: Bool {
+        lock.withLock { connection == nil && standby != nil }
+    }
 
     func setReceivingPaused(_ paused: Bool) {
         let connection: DaemonLink? = lock.withLock {
@@ -421,10 +449,17 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             return self.connection
         }
         connection?.setReceivingPaused(paused)
+        queue.async { [weak self] in
+            self?.applyReceivingPausedToMove()
+        }
     }
 
     private func establish() {
-        guard let connection = endpoint.makeLink(queue: queue) else {
+        let standby = lock.withLock { () -> DaemonLink? in
+            defer { self.standby = nil }
+            return self.standby
+        }
+        guard let connection = standby ?? endpoint.makeLink(queue: queue, dialsReplacement: endpoint.isRemote) else {
             emit(.state(.disconnected(
                 reason: endpoint.isRemote
                     ? String(localized: "This device is no longer paired. Pair it again in Settings.")
@@ -434,8 +469,8 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         }
 
         lock.withLock { self.connection = connection }
-        connection.activate { [weak self] event in
-            self?.handle(event)
+        connection.activate { [weak self, weak connection] event in
+            self?.handle(event, from: connection)
         }
         if lock.withLock({ isReceivingPaused }) {
             connection.setReceivingPaused(true)
@@ -547,41 +582,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                         return
                     }
                     lock.withLock { self.sessionID = resumeSessionID }
-                    let columns = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns))
-                    let rows = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows))
-                    appliedViewport = columns > 0 && rows > 0 ? (columns, rows) : nil
-                    emit(.state(.connected))
-                    emit(.sessionResumed(true))
-                    emitSessionState(in: reply)
-                    emitSessionAttributes(in: reply, isResumed: true)
-                    let hostOffset = Self.uint64(iGhostVTWireKey.outputOffset, in: reply)
-                    let isContinuation = xpc_dictionary_get_bool(reply, iGhostVTWireKey.outputResumed)
-                    if !isContinuation, xpc_dictionary_get_bool(reply, iGhostVTWireKey.transferUnderway) {
-                        emit(.transferUnderway)
-                    }
-                    let replayData = XPCWire.data(iGhostVTWireKey.data, in: reply)
-                    AppLog.info(
-                        .transport,
-                        isContinuation
-                            ? "attached session \(resumeSessionID): continuation, \(replayData?.count ?? 0) byte(s) missed"
-                            : hostOffset != nil
-                            ? "attached session \(resumeSessionID): replay rebuilt, \(replayData?.count ?? 0) byte(s)"
-                            : "attached session \(resumeSessionID): raw replay from a host before offsets",
-                    )
-                    if let replay = replayData, !replay.isEmpty {
-                        if isContinuation {
-                            emit(.received(replay, replay: false))
-                        } else if hostOffset != nil {
-                            emit(.received(replay, replay: true))
-                        } else {
-                            // Clear screen before raw replay from pre-offset hosts so reconnects don't duplicate history.
-                            var payload = Data("\u{1B}[H\u{1B}[2J".utf8)
-                            payload.append(replay)
-                            emit(.received(payload, replay: true))
-                        }
-                    }
-                    outputPosition?.set(sessionID: resumeSessionID, offset: hostOffset)
-                    emit(.attachSettled)
+                    applyAttached(reply, sessionID: resumeSessionID)
                 case .sessionBusy:
                     let holder = XPCWire.string(iGhostVTWireKey.holder, in: reply)
                     if holder == nil, !endpoint.isRemote, busyRetries < Self.busyAttachRetryLimit {
@@ -623,6 +624,49 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         openSession()
     }
 
+    /// What a reattach shows: the session as the host has it, and what this
+    /// tab missed — or all of it again when the host cannot tell.
+    private func applyAttached(_ reply: xpc_object_t, sessionID resumeSessionID: UInt64) {
+        let columns = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns))
+        let rows = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows))
+        appliedViewport = columns > 0 && rows > 0 ? (columns, rows) : nil
+        emit(.state(.connected))
+        emit(.sessionResumed(true))
+        emitSessionState(in: reply)
+        emitSessionAttributes(in: reply, isResumed: true)
+        let hostOffset = Self.uint64(iGhostVTWireKey.outputOffset, in: reply)
+        let isContinuation = xpc_dictionary_get_bool(reply, iGhostVTWireKey.outputResumed)
+        if !isContinuation, xpc_dictionary_get_bool(reply, iGhostVTWireKey.transferUnderway) {
+            emit(.transferUnderway)
+        }
+        let replayData = XPCWire.data(iGhostVTWireKey.data, in: reply)
+        AppLog.info(
+            .transport,
+            isContinuation
+                ? "attached session \(resumeSessionID): continuation, \(replayData?.count ?? 0) byte(s) missed"
+                : hostOffset != nil
+                ? "attached session \(resumeSessionID): replay rebuilt, \(replayData?.count ?? 0) byte(s)"
+                : "attached session \(resumeSessionID): raw replay from a host before offsets",
+        )
+        if let replay = replayData, !replay.isEmpty {
+            if isContinuation {
+                emit(.received(replay, replay: false))
+            } else if hostOffset != nil {
+                emit(.received(replay, replay: true))
+            } else {
+                // Clear screen before raw replay from pre-offset hosts so reconnects don't duplicate history.
+                var payload = Data("\u{1B}[H\u{1B}[2J".utf8)
+                payload.append(replay)
+                emit(.received(payload, replay: true))
+            }
+        }
+        outputPosition?.set(sessionID: resumeSessionID, offset: hostOffset)
+        emit(.attachSettled)
+        if hostOffset != nil, let connection = lock.withLock({ self.connection }) {
+            offerMoves(on: connection)
+        }
+    }
+
     private func openSession() {
         guard let connection = lock.withLock({ self.connection }) else { return }
         let columns = UInt64(latestViewport?.columns ?? Int(iGhostVTProtocol.defaultColumns))
@@ -655,7 +699,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                 self.resumeSessionID = sessionID
             }
             appliedViewport = (Int(columns), Int(rows))
-            outputPosition?.set(sessionID: sessionID, offset: Self.uint64(iGhostVTWireKey.outputOffset, in: reply))
+            let hostOffset = Self.uint64(iGhostVTWireKey.outputOffset, in: reply)
+            outputPosition?.set(sessionID: sessionID, offset: hostOffset)
+            if hostOffset != nil {
+                offerMoves(on: connection)
+            }
             emit(.state(.connected))
             emit(.sessionResumed(false))
             emitSessionState(in: reply)
@@ -663,17 +711,62 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         }
     }
 
-    private func handle(_ linkEvent: DaemonLinkEvent) {
+    private func handle(_ linkEvent: DaemonLinkEvent, from link: DaemonLink?) {
+        // Only the current link is listened to, except while a session's
+        // attach is out on the connection it moves to: the one it moves from
+        // still has it until the takeover, and its output is shown — the
+        // attach's answer resends only what is still missing, and should the
+        // attach fail, the session goes back from there. That the shell
+        // exited is kept for the attach's answer.
+        if let move, move.isAttaching, link === move.from || link === move.to, case let .message(event) = linkEvent {
+            let sessionID = lock.withLock { self.sessionID }
+            if let exitCode = Self.exitCode(in: event, sessionID: sessionID) {
+                self.move?.exitCode = exitCode
+            } else if link === move.from, !move.isReturning, let sessionID,
+                      let data = Self.output(in: event, sessionID: sessionID)
+            {
+                show(data, sessionID: sessionID)
+            }
+        }
+        guard let link, link === lock.withLock({ self.connection }) else { return }
         guard case let .message(event) = linkEvent else {
+            if move?.isAttaching == true, let sessionID = lock.withLock({ sessionID }) {
+                moveFailed(sessionID: sessionID, "the connection closed")
+                return
+            }
             let wasEnding = deferredEnd != nil
-            guard dropConnection() else { return }
+            var replacement = link.takeReplacement()
+            if let move, !move.isAttaching {
+                // Lost just as the session was to move: the connection it
+                // was moving to is through, and the reconnect goes over it.
+                self.move = nil
+                moveGeneration &+= 1
+                if move.to.isLive {
+                    replacement?.cancel()
+                    replacement = move.to
+                } else {
+                    move.to.cancel()
+                }
+            }
+            guard dropConnection() else {
+                replacement?.cancel()
+                return
+            }
             if wasEnding {
+                replacement?.cancel()
                 emit(.state(.disconnected(reason: nil)))
                 return
             }
+            // Set before the event: the owner reconnects at once over it.
+            lock.withLock { standby = replacement }
             emit(.state(.interrupted(
                 reason: String(localized: "The terminal connection was interrupted. Try again."),
             )))
+            return
+        }
+        // Before the attach's reply, as on any reattach: that reply carries
+        // whatever this tab has not seen.
+        if move?.isAttaching == true {
             return
         }
         guard xpc_get_type(event) == iGhostVTXPC.typeDictionary,
@@ -689,12 +782,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         switch pushed {
         case .output:
             if let data = XPCWire.data(iGhostVTWireKey.data, in: event), !data.isEmpty {
-                if !hasLoggedFirstOutput {
-                    hasLoggedFirstOutput = true
-                    AppLog.info(.transport, "first output event bytes=\(data.count) session=\(eventSessionID)")
-                }
-                emit(.received(data, replay: false))
-                outputPosition?.advance(sessionID: eventSessionID, by: data.count)
+                show(data, sessionID: eventSessionID)
             }
         case .processName:
             emitSessionState(in: event)
@@ -708,18 +796,384 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             )
             lock.withLock { resumeSessionID = nil }
             onSessionExit?(eventSessionID, exitCode)
-            teardown(
-                reason: exitCode == 0
-                    ? String(localized: "The shell exited.")
-                    : String.localizedStringWithFormat(
-                        NSLocalizedString(
-                            "The shell exited with status %lld.",
-                            comment: "Why a terminal stopped; %lld is the process exit status",
-                        ),
-                        Int(exitCode),
-                    ),
-            )
+            teardown(reason: Self.exitReason(exitCode))
         }
+    }
+
+    private func show(_ data: Data, sessionID: UInt64) {
+        if !hasLoggedFirstOutput {
+            hasLoggedFirstOutput = true
+            AppLog.info(.transport, "first output event bytes=\(data.count) session=\(sessionID)")
+        }
+        emit(.received(data, replay: false))
+        outputPosition?.advance(sessionID: sessionID, by: data.count)
+        noteOutput(data.count)
+    }
+
+    // MARK: - Moving to a better connection
+
+    /// The attached session moving to a better connection to the same host,
+    /// which its link dialled (`DaemonLink.offerBetterConnections`) — or,
+    /// if that connection fails with the attach out, back to the old one.
+    private struct Move {
+        let from: DaemonLink
+        let to: DaemonLink
+        /// The attach is out on `to`, which is `connection` now.
+        var isAttaching = false
+        /// Back on the old connection after the new one failed.
+        var isReturning = false
+        /// The output offset the attach went out with.
+        var attachOffset: UInt64?
+        /// The tab ended, its detach or close held for the move.
+        var isEnding = false
+        /// Output the old connection carried while it confirmed.
+        var confirmOutputByteCount = 0
+        /// The shell's exit, reported on the old connection after the
+        /// attach left on the new one.
+        var exitCode: Int32?
+    }
+
+    /// Confined to `queue`, as are the properties below.
+    private var move: Move?
+    private var moveGeneration = 0
+    /// When the attach out runs out of time, in system uptime; it waits
+    /// while receiving is paused.
+    private var moveAttachDeadline: TimeInterval = 0
+    private var movePausedAt: TimeInterval?
+    /// What needs the attached link, held while a move is under way and run
+    /// in order once it ends.
+    private var heldForMove: [() -> Void] = []
+    /// Output received lately, in half-second buckets (`noteOutput`).
+    private var outputBucketStart: TimeInterval = 0
+    private var outputBucketByteCount = 0
+    private var previousOutputBucketByteCount = 0
+    /// For the old connection to confirm that what was sent on it reached
+    /// the session; past it the session stays.
+    private static let moveConfirmLimit: TimeInterval = 3
+    /// For an attach during a move; past it the session goes back, or the
+    /// tab reconnects.
+    private static let moveAttachLimit: TimeInterval = 5
+    /// A session moves only while its output is light: a host continues
+    /// from what the tab shows only within its last 256 KiB
+    /// (`iGhostVTProtocol.sessionReplayByteCount`), and heavy output keeps
+    /// far more than that on its way. Output that turns heavy only after the
+    /// old connection confirmed — more than 256 KiB before the attach lands,
+    /// a relay one-way trip and a direct one later — is rebuilt, as on any
+    /// reattach: the screen is whole, the history between is not.
+    private static let quietOutputByteCount = 32 * 1024
+
+    /// The connection a session moves from still brings output until the
+    /// move lands. A paused connection cannot read the attach's answer
+    /// either, so the attach's time stands still while it is paused.
+    private func applyReceivingPausedToMove() {
+        guard let move, move.isAttaching, let sessionID = lock.withLock({ self.sessionID }) else { return }
+        let isPaused = lock.withLock { isReceivingPaused }
+        if !move.isReturning {
+            move.from.setReceivingPaused(isPaused)
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if isPaused {
+            movePausedAt = movePausedAt ?? now
+            leaveMoveIfEndingPaused()
+        } else if let pausedAt = movePausedAt {
+            movePausedAt = nil
+            moveAttachDeadline += now - pausedAt
+            armMoveAttachLimit(sessionID: sessionID, generation: moveGeneration)
+        }
+    }
+
+    /// The tab ends while its attach is out: the end follows the attach's
+    /// answer, unless receiving is paused, which nothing resumes now. Then
+    /// the move ends here, and the end goes out as after a lost link — a
+    /// close on a connection of its own.
+    private func endDuringMove() {
+        guard move?.isAttaching == true else { return }
+        move?.isEnding = true
+        leaveMoveIfEndingPaused()
+    }
+
+    private func leaveMoveIfEndingPaused() {
+        guard let move, move.isAttaching, move.isEnding, lock.withLock({ isReceivingPaused }) else { return }
+        AppLog.info(.transport, "the tab ends while it is paused; leaving the move")
+        dropConnection()
+    }
+
+    private func armMoveAttachLimit(sessionID: UInt64, generation: Int) {
+        let delay = max(0, moveAttachDeadline - ProcessInfo.processInfo.systemUptime)
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == moveGeneration, !lock.withLock({ self.isReceivingPaused }) else { return }
+            guard ProcessInfo.processInfo.systemUptime >= moveAttachDeadline else {
+                armMoveAttachLimit(sessionID: sessionID, generation: generation)
+                return
+            }
+            moveFailed(sessionID: sessionID, "no answer to the attach in \(Int(Self.moveAttachLimit)) s")
+        }
+    }
+
+    private func afterMove(_ work: @escaping () -> Void) {
+        guard move != nil else {
+            work()
+            return
+        }
+        heldForMove.append(work)
+    }
+
+    private func runHeldForMove() {
+        let held = heldForMove
+        heldForMove = []
+        for work in held {
+            work()
+        }
+    }
+
+    private func noteOutput(_ byteCount: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - outputBucketStart >= 0.5 {
+            previousOutputBucketByteCount = now - outputBucketStart < 1 ? outputBucketByteCount : 0
+            outputBucketByteCount = 0
+            outputBucketStart = now
+        }
+        outputBucketByteCount += byteCount
+        if move?.isAttaching == false {
+            move?.confirmOutputByteCount += byteCount
+        }
+    }
+
+    /// Output in the last half second to second.
+    private var recentOutputByteCount: Int {
+        let age = ProcessInfo.processInfo.systemUptime - outputBucketStart
+        return age < 1 ? outputBucketByteCount + previousOutputBucketByteCount : 0
+    }
+
+    private func offerMoves(on link: DaemonLink) {
+        link.offerBetterConnections { [weak self, weak link] in
+            guard let self, let link else { return }
+            moveOver(from: link)
+        }
+    }
+
+    /// Moves the session without a reconnect the tab would show. First the
+    /// old connection asks the session for its list: the answer comes back
+    /// through the same queues as every keystroke sent before it, so all of
+    /// them have reached the session — one still on its way when the
+    /// session moved would be refused. Then a hello and an attach from the
+    /// output already shown go over the new connection. What the tab sends
+    /// meanwhile waits, and follows the attach.
+    private func moveOver(from link: DaemonLink) {
+        let (current, sessionID, isPaused) = lock.withLock { (connection, self.sessionID, isReceivingPaused) }
+        guard move == nil, link === current, let sessionID, deferredEnd == nil, !isAwaitingHello, !isPaused,
+              outputPosition?.offset(in: sessionID) != nil
+        else { return }
+        guard recentOutputByteCount <= Self.quietOutputByteCount else {
+            AppLog.info(.transport, "session \(sessionID): output is heavy; not moving now")
+            return
+        }
+        guard let fresh = link.takeReplacement() else { return }
+        move = Move(from: link, to: fresh)
+        moveGeneration &+= 1
+        let generation = moveGeneration
+        AppLog.info(.transport, "session \(sessionID): moving to a better connection")
+        link.send(XPCWire.message(.listSessions)) { [weak self] reply in
+            // An empty reply is a link lost: its `.lost` follows.
+            guard let self, generation == moveGeneration,
+                  XPCWire.validReplyCode(of: reply) == .success else { return }
+            confirmed(sessionID: sessionID)
+        }
+        queue.asyncAfter(deadline: .now() + Self.moveConfirmLimit) { [weak self] in
+            guard let self, generation == moveGeneration else { return }
+            stay(sessionID: sessionID, "the old connection did not confirm in time")
+        }
+    }
+
+    /// Before the attach leaves: the session stays where it is, and what
+    /// waited goes over the old connection.
+    private func stay(sessionID: UInt64, _ why: String) {
+        guard let move, !move.isAttaching else { return }
+        self.move = nil
+        moveGeneration &+= 1
+        AppLog.info(.transport, "session \(sessionID): \(why); staying on the old connection")
+        move.to.cancel()
+        runHeldForMove()
+    }
+
+    private func confirmed(sessionID: UInt64) {
+        guard var move, !move.isAttaching else { return }
+        guard move.to.isLive else {
+            stay(sessionID: sessionID, "the new connection closed")
+            return
+        }
+        guard move.confirmOutputByteCount <= Self.quietOutputByteCount else {
+            stay(sessionID: sessionID, "output turned heavy")
+            return
+        }
+        move.isAttaching = true
+        self.move = move
+        let fresh = move.to
+        lock.withLock { connection = fresh }
+        fresh.activate { [weak self, weak fresh] event in
+            self?.handle(event, from: fresh)
+        }
+        if lock.withLock({ isReceivingPaused }) {
+            fresh.setReceivingPaused(true)
+        }
+        // The attach's reply says whether both worked: a host that refuses
+        // the hello closes the connection, and the attach gets nothing back.
+        fresh.send(XPCWire.message(.hello)) { _ in }
+        attachMoving(sessionID: sessionID, over: fresh)
+    }
+
+    /// From the output already shown; the host continues from there.
+    private func attachMoving(sessionID: UInt64, over link: DaemonLink) {
+        moveGeneration &+= 1
+        let generation = moveGeneration
+        let attach = XPCWire.message(.attachSession, sessionID: sessionID)
+        let shown = outputPosition?.offset(in: sessionID)
+        if let shown {
+            xpc_dictionary_set_uint64(attach, iGhostVTWireKey.outputOffset, shown)
+        }
+        move?.attachOffset = shown
+        link.send(attach) { [weak self] reply in
+            guard let self, generation == moveGeneration else { return }
+            attachedMoving(reply, sessionID: sessionID)
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        moveAttachDeadline = now + Self.moveAttachLimit
+        movePausedAt = lock.withLock { isReceivingPaused } ? now : nil
+        armMoveAttachLimit(sessionID: sessionID, generation: generation)
+    }
+
+    private func attachedMoving(_ reply: xpc_object_t, sessionID: UInt64) {
+        guard let move, move.isAttaching else { return }
+        switch XPCWire.replyCode(of: reply) {
+        case .success:
+            break
+        case .unknownSession where !move.isReturning:
+            // The shell ended meanwhile. The old connection was told how,
+            // ahead of its own answer to an attach.
+            moveFailed(sessionID: sessionID, "the session ended")
+            return
+        case .unknownSession:
+            self.move = nil
+            moveGeneration &+= 1
+            move.from.cancel()
+            let exitCode = move.exitCode ?? 0
+            lock.withLock { resumeSessionID = nil }
+            onSessionExit?(sessionID, exitCode)
+            teardown(reason: Self.exitReason(exitCode))
+            return
+        case .sessionBusy:
+            self.move = nil
+            moveGeneration &+= 1
+            move.from.cancel()
+            noteHeldElsewhere(holder: XPCWire.string(iGhostVTWireKey.holder, in: reply))
+            return
+        case let code:
+            moveFailed(sessionID: sessionID, "the attach failed (\(code.rawValue))")
+            return
+        }
+        self.move = nil
+        moveGeneration &+= 1
+        move.from.cancel()
+        if xpc_dictionary_get_bool(reply, iGhostVTWireKey.outputResumed) {
+            let columns = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns))
+            let rows = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows))
+            appliedViewport = columns > 0 && rows > 0 ? (columns, rows) : nil
+            emitSessionState(in: reply)
+            // From the attach's offset, less what the old connection showed
+            // since.
+            var missed = XPCWire.data(iGhostVTWireKey.data, in: reply) ?? Data()
+            if let attachOffset = move.attachOffset, let shown = outputPosition?.offset(in: sessionID),
+               shown > attachOffset
+            {
+                missed = missed.dropFirst(Int(clamping: shown - attachOffset))
+            }
+            AppLog.info(
+                .transport,
+                "session \(sessionID) \(move.isReturning ? "back on the old connection" : "moved"): \(missed.count) byte(s) missed",
+            )
+            if !missed.isEmpty {
+                emit(.received(Data(missed), replay: false))
+            }
+            outputPosition?.set(sessionID: sessionID, offset: Self.uint64(iGhostVTWireKey.outputOffset, in: reply))
+            offerMoves(on: move.to)
+        } else {
+            // The host could not go on from what this tab shows after all:
+            // the session is rebuilt, as on any reattach.
+            applyAttached(reply, sessionID: sessionID)
+        }
+        if let latestViewport, let link = attachedLink() {
+            sendResize(columns: latestViewport.columns, rows: latestViewport.rows, over: link)
+        }
+        runHeldForMove()
+    }
+
+    /// The attach did not go through on the new connection: back to the old
+    /// one, which the session is still on or quietly comes back to. If that
+    /// fails too, the tab reconnects as after any lost link.
+    private func moveFailed(sessionID: UInt64, _ why: String) {
+        guard let move, move.isAttaching else { return }
+        guard !move.isReturning, move.from.isLive else {
+            AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); reconnecting")
+            guard dropConnection() else { return }
+            emit(.state(.interrupted(
+                reason: String(localized: "The terminal connection was interrupted. Try again."),
+            )))
+            return
+        }
+        AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); going back to the old connection")
+        let back = Move(
+            from: move.to,
+            to: move.from,
+            isAttaching: true,
+            isReturning: true,
+            isEnding: move.isEnding,
+            exitCode: move.exitCode,
+        )
+        self.move = back
+        move.to.cancel()
+        let isPaused = lock.withLock {
+            connection = back.to
+            return isReceivingPaused
+        }
+        back.to.setReceivingPaused(isPaused)
+        attachMoving(sessionID: sessionID, over: back.to)
+    }
+
+    /// A detach or close asked for while the old connection confirms: the
+    /// session stays, and the end goes out on it at once.
+    private func stayToEnd() {
+        guard let move, !move.isAttaching, let sessionID = lock.withLock({ self.sessionID }) else { return }
+        stay(sessionID: sessionID, "the tab is ending")
+    }
+
+    private static func output(in event: xpc_object_t, sessionID: UInt64) -> Data? {
+        guard xpc_get_type(event) == iGhostVTXPC.typeDictionary,
+              xpc_dictionary_get_uint64(event, iGhostVTWireKey.version) == iGhostVTProtocol.version,
+              xpc_dictionary_get_uint64(event, iGhostVTWireKey.event) == iGhostVTEvent.output.rawValue,
+              xpc_dictionary_get_uint64(event, iGhostVTWireKey.sessionID) == sessionID,
+              let data = XPCWire.data(iGhostVTWireKey.data, in: event), !data.isEmpty
+        else { return nil }
+        return data
+    }
+
+    private static func exitCode(in event: xpc_object_t, sessionID: UInt64?) -> Int32? {
+        guard let sessionID, xpc_get_type(event) == iGhostVTXPC.typeDictionary,
+              xpc_dictionary_get_uint64(event, iGhostVTWireKey.event) == iGhostVTEvent.sessionExit.rawValue,
+              xpc_dictionary_get_uint64(event, iGhostVTWireKey.sessionID) == sessionID
+        else { return nil }
+        return Int32(truncatingIfNeeded: xpc_dictionary_get_int64(event, iGhostVTWireKey.exitCode))
+    }
+
+    private static func exitReason(_ exitCode: Int32) -> String {
+        exitCode == 0
+            ? String(localized: "The shell exited.")
+            : String.localizedStringWithFormat(
+                NSLocalizedString(
+                    "The shell exited with status %lld.",
+                    comment: "Why a terminal stopped; %lld is the process exit status",
+                ),
+                Int(exitCode),
+            )
     }
 
     private func noteHeldElsewhere(holder: String?) {
@@ -734,11 +1188,32 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     @discardableResult
     private func dropConnection() -> Bool {
-        let connection: DaemonLink? = lock.withLock {
-            let current = self.connection
-            self.connection = nil
-            self.sessionID = nil
-            return current
+        let (connection, standby): (DaemonLink?, DaemonLink?) = lock.withLock {
+            defer {
+                self.connection = nil
+                self.standby = nil
+                self.sessionID = nil
+            }
+            return (self.connection, self.standby)
+        }
+        standby?.cancel()
+        if let move {
+            self.move = nil
+            moveGeneration &+= 1
+            move.from.cancel()
+            move.to.cancel()
+        }
+        // Held for a move this ends: run once the caller is done, with no
+        // session attached — input is dropped as on any lost link, a close
+        // still reaches the host (`closeSession`).
+        if !heldForMove.isEmpty {
+            let held = heldForMove
+            heldForMove = []
+            queue.async {
+                for work in held {
+                    work()
+                }
+            }
         }
         appliedViewport = nil
         deferredEnd = nil
