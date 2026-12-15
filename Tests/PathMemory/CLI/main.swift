@@ -126,12 +126,21 @@ do {
     let (_, relayAfter) = connect()
     check((relayAfter ?? .infinity) < atOnce, "the next command dials the relay at once")
 
+    // Here the relay takes a while too: the head start direct is given
+    // past its win is not as long as the relay took.
     try? FileManager.default.removeItem(at: url)
+    relay.answerHandshakes(after: 0.5)
+    direct.answerHandshakes(after: 1.3)
     let client = try! RemoteDaemonClient.connect(to: host)
     let wonAt = Date()
-    check(waitUntil(1) { RemotePathFile.relayLeads(to: host, on: network, at: url) }, "a command that goes on marks it once direct has had as long again")
-    print("        after \(milliseconds(Date().timeIntervalSince(wonAt)))")
+    // Past when direct would be through, 0.8 s after the relay.
+    Thread.sleep(forTimeInterval: 1.2)
+    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "a command that goes on marks it all the same")
+    if let markedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date {
+        print("        marked \(milliseconds(markedAt.timeIntervalSince(wonAt))) after the relay answered")
+    }
     client.cancel()
+    relay.answerHandshakes(after: 0)
     direct.answerHandshakes(after: 0)
 }
 
@@ -189,7 +198,8 @@ do {
     let client = try! RemoteDaemonClient.connect(to: host)
     check(late.acceptedAt.count == 1 && late.through.value == 0, "direct is still racing")
     late.stop()
-    check(waitUntil(1) { RemotePathFile.relayLeads(to: host, on: network, at: url) }, "and is marked once refused")
+    // Well inside the head start it has after the relay's win.
+    check(waitUntil(0.15) { RemotePathFile.relayLeads(to: host, on: network, at: url) }, "and is marked as soon as it is refused")
     client.cancel()
 }
 

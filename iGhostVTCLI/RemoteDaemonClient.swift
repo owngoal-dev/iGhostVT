@@ -48,11 +48,12 @@ final class RemoteDaemonClient: DaemonRequester {
     /// The attempt at the last known address. Only its own failure, or its
     /// losing to the relay despite its head start, is noted against direct.
     private weak var lastAddressAttempt: RemoteFrameConnection?
-    private var lastAddressDialledAt = DispatchTime.now()
     /// The last known address, beaten by the relay on the clock alone: it
     /// may lead nowhere, or the host was slow to answer on both paths. It
-    /// races on for as long again as it had, or until the command ends, and
-    /// is noted against direct only if it is not through by then.
+    /// races on for a head start more, or until the command ends, and is
+    /// noted against direct only if it is not through by then. A direct
+    /// path slower than the relay by up to two head starts, with no stall,
+    /// looks the same as one held up by a stall, and is not noted either.
     private var lateDirect: RemoteFrameConnection?
     /// The relay waited out the last known address's head start: it was not
     /// dialled with it, nor early because another attempt had failed.
@@ -111,7 +112,6 @@ final class RemoteDaemonClient: DaemonRequester {
             if relay != nil, RemotePathFile.relayLeads(to: host, on: network, at: pathsURL) {
                 startRelay()
             }
-            lastAddressDialledAt = .now()
             lastAddressAttempt = dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
         browser = HostBrowser(hostID: host.id, queue: queue) { [weak self] endpoint in
@@ -204,9 +204,7 @@ final class RemoteDaemonClient: DaemonRequester {
         direct.onClosed = { [weak self] _ in
             self?.settleLateDirect(isThrough: false)
         }
-        let now = DispatchTime.now()
-        let limit = Double(now.uptimeNanoseconds - lastAddressDialledAt.uptimeNanoseconds) / 1e9
-        queue.asyncAfter(deadline: now + limit) { [weak self] in
+        queue.asyncAfter(deadline: .now() + Self.relayDelay) { [weak self] in
             self?.settleLateDirect(isThrough: false)
         }
     }
