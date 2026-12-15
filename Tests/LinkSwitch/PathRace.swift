@@ -509,7 +509,8 @@ func runPathRaceCases() {
     // just ahead of it.
     for operation in [iGhostVTOperation.listSessions, .attachSession] {
         print("path-race: the late attach lands as the tab moves to direct, ahead of its \(operation == .listSessions ? "list request" : "attach")")
-        let host = SessionHost(relayDelay: 0, namesProtocol: true)
+        // Far enough away for the session to print between the two.
+        let host = SessionHost(relayDelay: 0.05, namesProtocol: true)
         let stalled = DelayHop(to: host.directEndpoint, oneWay: 0, passing: 1, keepsAfterReset: true)
         race(direct: stalled.endpoint, relay: host.relayEndpoint)
         let tab = Tab(sessionID: host.sessionID)
