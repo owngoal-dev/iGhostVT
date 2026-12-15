@@ -4,17 +4,20 @@ import Network
 import XPC
 
 // TLS False Start (`RemoteTLS.parameters(falseStart:)`) on the wire: a
-// relay-like hop between a client and a listener notes every TLS record,
-// in the order the hop saw them. In a full TLS 1.2 handshake the host sends
-// its ChangeCipherSpec only once the client's Finished is in, so a client
-// record of application data seen before it left with that Finished: a
-// round trip sooner. A host as 1.7.0 (462) built it — `parameters(keys:)`,
-// no ALPN — must see the handshake 462 always saw.
+// relay-like hop between a client and a listener notes every TLS record
+// in the order it reached the hop, and passes each on `hopDelay` later, as
+// a relay a little way off would. In a full TLS 1.2 handshake the host
+// sends its ChangeCipherSpec only once the client's Finished is in, so a
+// client record of application data seen before it left with that
+// Finished: a round trip sooner. A host as 1.7.0 (462) built it —
+// `parameters(keys:)`, no ALPN — must see the handshake 462 always saw.
 
 /// What the hop saw of one connection.
 struct TLSTrace {
     enum Record: Equatable {
         case clientHello(extensions: [UInt16])
+        /// The protocol the host's ALPN extension names, if it has one.
+        case serverHello(alpn: String?)
         case serverKeyExchange
         case changeCipherSpec(fromClient: Bool)
         case applicationData(fromClient: Bool)
@@ -36,6 +39,19 @@ struct TLSTrace {
         return data < finished
     }
 
+    var sawServerHello: Bool {
+        records.contains { if case .serverHello = $0 { true } else { false } }
+    }
+
+    var alpn: String? {
+        for record in records {
+            if case let .serverHello(alpn) = record {
+                return alpn
+            }
+        }
+        return nil
+    }
+
     var clientHelloExtensions: [UInt16]? {
         for record in records {
             if case let .clientHello(extensions) = record {
@@ -48,6 +64,11 @@ struct TLSTrace {
 
 /// A loopback TCP hop to `target` that notes the TLS records crossing it.
 final class TracingHop: @unchecked Sendable {
+    /// Each way: long enough that a client which waits for the host's
+    /// Finished cannot have its next record at the hop before the host's
+    /// ChangeCipherSpec, and one which does not always has.
+    static let hopDelay: TimeInterval = 0.05
+
     private let queue = DispatchQueue(label: "remote-harness.tracing-hop")
     private let target: NWEndpoint
     private let listener: NWListener
@@ -94,10 +115,12 @@ final class TracingHop: @unchecked Sendable {
             guard let self else { return }
             if let data, !data.isEmpty {
                 note(data, fromClient: fromClient)
-                to.send(content: data, completion: .contentProcessed { _ in })
+                queue.asyncAfter(deadline: .now() + Self.hopDelay) {
+                    to.send(content: data, completion: .contentProcessed { _ in })
+                }
             }
             if isComplete || error != nil {
-                to.cancel()
+                queue.asyncAfter(deadline: .now() + Self.hopDelay) { to.cancel() }
                 return
             }
             pump(from, to: to, fromClient: fromClient)
@@ -136,14 +159,28 @@ final class TracingHop: @unchecked Sendable {
             let body = Array(record[min(record.count, offset + 4) ..< min(record.count, offset + 4 + length)])
             offset += 4 + length
             switch type {
-            case 1: trace.records.append(.clientHello(extensions: Self.extensions(ofClientHello: body)))
+            case 1: trace.records.append(.clientHello(extensions: Self.extensions(ofClientHello: body).map(\.type)))
+            case 2: trace.records.append(.serverHello(alpn: Self.alpn(ofServerHello: body)))
             case 12: trace.records.append(.serverKeyExchange)
             default: trace.records.append(.other)
             }
         }
     }
 
-    private static func extensions(ofClientHello body: [UInt8]) -> [UInt16] {
+    private static func extensions(ofClientHello body: [UInt8]) -> [(type: UInt16, data: [UInt8])] {
+        extensions(of: body, isClientHello: true)
+    }
+
+    /// The protocol named in the ServerHello's ALPN extension (16).
+    private static func alpn(ofServerHello body: [UInt8]) -> String? {
+        // A list's length, then one name's: its length and bytes.
+        guard let data = extensions(of: body, isClientHello: false).first(where: { $0.type == 16 })?.data,
+              data.count >= 3, Int(data[2]) + 3 <= data.count
+        else { return nil }
+        return String(decoding: data[3 ..< 3 + Int(data[2])], as: UTF8.self)
+    }
+
+    private static func extensions(of body: [UInt8], isClientHello: Bool) -> [(type: UInt16, data: [UInt8])] {
         var offset = 2 + 32
         func byte() -> Int {
             defer { offset += 1 }
@@ -153,15 +190,21 @@ final class TracingHop: @unchecked Sendable {
             byte() << 8 | byte()
         }
         offset += byte() // session id
-        offset += short() // cipher suites
-        offset += byte() // compression methods
-        let end = min(body.count, offset + 2 + short())
-        var types: [UInt16] = []
-        while offset + 4 <= end {
-            types.append(UInt16(short()))
-            offset += short()
+        if isClientHello {
+            offset += short() // cipher suites
+            offset += byte() // compression methods
+        } else {
+            offset += 3 // the cipher suite, the compression method
         }
-        return types
+        let end = min(body.count, offset + 2 + short())
+        var found: [(type: UInt16, data: [UInt8])] = []
+        while offset + 4 <= end {
+            let type = UInt16(short())
+            let length = short()
+            found.append((type, Array(body[min(offset, body.count) ..< min(offset + length, body.count)])))
+            offset += length
+        }
+        return found
     }
 
     func stop() {
@@ -180,7 +223,7 @@ final class TracingHop: @unchecked Sendable {
 func falseStartTrace(
     clientFalseStart: Bool,
     listener listenerParameters: NWParameters,
-) -> (answered: Bool, alpn: String?, exportersMatch: Bool, trace: TLSTrace) {
+) -> (answered: Bool, exportersMatch: Bool, trace: TLSTrace) {
     let queue = DispatchQueue(label: "remote-harness.false-start")
     let key = RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)
     let listener = try! NWListener(using: listenerParameters, on: .any)
@@ -212,12 +255,8 @@ func falseStartTrace(
         queue: queue,
     )
     var answered = false
-    var alpn: String?
     var clientExporter: Data?
     frames.onReady = {
-        if let metadata = frames.connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata {
-            alpn = sec_protocol_metadata_get_negotiated_protocol(metadata.securityProtocolMetadata).map { String(cString: $0) }
-        }
         clientExporter = RemoteTLS.exporterSecret(of: frames.connection)
         // Sent the moment TLS says ready, as a link sends its hello.
         let hello = xpc_dictionary_create(nil, nil, 0)
@@ -228,7 +267,7 @@ func falseStartTrace(
     frames.start()
     _ = waitUntil { queue.sync { answered } }
     let result = queue.sync {
-        (answered, alpn, clientExporter != nil && clientExporter == serverExporter)
+        (answered, clientExporter != nil && clientExporter == serverExporter)
     }
     let trace = hop.recorded
     queue.sync {
@@ -237,7 +276,7 @@ func falseStartTrace(
         listener.cancel()
     }
     hop.stop()
-    return (result.0, result.1, result.2, trace)
+    return (result.0, result.1, trace)
 }
 
 func checkFalseStart() {
@@ -250,21 +289,21 @@ func checkFalseStart() {
     print("tls false start: an app's link and a host after 1.7.0 (462)")
     let both = falseStartTrace(clientFalseStart: true, listener: RemoteTLS.listenerParameters(keys: keys))
     check(both.answered && both.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
-    check(both.alpn == RemoteTLS.applicationProtocol, "they agree on \(RemoteTLS.applicationProtocol)")
+    check(both.trace.alpn == RemoteTLS.applicationProtocol, "they agree on \(RemoteTLS.applicationProtocol)")
     check(both.trace.isFull, "in a full handshake")
     check(both.trace.clientDataBeforeServerFinished, "and the first frame leaves with the client's Finished, a round trip sooner")
 
     print("tls false start: an app's link and a host as 1.7.0 (462)")
     let oldHost = falseStartTrace(clientFalseStart: true, listener: RemoteTLS.parameters(keys: keys))
     check(oldHost.answered && oldHost.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
-    check(oldHost.alpn == nil, "nothing is agreed")
+    check(oldHost.trace.sawServerHello && oldHost.trace.alpn == nil, "nothing is agreed")
     check(oldHost.trace.isFull, "in a full handshake")
     check(!oldHost.trace.clientDataBeforeServerFinished, "and the client waits for the host's Finished, as it always did")
 
     print("tls false start: a client as 1.7.0 (462) and a host after it")
     let oldClient = falseStartTrace(clientFalseStart: false, listener: RemoteTLS.listenerParameters(keys: keys))
     check(oldClient.answered && oldClient.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
-    check(oldClient.alpn == nil, "nothing is agreed")
+    check(oldClient.trace.sawServerHello && oldClient.trace.alpn == nil, "nothing is agreed")
     check(!oldClient.trace.clientDataBeforeServerFinished, "and the client waits for the host's Finished")
 
     print("tls false start: what a host as 1.7.0 (462) sees from each client")
