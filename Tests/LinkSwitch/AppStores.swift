@@ -44,6 +44,7 @@ enum NetworkPathWatcher {
     static let pathDidChange = Notification.Name("link-switch.network-path-changed")
     static let isSatisfiedKey = "isSatisfied"
     static let isExpensiveKey = "isExpensive"
+    static let network: String? = "link-switch"
 }
 
 /// The paired host and where it listens; set before a link is made.
@@ -53,6 +54,11 @@ enum LoopbackHost {
 }
 
 enum PairedRemoteHostStore {
+    /// Where `RemotePathMemory` keeps its file: the harness's own, removed
+    /// as it ends.
+    static let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("link-switch-\(getpid())", isDirectory: true)
+
     static func host(id: String) -> PairedRemoteHost? {
         LoopbackHost.paired.flatMap { $0.id == id ? $0 : nil }
     }
