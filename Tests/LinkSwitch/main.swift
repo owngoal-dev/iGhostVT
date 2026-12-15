@@ -685,6 +685,8 @@ do {
     host.stop()
 }
 
+runPathRaceCases()
+
 if failures == 0 {
     print("link-switch: all passed")
 } else {
