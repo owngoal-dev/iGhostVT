@@ -69,6 +69,10 @@ enum LoopbackHost {
 }
 
 enum PairedRemoteHostStore {
+    static let didChange = Notification.Name("link-switch.paired-hosts-changed")
+    /// How often a host was noted as reached.
+    static let reached = Locked(0)
+
     /// Where `RemotePathMemory` keeps its file: the harness's own, removed
     /// as it ends.
     static let directory = FileManager.default.temporaryDirectory
@@ -78,7 +82,9 @@ enum PairedRemoteHostStore {
         LoopbackHost.paired.flatMap { $0.id == id ? $0 : nil }
     }
 
-    static func noteReached(_: NWConnection, forHostID _: String, viaRelay _: Bool) {}
+    static func noteReached(_: NWConnection, forHostID _: String, viaRelay _: Bool) {
+        reached.mutate { $0 += 1 }
+    }
 }
 
 enum RemoteHostDirectory {
@@ -100,6 +106,7 @@ enum RemoteHostVersions {
 
 /// Set by a case that starts a tab on the relay.
 enum RelayConfigurationStore {
+    static let didChange = Notification.Name("link-switch.relay-changed")
     nonisolated(unsafe) static var current: RelayConfiguration?
 }
 

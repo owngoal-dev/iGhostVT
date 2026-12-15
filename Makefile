@@ -410,6 +410,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
@@ -427,6 +428,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$$harness_dir/RemoteAccess.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/App" -name '*.swift' ! -name RemoteAccess.swift | sort) \
 		-o "$$harness_dir/path-memory" && \

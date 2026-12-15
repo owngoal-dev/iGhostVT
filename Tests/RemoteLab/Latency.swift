@@ -6,7 +6,7 @@ import Network
 //                    (--direct HOST:PORT | --service NAME | --relay FILE [--via HOST:PORT])
 //                    [--measure LIST] [--rtt MS] [--runs N] [--tabs N] [--keys N]
 //                    [--cut S] [--session SID] [--pipeline 0|1] [--compress 0|1]
-//                    [--false-start 0|1]
+//                    [--false-start 0|1] [--spare 0|1]
 //                    [--flood S] [--bulk MIB]
 //
 // What a person waits for on one path to the host, each timed `--runs`
@@ -46,8 +46,13 @@ import Network
 // session, detached after the last run, instead of a shell of its own.
 // `--pipeline 0` attaches only after the hello's answer; `--compress 0`
 // does not offer compression; `--false-start 0` offers no ALPN, so TLS
-// never False Starts, as with a host on 1.7.0 (462). Every measure ends
-// with a `SUMMARY` line.
+// never False Starts, as with a host on 1.7.0 (462). `--spare 1` times
+// `tab`, `reattach` and `tabs` as the app does with a spare connection
+// (`RemoteSpareLinks`): the link a run needs was dialled ahead, through
+// TLS and a hello marked `spare`, and is taken when the clock starts, with
+// a ping whose answer counts as the hello's — one per host, so of `tabs`
+// only the first has it — and the next is dialled behind it. Every measure
+// ends with a `SUMMARY` line.
 // Sessions it opens it closes, none sooner than `adoptionGrace`: as it
 // goes, and through `Ledger` whatever is left at the end, after a failure,
 // or on Ctrl-C; a session it could not close fails the run.
@@ -84,6 +89,7 @@ private let adoptionGrace: TimeInterval = 2
 private let roundTrip = Double(options["rtt"] ?? "0") ?? 0
 private let compress = options["compress"] != "0"
 private let pipeline = options["pipeline"] != "0"
+private let usesSpare = options["spare"] == "1"
 private nonisolated(unsafe) var shaper: Shaper?
 
 /// What the client dials: the path, or the shaper in front of it.
@@ -207,7 +213,7 @@ private final class OutputWatch: @unchecked Sendable {
 private final class TimedLink {
     let device: LabDevice
     let link: LabLink
-    let start: DispatchTime
+    private(set) var start: DispatchTime
     let output = OutputWatch()
     private(set) var ready = 0.0
     private(set) var hello = 0.0
@@ -245,12 +251,17 @@ private final class TimedLink {
     }
 
     /// TLS and the hello answered, or nil.
-    static func connect(_ device: LabDevice, to endpoint: NWEndpoint = dialled, start: DispatchTime = .now()) -> TimedLink? {
+    static func connect(
+        _ device: LabDevice,
+        to endpoint: NWEndpoint = dialled,
+        start: DispatchTime = .now(),
+        asSpare: Bool = false,
+    ) -> TimedLink? {
         guard let timed = open(device, to: endpoint, start: start) else {
             say("TLS did not come up")
             return nil
         }
-        let answer = timed.sendHello()
+        let answer = timed.sendHello(asSpare: asSpare)
         guard timed.helloAnswered(answer) else {
             timed.close()
             return nil
@@ -258,9 +269,21 @@ private final class TimedLink {
         return timed
     }
 
+    /// Taken as a spare: what a run times starts now, TLS and the hello
+    /// long since done. The app asks for a sign of life, which stands for
+    /// the hello's answer.
+    func taken(at moment: DispatchTime) -> Answer {
+        start = moment
+        ready = 0
+        return ask(message(.ping))
+    }
+
     /// The hello as `RemoteDaemonLink` sends it.
-    func sendHello() -> Answer {
+    func sendHello(asSpare: Bool = false) -> Answer {
         let hello = message(.hello)
+        if asSpare {
+            xpc_dictionary_set_bool(hello, iGhostVTWireKey.spare, true)
+        }
         if let exporter = RemoteTLS.exporterSecret(of: link.frames.connection) {
             xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceID, device.deviceID)
             xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceName, "Remote Lab")
@@ -501,6 +524,55 @@ private func sessionID(of reply: xpc_object_t) -> UInt64 {
 
 // MARK: - Measures
 
+/// `--spare 1`: the one spare, dialled ahead as the app's
+/// `RemoteSpareLinks` dials one.
+private enum Spare {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var next: TimedLink?
+    private nonisolated(unsafe) static var dialling: Thread?
+    private static let dialled = DispatchSemaphore(value: 0)
+
+    /// The spare, once it is through (outside any clock), and the next
+    /// dialled behind it.
+    static func take() -> TimedLink? {
+        let isDialling = lock.withLock { dialling != nil }
+        if isDialling {
+            dialled.wait()
+        }
+        let spare = lock.withLock { () -> TimedLink? in
+            defer { next = nil }
+            return next
+        } ?? TimedLink.connect(loadedDevice, asSpare: true)
+        guard let spare else { return nil }
+        dialNext()
+        return spare
+    }
+
+    private static func dialNext() {
+        let thread = Thread {
+            let spare = TimedLink.connect(loadedDevice, asSpare: true)
+            lock.withLock {
+                next = spare
+                dialling = nil
+            }
+            dialled.signal()
+        }
+        lock.withLock { dialling = thread }
+        thread.start()
+    }
+
+    static func close() {
+        let isDialling = lock.withLock { dialling != nil }
+        if isDialling {
+            dialled.wait()
+        }
+        lock.withLock { () -> TimedLink? in
+            defer { next = nil }
+            return next
+        }?.close()
+    }
+}
+
 private func measureConnect(runs: Int) -> Bool {
     var ready: [Double] = []
     var hello: [Double] = []
@@ -522,7 +594,11 @@ private func measureTab(runs: Int) -> Bool {
     var shown: [Double] = []
     var shellStart: [Double] = []
     for run in 1 ... runs {
-        guard let timed = TimedLink.connect(loadedDevice) else { return false }
+        guard let timed = usesSpare ? Spare.take() : TimedLink.connect(loadedDevice) else { return false }
+        if usesSpare, !timed.helloAnswered(timed.taken(at: .now())) {
+            timed.close()
+            return false
+        }
         let asked = DispatchTime.now()
         let answer = timed.openSession()
         guard let reply = answer.success(within: 30) else {
@@ -586,11 +662,12 @@ private func measureReattach(runs: Int) -> Bool {
     var replay = 0
     var wire: UInt64 = 0
     for run in 1 ... runs {
-        guard let timed = TimedLink.open(loadedDevice) else {
+        let spare = usesSpare ? Spare.take() : nil
+        guard let timed = spare ?? TimedLink.open(loadedDevice) else {
             say("TLS did not come up")
             return false
         }
-        let helloAnswer = timed.sendHello()
+        let helloAnswer = spare?.taken(at: .now()) ?? timed.sendHello()
         var attachAnswer = pipeline ? timed.attach(session) : nil
         guard timed.helloAnswered(helloAnswer) else {
             timed.close()
@@ -649,12 +726,16 @@ private func measureTabs(runs: Int, count: Int) -> Bool {
         let go = DispatchSemaphore(value: 0)
         let group = DispatchGroup()
         let start = Moment()
-        for tab in tabs {
+        let spare = usesSpare ? Spare.take() : nil
+        for (index, tab) in tabs.enumerated() {
             group.enter()
             Thread.detachNewThread {
                 defer { group.leave() }
                 go.wait()
-                guard let timed = TimedLink.connect(loadedDevice, start: start.at) else { return }
+                guard let timed = index == 0 && spare != nil ? spare : TimedLink.connect(loadedDevice, start: start.at) else { return }
+                if timed === spare {
+                    guard timed.helloAnswered(timed.taken(at: start.at)) else { return }
+                }
                 tab.timed = timed
                 tab.hello = timed.hello
                 let asked = DispatchTime.now()
@@ -1006,7 +1087,7 @@ func runLatency() -> Int32 {
         shaper = added
     }
     settleOnInterrupt()
-    say("latency: \(label) version \(wireVersion) pipeline \(pipeline ? 1 : 0) compress \(compress ? 1 : 0)")
+    say("latency: \(label) version \(wireVersion) pipeline \(pipeline ? 1 : 0) compress \(compress ? 1 : 0) spare \(usesSpare ? 1 : 0)")
     var status: Int32 = 0
     for measure in measures {
         let ok: Bool
@@ -1028,6 +1109,9 @@ func runLatency() -> Int32 {
             status = 1
             break
         }
+    }
+    if usesSpare {
+        Spare.close()
     }
     if !Ledger.settle() {
         status = 1

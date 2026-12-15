@@ -134,6 +134,11 @@ enum DaemonEndpoint: Sendable, Equatable {
         return false
     }
 
+    var remoteHostID: String? {
+        guard case let .remote(hostID) = self else { return nil }
+        return hostID
+    }
+
     var remoteHostName: String? {
         guard case let .remote(hostID) = self else { return nil }
         return PairedRemoteHostStore.host(id: hostID)?.displayName
@@ -151,7 +156,8 @@ enum DaemonEndpoint: Sendable, Equatable {
         }
     }
 
-    /// Runs a one-shot `hello` + `operation` request over a fresh link.
+    /// Runs a one-shot `hello` + `operation` request over a fresh link, or
+    /// a session list over the host's spare (`RemoteSpareLinks`).
     func request<Value: Sendable>(
         _ operation: iGhostVTOperation,
         queueLabel: String = "wiki.qaq.ighostvt.client.request",
@@ -164,6 +170,52 @@ enum DaemonEndpoint: Sendable, Equatable {
         let message = XPCWire.message(operation)
         configure(message)
         let box = XPCBox(message)
+        // The session list goes over the host's spare, which is through
+        // the hello already; over a link of its own too if the spare fails
+        // it, or is slow enough to have died unnoticed.
+        guard operation == .listSessions, let hostID = remoteHostID,
+              let spare = RemoteSpareLinks.borrow(hostID: hostID)
+        else {
+            oneShot(box, queueLabel: queueLabel, timeout: timeout, onHelloFailure: onHelloFailure, decode: decode, completion: completion)
+            return
+        }
+        let finished = FinishOnce<Value?>(completion)
+        let asked = Date()
+        let askAnew = FinishOnce<Void> {
+            oneShot(
+                box,
+                queueLabel: queueLabel,
+                timeout: timeout - Date().timeIntervalSince(asked),
+                onHelloFailure: onHelloFailure,
+                decode: decode,
+            ) {
+                finished.finish($0)
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + RemoteSpareLinks.borrowLimit) {
+            if !finished.isFinished {
+                RemoteSpareLinks.discard(spare, hostID: hostID)
+                askAnew.finish(())
+            }
+        }
+        spare.send(box.object) { reply in
+            if XPCWire.replyCode(of: reply) == .success {
+                spare.noteReached()
+                finished.finish(decode(reply))
+            } else {
+                askAnew.finish(())
+            }
+        }
+    }
+
+    private func oneShot<Value: Sendable>(
+        _ box: XPCBox,
+        queueLabel: String,
+        timeout: TimeInterval,
+        onHelloFailure: (@Sendable (xpc_object_t) -> Value?)?,
+        decode: @escaping @Sendable (xpc_object_t) -> Value?,
+        completion: @escaping @Sendable (Value?) -> Void,
+    ) {
         let queue = DispatchQueue(label: queueLabel, qos: .userInitiated)
         let finished = FinishOnce<Value?>(completion)
         guard let link = makeLink(queue: queue) else {
@@ -235,6 +287,10 @@ private final class FinishOnce<Value>: @unchecked Sendable {
         guard let completion else { return false }
         completion(value)
         return true
+    }
+
+    var isFinished: Bool {
+        lock.withLock { completion == nil }
     }
 }
 
@@ -314,7 +370,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private let host: PairedRemoteHost
     private let queue: DispatchQueue
     private var frames: RemoteFrameConnection?
-    private var isViaRelay = false
+    /// The path `frames` took; nil until one is chosen.
+    private var path: Path?
+    private var isViaRelay: Bool {
+        path?.isRelay == true
+    }
     private var handler: (@Sendable (DaemonLinkEvent) -> Void)?
     private var pendingReplies: [UInt64: @Sendable (xpc_object_t) -> Void] = [:]
     private var nextTag: UInt64 = 1
@@ -425,6 +485,15 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// Set on a replacement while it stands by: told once when it is ready
     /// (true) or gone (false).
     private var standbyObserver: ((Bool) -> Void)?
+    /// A spare's (`makeSpare`): its connection, and the host's answer to
+    /// the hello it said there, which answers its owner's in turn. Nil once
+    /// that connection closed, or the owner was offered what a spare may
+    /// have missed (`offerBetterConnections`).
+    private var spare: (frames: RemoteFrameConnection, helloReply: xpc_object_t)?
+    /// What a spare its owner has taken gets before another path is dialled
+    /// beside it.
+    private static let spareHeadStart: TimeInterval = 0.3
+    private var isHeartbeating = false
 
     // Moving to a better connection (`offerBetterConnections`). All
     // confined to `queue`.
@@ -449,8 +518,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     /// How long a direct connection dialled to move to has to get through.
     private static let upgradeAnswerLimit: TimeInterval = 3
-    /// Between tries to move.
-    private static let upgradeInterval: TimeInterval = 30
+    /// Between tries to move. Settable for tests.
+    nonisolated(unsafe) static var upgradeInterval: TimeInterval = 30
 
     init?(hostID: String, queue: DispatchQueue, dialsReplacement: Bool = false) {
         guard let host = PairedRemoteHostStore.host(id: hostID) else { return nil }
@@ -492,10 +561,35 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             // owner's hello with the empty reply of a dead link.
             isStandingBy = false
             standbyObserver = nil
-            if frames != nil, !isFinished {
+            if spare != nil {
+                raceFromSpare()
+            } else if frames != nil, !isFinished {
                 lastHeard = Date()
                 watch()
             }
+        }
+    }
+
+    /// A spare has its owner. Its connection may have died with nothing to
+    /// say so, and its hello was answered long ago: so it is the race's
+    /// first candidate rather than having won it. A ping goes out where its
+    /// hello would (`askCandidates`), and if the host does not answer,
+    /// another path is asked as beside any candidate.
+    private func raceFromSpare() {
+        guard !isFinished, let spare, let path else { return }
+        frames = nil
+        isReady = false
+        network = RemotePathMemory.network
+        (untried, isRelayLed) = Self.plan(hostID: hostID, host: host, network: network)
+        // Direct was through a while ago: that a spare died says nothing of
+        // it now.
+        directAttempt = nil
+        attempts = [spare.frames]
+        attemptReady(spare.frames, path: path)
+        let generation = launchGeneration
+        queue.asyncAfter(deadline: .now() + Self.spareHeadStart) { [weak self] in
+            guard let self, generation == launchGeneration else { return }
+            launchNext()
         }
     }
 
@@ -649,7 +743,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                 guard candidate.sentCount < count else { break }
                 let item = queuedBeforeReady[candidate.sentCount]
                 candidate.sentCount += 1
-                transmit(item.message, tag: item.tag, over: candidate.frames)
+                if candidate.frames === spare?.frames, Self.isHello(item.message) {
+                    // Said already: the host is asked for a sign of life.
+                    ping(over: candidate.frames)
+                } else {
+                    transmit(item.message, tag: item.tag, over: candidate.frames)
+                }
             }
         }
     }
@@ -687,14 +786,18 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private func commit(_ winner: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
         frames = winner
-        isViaRelay = path.isRelay
+        self.path = path
         if isReceivingPaused {
             winner.setReceivingPaused(true)
         }
-        if path.isRelay, let first = candidates.first, !first.path.isRelay {
+        if path.isRelay, let first = candidates.first, first.frames === directAttempt {
             // It had the host to itself, and the relay answered first.
             isDirectBeaten = true
         }
+        if let spare, spare.frames !== winner {
+            self.spare = nil
+        }
+        let ownersHello = spare == nil ? nil : queuedBeforeReady.first { Self.isHello($0.message) }
         untried.removeAll()
         for attempt in attempts where attempt !== winner {
             attempt.onClosed = nil
@@ -721,12 +824,19 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         } else {
             watch()
         }
+        if let spare, let ownersHello {
+            pendingReplies.removeValue(forKey: ownersHello.tag)?(xpc_copy(spare.helloReply) ?? spare.helloReply)
+        }
+    }
+
+    private static func isHello(_ message: xpc_object_t) -> Bool {
+        xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.hello.rawValue
     }
 
     /// Starts what a link does once its owner has it: the heartbeat, and
     /// watching the network change under it.
     private func watch() {
-        heartbeat()
+        startHeartbeat()
         watchNetwork()
         // The connection's own word, at once and undebounced: its route
         // went away (Wi-Fi off, the VPN it ran through down), or its path
@@ -799,6 +909,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         if let candidate, candidate.sentCount > 1 {
             leftAttachBehind = true
         }
+        if attempt === spare?.frames {
+            spare = nil
+        }
         AppLog.info(
             .transport,
             "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed\(candidate == nil ? "" : " before the host answered"): \(reason)",
@@ -846,12 +959,18 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             }
             let tag = nextTag
             nextTag &+= 1
-            if xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.hello.rawValue {
+            if Self.isHello(message) {
+                // Heard from since it was taken, so as good as just said.
+                if let spare, isReady {
+                    reply(xpc_copy(spare.helloReply) ?? spare.helloReply)
+                    return
+                }
                 // Every link says hello — a tab's, a menu's, an update's —
                 // and its answer says what the host runs.
                 let hostID = hostID
                 pendingReplies[tag] = { answer in
                     RemoteHostVersions.note(answer, fromHostID: hostID)
+                    RemoteSpareLinks.noteHello(answer, fromHostID: hostID)
                     reply(answer)
                 }
             } else {
@@ -900,7 +1019,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     private func transmit(_ message: xpc_object_t, tag: UInt64, over frames: RemoteFrameConnection) {
         lastSent = Date()
-        if xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.hello.rawValue {
+        if Self.isHello(message) {
             guard let exporter = Self.exporterSecret(frames.connection) else {
                 frames.close(reason: "no exporter secret")
                 return
@@ -918,10 +1037,21 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
+    private func startHeartbeat() {
+        guard !isHeartbeating else { return }
+        isHeartbeating = true
+        heartbeat()
+    }
+
     /// Pings links quiet in either direction and drops links silent past `linkReplyLimit`.
     private func heartbeat() {
         queue.asyncAfter(deadline: .now() + RemoteAccess.linkPingInterval / 3) { [weak self] in
-            guard let self, !isFinished, let frames else { return }
+            guard let self, !isFinished else { return }
+            // A spare just taken has none until the host answers.
+            guard let frames else {
+                heartbeat()
+                return
+            }
             let quiet = Date().timeIntervalSince(lastHeard)
             if quiet > RemoteAccess.linkReplyLimit {
                 AppLog.info(.transport, "remote link to \(host.name): nothing from the host in \(Int(quiet)) s")
@@ -1111,6 +1241,50 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         fresh.dial()
     }
 
+    /// A spare for `RemoteSpareLinks`: dialled as a replacement is, it
+    /// then says a hello marked `spare` — so a host does not count it as a
+    /// device connected until it is used — and keeps the connection with
+    /// the heartbeat's pings until an owner activates it. `onChange` is
+    /// told, on `queue`, once the host answered (true), and once if it
+    /// fails or is lost before an owner has it (false).
+    static func makeSpare(
+        hostID: String,
+        queue: DispatchQueue,
+        onChange: @escaping @Sendable (RemoteDaemonLink, Bool) -> Void,
+    ) -> RemoteDaemonLink? {
+        guard let spare = RemoteDaemonLink(hostID: hostID, queue: queue, dialsReplacement: true) else { return nil }
+        queue.async {
+            spare.isStandingBy = true
+            spare.standbyObserver = { [weak spare] isThrough in
+                if !isThrough, let spare {
+                    onChange(spare, false)
+                }
+            }
+            spare.dial()
+            let hello = XPCWire.message(.hello)
+            xpc_dictionary_set_bool(hello, iGhostVTWireKey.spare, true)
+            let tag = spare.nextTag
+            spare.nextTag &+= 1
+            spare.pendingReplies[tag] = { [weak spare] answer in
+                guard let spare, !spare.isFinished else { return }
+                RemoteHostVersions.note(answer, fromHostID: hostID)
+                RemoteSpareLinks.noteHello(answer, fromHostID: hostID)
+                guard XPCWire.replyCode(of: answer) == .success else {
+                    spare.finish(lost: true)
+                    return
+                }
+                guard let frames = spare.frames else { return }
+                spare.spare = (frames, answer)
+                spare.startHeartbeat()
+                if spare.isStandingBy {
+                    onChange(spare, true)
+                }
+            }
+            spare.enqueue(hello, tag: tag)
+        }
+        return spare
+    }
+
     private func dropReplacement() {
         guard let replacement else { return }
         self.replacement = nil
@@ -1137,8 +1311,36 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         queue.async { [self] in
             guard dialsReplacement, !isFinished else { return }
             betterConnectionOffer = moveOver
+            // Dialled a while ago, and told nothing since of a better way
+            // to the host: looked for once, where a link dialled now would.
+            if spare != nil {
+                spare = nil
+                wantUpgrade("a spare was dialled before it was needed")
+            }
         }
     }
+
+    /// Read on `queue`: whether a spare is worth its owner's time. One not
+    /// heard from lately, though the heartbeat asks, is dead for all anyone
+    /// knows.
+    var isFitSpare: Bool {
+        isLive && isHostStillPaired && Date().timeIntervalSince(lastHeard) < Self.spareQuietLimit
+    }
+
+    /// With the key this link proves itself with.
+    var isHostStillPaired: Bool {
+        PairedRemoteHostStore.host(id: hostID)?.deviceKey == host.deviceKey
+    }
+
+    /// Called on `queue`: a spare's host answered a request of no owner's,
+    /// as it would have on a connection of its own.
+    func noteReached() {
+        guard let frames else { return }
+        PairedRemoteHostStore.noteReached(frames.connection, forHostID: hostID, viaRelay: isViaRelay)
+    }
+
+    /// Two of the heartbeat's pings. Settable for tests.
+    nonisolated(unsafe) static var spareQuietLimit = RemoteAccess.linkPingInterval * 2
 
     /// Relayed, or on an expensive or constrained (Low Data Mode) network.
     private var isOnCostlyPath: Bool {

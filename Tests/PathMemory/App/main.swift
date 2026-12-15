@@ -446,6 +446,31 @@ do {
     bonjour.stop()
 }
 
+// Dialled when direct did not answer; it does by the time the spare has an
+// owner, and Bonjour, as behind a VPN, says nothing of it.
+print("path-memory: a relayed spare, and direct answers at the last address by the time it is used")
+do {
+    forget()
+    Lab.paired = pairedHost(lastAddress: "127.0.0.1")
+    let isThrough = Locked(false)
+    let queue = DispatchQueue(label: "path-memory.spare")
+    let spare = RemoteDaemonLink.makeSpare(hostID: hostID, queue: queue) { _, isAnswered in isThrough.value = isAnswered }!
+    check(waitUntil(3) { isThrough.value }, "the spare is through the relay")
+    let back = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    let answered = Locked(false)
+    let offered = Locked(false)
+    spare.activate { _ in }
+    spare.send(XPCWire.message(.hello)) { reply in
+        answered.value = XPCWire.validReplyCode(of: reply) == .success
+        spare.offerBetterConnections { offered.value = true }
+    }
+    check(waitUntil(3) { answered.value }, "its owner's hello is answered")
+    check(waitUntil(3) { offered.value } && back.acceptedAt.count == 1, "and direct is offered")
+    spare.cancel()
+    back.stop()
+    Lab.paired = host
+}
+
 print("path-memory: no network reported yet")
 do {
     forget()

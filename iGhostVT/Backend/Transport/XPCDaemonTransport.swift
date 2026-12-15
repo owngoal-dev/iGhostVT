@@ -5,11 +5,9 @@ import Foundation
 
 /// Terminal I/O transport backed by `ighostvtd` (local XPC or remote TLS via `DaemonEndpoint`).
 final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
-    private let queue = DispatchQueue(
-        label: "wiki.qaq.ighostvt.client.xpc",
-        qos: .userInitiated,
-        autoreleaseFrequency: .workItem,
-    )
+    /// A spare's (`RemoteSpareLinks`), when this transport took one: a
+    /// link delivers on its queue, which must be this one.
+    private let queue: DispatchQueue
     private let lock = NSLock()
     let endpoint: DaemonEndpoint
     private var connection: DaemonLink?
@@ -87,6 +85,16 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         self.endpoint = endpoint
         self.reopensLostSession = reopensLostSession
         self.outputPosition = outputPosition
+        if let hostID = endpoint.remoteHostID {
+            RemoteSpareLinks.use(hostID: hostID)
+        }
+        let spare = endpoint.remoteHostID.flatMap { RemoteSpareLinks.take(hostID: $0) }
+        self.spare = spare?.link
+        queue = spare?.queue ?? DispatchQueue(
+            label: "wiki.qaq.ighostvt.client.xpc",
+            qos: .userInitiated,
+            autoreleaseFrequency: .workItem,
+        )
         // Local shell paths do not apply on a remote host.
         let trimmed = endpoint.isRemote ? nil : shellPath?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.shellPath = (trimmed?.isEmpty ?? true) ? nil : trimmed
@@ -96,9 +104,13 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     deinit {
-        let (connection, standby) = lock.withLock { (self.connection, self.standby) }
+        let (connection, standby, spare) = lock.withLock { (self.connection, self.standby, self.spare) }
         connection?.cancel()
         standby?.cancel()
+        spare?.cancel()
+        if let hostID = endpoint.remoteHostID {
+            RemoteSpareLinks.release(hostID: hostID)
+        }
         move?.from.cancel()
         move?.to.cancel()
     }
@@ -438,6 +450,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// (`DaemonLink.takeReplacement()`); the next `connect` reattaches over
     /// it. Under `lock`.
     private var standby: DaemonLink?
+    /// The spare taken at init, through TLS and the hello; the first
+    /// `connect` goes over it if it is still fit. Under `lock`.
+    private var spare: RemoteDaemonLink?
 
     var canReconnectInPlace: Bool {
         lock.withLock { connection == nil && standby != nil }
@@ -455,11 +470,19 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     private func establish() {
-        let standby = lock.withLock { () -> DaemonLink? in
-            defer { self.standby = nil }
-            return self.standby
+        let (standby, spare) = lock.withLock { () -> (DaemonLink?, RemoteDaemonLink?) in
+            defer {
+                self.standby = nil
+                self.spare = nil
+            }
+            return (self.standby, self.spare)
         }
-        guard let connection = standby ?? endpoint.makeLink(queue: queue, dialsReplacement: endpoint.isRemote) else {
+        // Only the first connect has a spare, and it has no standby.
+        let dialled: DaemonLink? = spare?.isFitSpare == true ? spare : standby
+        if let spare, dialled !== spare {
+            spare.cancel()
+        }
+        guard let connection = dialled ?? endpoint.makeLink(queue: queue, dialsReplacement: endpoint.isRemote) else {
             emit(.state(.disconnected(
                 reason: endpoint.isRemote
                     ? String(localized: "This device is no longer paired. Pair it again in Settings.")
