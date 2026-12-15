@@ -21,6 +21,7 @@ func check(_ condition: Bool, _ description: String) {
     } else {
         failures += 1
         print("  FAIL \(description)")
+        AppLog.printKept()
     }
 }
 
@@ -375,6 +376,18 @@ do {
 // second listener on the same host whose frames each take 30 ms, so a
 // keystroke still on its way over it would land after a careless move.
 
+// How soon a step of a move happens is up to the machine: a loaded runner is
+// hundreds of milliseconds late at times. So a step that has to follow another
+// waits until that one is seen, not for a delay, and these bound the wait.
+
+/// For the attach to arrive over the direct connection: the transport gives
+/// direct 3 s to be through and the old connection 3 s to confirm, and the
+/// runner is given one.
+let moveLimit: TimeInterval = 7
+/// For what follows at once: short of the attach's 5 s, so that what only
+/// running out of time brings about is not taken for it.
+let promptly: TimeInterval = 3
+
 /// Starts a tab on the relay — no direct address known yet — typing while
 /// the session prints.
 func relayedTab(_ host: SessionHost) -> (tab: Tab, isPrinting: Locked<Bool>) {
@@ -382,7 +395,7 @@ func relayedTab(_ host: SessionHost) -> (tab: Tab, isPrinting: Locked<Bool>) {
     RelayConfigurationStore.current = relayConfiguration(to: host.relayEndpoint)
     let tab = Tab(sessionID: host.sessionID)
     tab.transport.connect(takingOver: false)
-    precondition(waitUntil(5) { tab.isConnected }, "the tab connects over the relay")
+    precondition(waitUntil(moveLimit) { tab.isConnected }, "the tab connects over the relay")
     precondition(host.read { $0.holder?.isRelayed == true }, "through the relay")
     tab.startTyping()
     let isPrinting = keepPrinting(host)
@@ -394,13 +407,37 @@ func relayedTab(_ host: SessionHost) -> (tab: Tab, isPrinting: Locked<Bool>) {
 func checkNothingLost(_ tab: Tab, _ host: SessionHost, isPrinting: Locked<Bool>) {
     tab.stopTyping()
     isPrinting.value = false
-    let isTypedIn = waitUntil(3) { host.read { $0.input } == tab.typed.value }
-    let isShown = waitUntil(3) { tab.shown.value == host.read { $0.output } }
+    let isTypedIn = waitUntil(promptly) { host.read { $0.input } == tab.typed.value }
+    let isShown = waitUntil(promptly) { tab.shown.value == host.read { $0.output } }
     print("        \(tab.typed.value.count) bytes typed, \(host.read { $0.output.count }) printed")
     check(isTypedIn, "every keystroke reached the session once, in order")
     check(host.read { $0.refusedWrites } == 0, "none was refused for arriving after the session moved")
     check(isShown, "the tab shows every byte the session printed, once, in order")
     check(tab.states.value == [.connecting, .connected], "with no reconnect the tab would show")
+}
+
+/// Waits for the session to move, and checks that it went once the old
+/// connection confirmed, not because some limit ran out.
+@discardableResult
+func checkMoves(_ host: SessionHost) -> Bool {
+    let isMoved = waitUntil(moveLimit) { host.read { $0.holder?.isRelayed == false } }
+    check(isMoved, "the session moves to the direct connection")
+    let took = host.read { host in
+        host.holder.flatMap { holder in host.attachedAt?.timeIntervalSince(holder.connectedAt) }
+    }
+    check(isMoved && took.map { $0 < promptly } == true, "soon after that is there")
+    return isMoved
+}
+
+/// Waits for the tab's attach to be out on the direct connection of a host
+/// that holds it, then for the tab to stop reading: the old connection's
+/// output still shows, and the next of it stops the tab. A pause any sooner
+/// would leave the old connection's confirmation unread, and the session
+/// would rightly stay.
+func pauseWithAttachOut(_ tab: Tab, _ host: SessionHost) -> Bool {
+    guard waitUntil(moveLimit, { host.read { $0.isHoldingAttach } }) else { return false }
+    tab.pauseAtNextOutput()
+    return waitUntil(promptly) { tab.isPaused.value }
 }
 
 print("link-switch: a relayed tab moves direct when Bonjour finds the host")
@@ -414,15 +451,13 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    let moved = waitUntil(3) { host.read { $0.holder?.isRelayed == false } }
-    check(moved, "the session moves to the direct connection")
-    if moved, let at = host.read({ $0.attachedAt }) {
+    if checkMoves(host), let at = host.read({ $0.attachedAt }) {
         print("        attached direct \(milliseconds(at.timeIntervalSince(found))) after the host was found")
     }
     Thread.sleep(forTimeInterval: 0.3)
     checkNothingLost(tab, host, isPrinting: isPrinting)
     check(host.read { $0.clients.count } == 2, "over one direct connection")
-    check(host.read { $0.clients[0].isClosed }, "and the relayed one is closed")
+    check(waitUntil(promptly) { host.read { $0.clients[0].isClosed } }, "and the relayed one is closed")
     check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct counts as answering")
     tab.transport.disconnect()
     host.stop()
@@ -439,9 +474,7 @@ do {
         object: nil,
         userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
     )
-    let moved = waitUntil(3) { host.read { $0.holder?.isRelayed == false } }
-    check(moved, "the session moves to the direct connection")
-    if moved, let at = host.read({ $0.attachedAt }) {
+    if checkMoves(host), let at = host.read({ $0.attachedAt }) {
         print("        attached direct \(milliseconds(at.timeIntervalSince(changed))) after the change")
     }
     let (asked, dialled) = host.read { host in
@@ -470,7 +503,7 @@ do {
         )
     }
     hostFound()
-    check(waitUntil(1) { silent.count == 1 }, "the tab tries direct")
+    check(waitUntil(promptly) { silent.count == 1 }, "the tab tries direct")
     check(waitUntil(4) { silent.closedCount == 1 }, "and gives the try up")
     print("        after \(milliseconds(Date().timeIntervalSince(found)))")
     check(Date().timeIntervalSince(found) >= 2.9, "not before 3 s")
@@ -499,14 +532,14 @@ do {
     let host = SessionHost(relayDelay: 0.03)
     let (tab, isPrinting) = relayedTab(host)
     let isFlooding = keepPrinting(host, chunk: 16 * 1024, every: 0.001)
-    Thread.sleep(forTimeInterval: 0.3)
+    check(waitUntil(moveLimit) { tab.shown.value.count > 256 * 1024 }, "the tab shows heavy output")
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    Thread.sleep(forTimeInterval: 1)
+    check(waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "direct is through, and closed unused")
     isFlooding.value = false
     check(host.read { $0.holder?.isRelayed == true }, "the session stays on the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
@@ -525,8 +558,8 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
-    check(waitUntil(1) { tab.processNames.value.last == "vim" }, "and the tab learns what runs in it now")
+    checkMoves(host)
+    check(waitUntil(promptly) { tab.processNames.value.last == "vim" }, "and the tab learns what runs in it now")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
@@ -542,7 +575,7 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    checkMoves(host)
     Thread.sleep(forTimeInterval: 0.3)
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
@@ -559,9 +592,12 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
+    check(waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
+    if failure == .closesOnAttach {
+        check(waitUntil(promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
+    }
     Thread.sleep(forTimeInterval: 0.5)
-    check(host.read { $0.holder?.isRelayed == true }, "the session stays on, or goes back to, the relay")
+    check(host.read { $0.holder?.isRelayed == true }, "the relay has the session")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
@@ -569,27 +605,22 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
 
 print("link-switch: direct never answers the attach, while the session prints")
 do {
-    // Past the 5 s the attach has, more than the host keeps has been printed
-    // since the session started moving — on a slow runner too.
-    let host = SessionHost(relayDelay: 0.03, continuationWindow: 64 * 1024, directFailure: .ignoresAttach)
+    // With the attach out, more is printed than the host keeps; the session
+    // goes back once the attach's 5 s are over.
+    let host = SessionHost(relayDelay: 0.03, continuationWindow: 64 * 1024, directFailure: .holdsAttach)
     let (tab, isPrinting) = relayedTab(host)
-    let isFlooding = Locked<Locked<Bool>?>(nil)
-    host.read { $0.onRelayedList = { [weak host] in
-        guard let host else { return }
-        isFlooding.value = keepPrinting(host, chunk: 4096, every: 0.01)
-    } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { isFlooding.value != nil }, "the session starts moving")
-    Thread.sleep(forTimeInterval: 5.5)
-    isFlooding.value?.value = false
+    check(waitUntil(moveLimit) { host.read { $0.isHoldingAttach } }, "the session starts moving")
     let printed = host.read { $0.output.count }
-    check(printed > 128 * 1024, "more than the host keeps was printed meanwhile")
-    check(host.read { $0.holder?.isRelayed == true }, "the session goes back to the relay")
+    let isFlooding = keepPrinting(host, chunk: 16 * 1024, every: 0.01)
+    check(waitUntil(4) { host.read { $0.output.count } > printed + 2 * host.continuationWindow }, "more than the host keeps is printed meanwhile")
+    isFlooding.value = false
+    check(waitUntil(5 + promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
@@ -599,19 +630,16 @@ print("link-switch: the tab stops reading while the session moves")
 do {
     // Longer than the attach's 5 s twice over: a paused connection cannot
     // read the answer, which says nothing about the connection.
-    let host = SessionHost(relayDelay: 0.03, directFailure: .answersAttachLate)
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
     let (tab, isPrinting) = relayedTab(host)
-    host.read { $0.onRelayedList = { [weak tab] in
-        // Once the attach is out, before its answer.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { tab?.transport.setReceivingPaused(true) }
-    } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    check(pauseWithAttachOut(tab, host), "the tab stops reading once its attach is out")
+    host.answerAttach()
     Thread.sleep(forTimeInterval: 11)
     tab.transport.setReceivingPaused(false)
     check(host.read { $0.holder?.isRelayed == false }, "and stays there while the tab is paused")
@@ -623,63 +651,65 @@ do {
 print("link-switch: the tab closes while it is paused mid-move")
 do {
     // Nothing resumes a tab that is gone.
-    let host = SessionHost(relayDelay: 0.03, directFailure: .answersAttachLate)
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
     let (tab, isPrinting) = relayedTab(host)
-    host.read { $0.onRelayedList = { [weak tab] in
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { tab?.transport.setReceivingPaused(true) }
-    } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    check(pauseWithAttachOut(tab, host), "the tab stops reading once its attach is out")
+    host.answerAttach()
     tab.stopTyping()
     isPrinting.value = false
-    Thread.sleep(forTimeInterval: 0.3)
     tab.transport.closeSession()
     let closeSession = iGhostVTOperation.closeSession.rawValue
     check(
-        waitUntil(3) { host.read { $0.clients.contains { $0.operations.contains(closeSession) } } },
+        waitUntil(promptly) { host.read { $0.clients.contains { $0.operations.contains(closeSession) } } },
         "the close reaches the host",
     )
-    check(waitUntil(3) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } }, "and both connections of the move close")
+    check(waitUntil(promptly) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } }, "and both connections of the move close")
     host.stop()
 }
 
 print("link-switch: the tab pauses on and off while the attach goes unanswered")
 do {
-    let host = SessionHost(relayDelay: 0.03, directFailure: .ignoresAttach)
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
     let (tab, isPrinting) = relayedTab(host)
-    let isFlapping = Locked(false)
-    host.read { $0.onRelayedList = { [weak tab] in
-        isFlapping.value = true
-        Thread.detachNewThread {
-            // 0.2 s of every second.
-            while isFlapping.value {
-                Thread.sleep(forTimeInterval: 0.8)
-                tab?.transport.setReceivingPaused(true)
-                Thread.sleep(forTimeInterval: 0.2)
-                tab?.transport.setReceivingPaused(false)
-            }
-        }
-    } }
     LoopbackHost.endpoint = host.directEndpoint
     NotificationCenter.default.post(
         name: RemoteHostDirectory.hostsResolved,
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(3) { isFlapping.value }, "the session starts moving")
-    // 5 s, plus the time paused, plus the way back.
-    Thread.sleep(forTimeInterval: 8.5)
+    check(waitUntil(moveLimit) { host.read { $0.isHoldingAttach } }, "the session starts moving")
+    let moving = Date()
+    let isFlapping = Locked(true)
+    let paused = Locked<TimeInterval>(0)
+    Thread.detachNewThread {
+        // 0.2 s of every second.
+        while isFlapping.value {
+            Thread.sleep(forTimeInterval: 0.8)
+            let start = Date()
+            tab.transport.setReceivingPaused(true)
+            Thread.sleep(forTimeInterval: 0.2)
+            tab.transport.setReceivingPaused(false)
+            paused.mutate { $0 += Date().timeIntervalSince(start) }
+        }
+    }
+    // Typed with the attach out, so held until the session is back: after
+    // the attach's 5 s, not counting the time paused. Were each pause to
+    // start the 5 s again, not while the pausing goes on.
+    let typedBefore = tab.typed.value.count
+    _ = waitUntil(promptly) { tab.typed.value.count > typedBefore }
     let typed = tab.typed.value.count
-    let typedIn = host.read { $0.input.count }
-    print("        \(typedIn) of \(typed) typed bytes reached the session while pausing")
-    check(typedIn * 10 >= typed * 8, "the session is back on the relay, its input through")
+    let isBack = waitUntil(20) { host.read { $0.input.count } >= typed }
+    let took = Date().timeIntervalSince(moving)
+    print("        held input through after \(milliseconds(took)), \(milliseconds(paused.value)) of it paused")
+    check(isBack, "the session is back on the relay while the tab still pauses, its input through")
+    check(took - paused.value < 5 + promptly, "once the attach's time is over")
     isFlapping.value = false
-    Thread.sleep(forTimeInterval: 1)
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     host.stop()
