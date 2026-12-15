@@ -10,9 +10,11 @@ enum AppLog {
         case transport
     }
 
-    /// Printed only with LINK_SWITCH_VERBOSE set.
+    /// Lines are printed as they come with LINK_SWITCH_VERBOSE set; else the
+    /// latest are kept for a check that fails (`printKept`).
     private static let isVerbose = ProcessInfo.processInfo.environment["LINK_SWITCH_VERBOSE"] != nil
     private static let start = Date()
+    private static let kept = Locked<[String]>([])
 
     static func info(_ category: Category, _ line: @autoclosure () -> String) {
         say("\(category.rawValue): \(line())")
@@ -26,9 +28,22 @@ enum AppLog {
         say("\(category.rawValue) error: \(line())")
     }
 
-    private static func say(_ line: @autoclosure () -> String) {
-        guard isVerbose else { return }
-        print("        \(String(format: "%7.3f", Date().timeIntervalSince(start))) \(line())")
+    private static func say(_ line: String) {
+        let line = "        \(String(format: "%7.3f", Date().timeIntervalSince(start))) \(line)"
+        guard !isVerbose else {
+            print(line)
+            return
+        }
+        kept.mutate { $0 = $0.suffix(19) + [line] }
+    }
+
+    /// What the links and transports logged up to now and not yet printed.
+    static func printKept() {
+        var lines: [String] = []
+        kept.mutate { swap(&$0, &lines) }
+        for line in lines {
+            print(line)
+        }
     }
 }
 

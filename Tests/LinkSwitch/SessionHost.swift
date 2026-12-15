@@ -17,10 +17,11 @@ final class SessionHost: @unchecked Sendable {
     /// How the direct connection lets the tab down, if it does.
     enum DirectFailure {
         case none
+        /// Never answering the attach, should that be sooner.
         case closesWhenThrough
         case closesOnAttach
-        case ignoresAttach
-        case answersAttachLate
+        /// Until `answerAttach()`, if that ever comes.
+        case holdsAttach
     }
 
     final class Client {
@@ -58,6 +59,7 @@ final class SessionHost: @unchecked Sendable {
     private(set) var refusedWrites = 0
     /// When the session was last attached, and over which client.
     private(set) var attachedAt: Date?
+    private var heldAttach: (() -> Void)?
     private var listeners: [NWListener] = []
     private(set) var relayEndpoint: NWEndpoint!
     private(set) var directEndpoint: NWEndpoint!
@@ -131,15 +133,13 @@ final class SessionHost: @unchecked Sendable {
             case .closesOnAttach:
                 client.frames.close(reason: "dropped")
                 return
-            case .ignoresAttach:
-                return
-            case .answersAttachLate:
+            case .holdsAttach:
                 let box = XPCBox(object)
-                queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    self?.handle(header, box.object, from: client)
-                }
+                heldAttach = { [weak self] in self?.handle(header, box.object, from: client) }
                 return
-            case .none, .closesWhenThrough:
+            case .closesWhenThrough:
+                return
+            case .none:
                 break
             }
         }
@@ -209,6 +209,25 @@ final class SessionHost: @unchecked Sendable {
             self.onRelayedList = nil
             onRelayedList()
         }
+    }
+
+    /// Whether the tab's attach is out on the direct connection, unanswered.
+    /// On `queue`.
+    var isHoldingAttach: Bool {
+        heldAttach != nil
+    }
+
+    func answerAttach() {
+        queue.sync {
+            heldAttach?()
+            heldAttach = nil
+        }
+    }
+
+    /// How often the tab's first connection, the relayed one, attached the
+    /// session: once more when the session goes back to it. On `queue`.
+    var relayedAttachCount: Int {
+        clients[0].operations.filter { $0 == iGhostVTOperation.attachSession.rawValue }.count
     }
 
     /// Another program takes the foreground, as the session reports it. On
@@ -348,6 +367,9 @@ final class Tab: @unchecked Sendable {
     let states = Locked<[TerminalTransportState]>([])
     let processNames = Locked<[String]>([])
     let typed = Locked(Data())
+    /// Set once the tab has stopped reading (`pauseAtNextOutput`).
+    let isPaused = Locked(false)
+    private let isPausingAtNextOutput = Locked(false)
     private let isTyping = Locked(false)
 
     init(sessionID: UInt64) {
@@ -356,10 +378,15 @@ final class Tab: @unchecked Sendable {
             resumeSessionID: sessionID,
             outputPosition: SessionOutputPosition(),
         )
-        transport.onEvent = { [shown, states, processNames] event in
+        transport.onEvent = { [shown, states, processNames, isPaused, isPausingAtNextOutput, weak transport] event in
             switch event {
             case let .received(data, replay):
                 shown.mutate { replay ? ($0 = data) : $0.append(data) }
+                if isPausingAtNextOutput.value {
+                    isPausingAtNextOutput.value = false
+                    transport?.setReceivingPaused(true)
+                    isPaused.value = true
+                }
             case let .state(state):
                 states.mutate { $0.append(state) }
             case let .processName(name, _):
@@ -372,6 +399,12 @@ final class Tab: @unchecked Sendable {
 
     var isConnected: Bool {
         states.value.last == .connected
+    }
+
+    /// Stops reading as the next output shows: on the transport's queue, so
+    /// the connection the tab is on by then reads nothing after it.
+    func pauseAtNextOutput() {
+        isPausingAtNextOutput.value = true
     }
 
     /// Keystrokes every few milliseconds until `stopTyping`.
