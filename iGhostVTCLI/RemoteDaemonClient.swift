@@ -45,6 +45,8 @@ final class RemoteDaemonClient: DaemonRequester {
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
     private var relayAttempt: RemoteFrameConnection?
+    /// The relay was dialled with the last known address, not after it.
+    private var isRelayLed = false
     private var failures: [String] = []
     private var browser: NWBrowser?
     private var dialledBonjour = false
@@ -98,6 +100,7 @@ final class RemoteDaemonClient: DaemonRequester {
     private func start() {
         if let endpoint = host.lastEndpoint {
             if relay != nil, RemotePathFile.relayLeads(to: host, on: network, at: pathsURL) {
+                isRelayLed = true
                 startRelay()
             }
             dial(endpoint, label: "\(host.lastAddress ?? "") directly")
@@ -172,8 +175,8 @@ final class RemoteDaemonClient: DaemonRequester {
         attempts.removeAll { $0 === winner }
         if winner !== relayAttempt {
             RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
-        } else if attempts.contains(where: { $0 !== relayAttempt }) {
-            // Direct still racing: as good as failed.
+        } else if !isRelayLed, attempts.contains(where: { $0 !== relayAttempt }) {
+            // Direct still racing despite its head start: as good as failed.
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
         stopTrying()
@@ -188,11 +191,11 @@ final class RemoteDaemonClient: DaemonRequester {
         }
         attempts.removeAll { $0 === attempt }
         failures.append("\(label): \(reason)")
+        // No point waiting out the head start of a path that is gone.
+        startRelay()
         if attempt !== relayAttempt {
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
-        // No point waiting out the head start of a path that is gone.
-        startRelay()
         checkExhausted()
     }
 

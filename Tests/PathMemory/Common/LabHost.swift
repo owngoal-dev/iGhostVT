@@ -3,9 +3,10 @@ import Foundation
 import Network
 import XPC
 
-// What both path-memory checks share: a TLS-PSK host on loopback and an
-// ephemeral port — never RemoteAccess.port, and never the user's own
-// daemon — and a paired host whose last address answers nothing.
+// What both path-memory checks share: TLS-PSK hosts on loopback, and a
+// paired host whose last address answers nothing. A last address is dialled
+// at RemoteAccess.port, which the Makefile builds these checks with a free
+// port of their own for: never the user's daemon's.
 
 nonisolated(unsafe) var failures = 0
 
@@ -43,6 +44,28 @@ let hostID = "HOST-1"
 /// nowhere.
 let unansweredAddress = "127.0.0.2"
 
+/// What the race checks need of this Mac, or why they cannot run here.
+func raceCannotRun() -> String? {
+    if RemoteAccess.port == 46404 {
+        return "built with the remote-access port, which this Mac's own daemon may hold; build through the Makefile"
+    }
+    var head: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&head) == 0, let head else { return nil }
+    defer { freeifaddrs(head) }
+    var cursor: UnsafeMutablePointer<ifaddrs>? = head
+    while let entry = cursor?.pointee {
+        defer { cursor = entry.ifa_next }
+        guard let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) else { continue }
+        let bytes = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+            withUnsafeBytes(of: $0.pointee.sin_addr) { [UInt8]($0) }
+        }
+        if bytes == [127, 0, 0, 2] {
+            return "\(unansweredAddress) is this Mac's own address here"
+        }
+    }
+    return nil
+}
+
 func pairedHost(lastAddress: String? = unansweredAddress) -> PairedRemoteHost {
     PairedRemoteHost(
         id: hostID,
@@ -63,11 +86,16 @@ final class LabHost: @unchecked Sendable {
     private var connections: [RemoteFrameConnection] = []
     private var accepted: [Date] = []
     private var isListening = false
+    private var handshakeDelay: TimeInterval = 0
     private(set) var endpoint: NWEndpoint!
 
-    init() {
+    /// `port`: where a last address is dialled (`RemoteAccess.port`), or
+    /// any free one.
+    init(port: NWEndpoint.Port = .any) {
         let keys = [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)]
-        listener = try! NWListener(using: RemoteTLS.parameters(keys: keys), on: .any)
+        let parameters = RemoteTLS.parameters(keys: keys)
+        parameters.allowLocalEndpointReuse = true
+        listener = try! NWListener(using: parameters, on: port)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }
@@ -81,6 +109,12 @@ final class LabHost: @unchecked Sendable {
         endpoint = .hostPort(host: "127.0.0.1", port: listener.port!)
     }
 
+    /// The handshake of each connection from now on starts this late: a
+    /// path that answers, slowly.
+    func answerHandshakes(after delay: TimeInterval) {
+        queue.sync { handshakeDelay = delay }
+    }
+
     private func accept(_ connection: NWConnection) {
         accepted.append(Date())
         let frames = RemoteFrameConnection(connection: connection, queue: queue)
@@ -92,7 +126,11 @@ final class LabHost: @unchecked Sendable {
             xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
             frames.send(.reply, tag: header.tag, object: reply)
         }
-        frames.start()
+        if handshakeDelay > 0 {
+            queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
+        } else {
+            frames.start()
+        }
     }
 
     /// When each connection came in, in order.

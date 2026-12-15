@@ -8,15 +8,18 @@ import Network
 /// shared by the app and `ighostvt-cli` and kept across launches. There a
 /// connection dials the relay and direct at once, instead of giving direct
 /// a head start it would lose (`RemoteDaemonLink.plan`), so a direct
-/// address that answers again still wins, and clears the mark.
+/// address that answers again still wins, and clears the mark. Losing a
+/// race it had no head start in renews nothing: a direct address that
+/// answers, only more slowly than the relay, leads again within `lifetime`.
 ///
 /// Names neither host nor network: a mark is an HMAC, under the key the
 /// device was paired with, of the host's id and the network's signature.
 /// A mark is a hint — a file that cannot be read or written is no marks.
 enum RemotePathFile {
     static let fileName = "RemotePaths.json"
-    /// A mark not renewed for this long is forgotten.
-    static let lifetime: TimeInterval = 14 * 24 * 60 * 60
+    /// A mark not renewed for this long is forgotten: where direct never
+    /// answers, one connection a day waits out its head start again.
+    static let lifetime: TimeInterval = 24 * 60 * 60
     /// Marks kept; the oldest go first.
     static let capacity = 64
     /// While direct keeps losing, a mark is rewritten at most this often.
@@ -65,15 +68,16 @@ enum RemotePathFile {
         return first.wait(timeout)
     }
 
-    /// Direct has failed, or lost the race to the relay, from `network`.
+    /// Direct has failed from `network`, or lost the race to the relay
+    /// there despite its head start.
     static func relayLeads(to host: PairedRemoteHost, on network: String?, at url: URL, now: Date = Date()) -> Bool {
         guard let network else { return false }
         let key = key(for: host, on: network)
         return read(at: url).contains { $0.key == key && isLive($0, now: now) }
     }
 
-    /// Direct failed, or lost the race to the relay: marked, or the mark
-    /// renewed once it is `renewalInterval` old.
+    /// Direct failed, or lost the race to the relay despite its head
+    /// start: marked, or the mark renewed once it is `renewalInterval` old.
     static func noteDirectFailed(to host: PairedRemoteHost, on network: String?, at url: URL, now: Date = Date()) {
         guard let network else { return }
         let key = key(for: host, on: network)
@@ -140,9 +144,9 @@ enum RemotePathFile {
         }
     }
 
-    /// A 0600 temporary file renamed over the name, as `PairedHostFile`
-    /// writes: never through a symlink left there. Call inside
-    /// `PairedHostFile.withLock`.
+    /// A 0600 temporary file renamed over the name, never written through
+    /// a symlink left there. Not synced: a mark a crash loses costs one
+    /// head start. Call inside `PairedHostFile.withLock`.
     private static func write(_ data: Data, at url: URL) {
         var template = Array((url.deletingLastPathComponent().path + "/.RemotePaths.XXXXXX").utf8CString)
         let descriptor = mkstemp(&template)

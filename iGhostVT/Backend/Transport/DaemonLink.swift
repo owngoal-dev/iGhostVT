@@ -341,6 +341,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private var network: String?
     /// The direct attempt, while it races.
     private weak var directAttempt: RemoteFrameConnection?
+    /// The relay was dialled with direct, not after it: direct had failed
+    /// or lost here before.
+    private var isRelayLed = false
 
     /// Confined to `queue`.
     private var isReceivingPaused = false
@@ -448,6 +451,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
         network = RemotePathMemory.network
         untried = pinnedDirect.map { [(.direct($0), 0)] } ?? Self.plan(hostID: hostID, host: host, network: network)
+        isRelayLed = untried.count > 1 && untried[0].path.isRelay
         guard !untried.isEmpty else {
             AppLog.warning(.transport, "remote host \(hostID) has no known address and no relay")
             finish(lost: true)
@@ -533,8 +537,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             winner.setReceivingPaused(true)
         }
         untried.removeAll()
-        // Still racing when the relay answered: as good as failed.
-        let isDirectBeaten = path.isRelay && attempts.contains { $0 === directAttempt }
+        // Still racing when the relay answered despite its head start: as
+        // good as failed. Without one it may only be the slower path.
+        let isDirectBeaten = path.isRelay && !isRelayLed && attempts.contains { $0 === directAttempt }
         for attempt in attempts where attempt !== winner {
             attempt.onClosed = nil
             attempt.onFrame = nil
@@ -623,9 +628,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         attempts.removeAll { $0 === attempt }
         AppLog.info(.transport, "remote link to \(host.name) \(path.isRelay ? "through the relay" : "direct") failed: \(reason)")
         // Only an organic direct failure counts; race losers have `onClosed`
-        // cleared, and a link dialled to move to is not one.
-        if !path.isRelay, pinnedDirect == nil {
-            RemotePathMemory.noteDirectFailed(to: host, on: network)
+        // cleared, and a link dialled to move to is not one. Noted once the
+        // next path is under way.
+        defer {
+            if !path.isRelay, pinnedDirect == nil {
+                RemotePathMemory.noteDirectFailed(to: host, on: network)
+            }
         }
         guard frames == nil else { return }
         if !untried.isEmpty {
