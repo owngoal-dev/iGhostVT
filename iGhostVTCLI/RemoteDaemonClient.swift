@@ -48,6 +48,13 @@ final class RemoteDaemonClient: DaemonRequester {
     /// The attempt at the last known address. Only its own failure, or its
     /// losing to the relay despite its head start, is noted against direct.
     private weak var lastAddressAttempt: RemoteFrameConnection?
+    /// The last known address, beaten by the relay on the clock alone: it
+    /// may lead nowhere, or the host was slow to answer on both paths. It
+    /// races on for a head start more, or until the command ends, and is
+    /// noted against direct only if it is not through by then. A direct
+    /// path slower than the relay by up to two head starts, with no stall,
+    /// looks the same as one held up by a stall, and is not noted either.
+    private var lateDirect: RemoteFrameConnection?
     /// The relay waited out the last known address's head start: it was not
     /// dialled with it, nor early because another attempt had failed.
     private var hadHeadStart = false
@@ -162,13 +169,10 @@ final class RemoteDaemonClient: DaemonRequester {
         guard frames == nil, let done = connectDone else { return }
         frames = winner
         attempts.removeAll { $0 === winner }
-        // Noted before the command goes on: it may exit as soon as it is
-        // through.
         if winner !== relayAttempt {
             RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
-        } else if hadHeadStart, attempts.contains(where: { $0 === lastAddressAttempt }) {
-            // Still racing despite its head start: as good as failed.
-            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        } else if hadHeadStart, let direct = lastAddressAttempt, attempts.contains(where: { $0 === direct }) {
+            letRaceOn(direct)
         }
         stopTrying()
         connectDone = nil
@@ -188,6 +192,32 @@ final class RemoteDaemonClient: DaemonRequester {
             RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
         }
         checkExhausted()
+    }
+
+    private func letRaceOn(_ direct: RemoteFrameConnection) {
+        attempts.removeAll { $0 === direct }
+        lateDirect = direct
+        direct.onFrame = nil
+        direct.onReady = { [weak self] in
+            self?.settleLateDirect(isThrough: true)
+        }
+        direct.onClosed = { [weak self] _ in
+            self?.settleLateDirect(isThrough: false)
+        }
+        queue.asyncAfter(deadline: .now() + Self.relayDelay) { [weak self] in
+            self?.settleLateDirect(isThrough: false)
+        }
+    }
+
+    private func settleLateDirect(isThrough: Bool) {
+        guard let direct = lateDirect else { return }
+        lateDirect = nil
+        direct.onReady = nil
+        direct.onClosed = nil
+        direct.close(reason: isThrough ? "through after the relay" : "not through in time")
+        if !isThrough {
+            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        }
     }
 
     /// Every path tried has failed and none is left to try.
@@ -251,6 +281,7 @@ final class RemoteDaemonClient: DaemonRequester {
 
     func cancel() {
         queue.sync {
+            settleLateDirect(isThrough: false)
             stopTrying()
             connectDone = nil
             frames?.onClosed = nil
