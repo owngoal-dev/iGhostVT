@@ -620,6 +620,71 @@ do {
     host.stop()
 }
 
+print("link-switch: the tab closes while it is paused mid-move")
+do {
+    // Nothing resumes a tab that is gone.
+    let host = SessionHost(relayDelay: 0.03, directFailure: .answersAttachLate)
+    let (tab, isPrinting) = relayedTab(host)
+    host.read { $0.onRelayedList = { [weak tab] in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { tab?.transport.setReceivingPaused(true) }
+    } }
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    tab.stopTyping()
+    isPrinting.value = false
+    Thread.sleep(forTimeInterval: 0.3)
+    tab.transport.closeSession()
+    let closeSession = iGhostVTOperation.closeSession.rawValue
+    check(
+        waitUntil(3) { host.read { $0.clients.contains { $0.operations.contains(closeSession) } } },
+        "the close reaches the host",
+    )
+    check(waitUntil(3) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } }, "and both connections of the move close")
+    host.stop()
+}
+
+print("link-switch: the tab pauses on and off while the attach goes unanswered")
+do {
+    let host = SessionHost(relayDelay: 0.03, directFailure: .ignoresAttach)
+    let (tab, isPrinting) = relayedTab(host)
+    let isFlapping = Locked(false)
+    host.read { $0.onRelayedList = { [weak tab] in
+        isFlapping.value = true
+        Thread.detachNewThread {
+            // 0.2 s of every second.
+            while isFlapping.value {
+                Thread.sleep(forTimeInterval: 0.8)
+                tab?.transport.setReceivingPaused(true)
+                Thread.sleep(forTimeInterval: 0.2)
+                tab?.transport.setReceivingPaused(false)
+            }
+        }
+    } }
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { isFlapping.value }, "the session starts moving")
+    // 5 s, plus the time paused, plus the way back.
+    Thread.sleep(forTimeInterval: 8.5)
+    let typed = tab.typed.value.count
+    let typedIn = host.read { $0.input.count }
+    print("        \(typedIn) of \(typed) typed bytes reached the session while pausing")
+    check(typedIn * 10 >= typed * 8, "the session is back on the relay, its input through")
+    isFlapping.value = false
+    Thread.sleep(forTimeInterval: 1)
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
 if failures == 0 {
     print("link-switch: all passed")
 } else {

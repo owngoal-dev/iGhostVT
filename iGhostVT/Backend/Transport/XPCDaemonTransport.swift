@@ -211,6 +211,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         queue.async {
             self.stayToEnd()
             self.afterMove { self.detach() }
+            self.endDuringMove()
         }
     }
 
@@ -229,6 +230,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         queue.async {
             self.stayToEnd()
             self.afterMove { self.close() }
+            self.endDuringMove()
         }
     }
 
@@ -822,6 +824,8 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         var isReturning = false
         /// The output offset the attach went out with.
         var attachOffset: UInt64?
+        /// The tab ended, its detach or close held for the move.
+        var isEnding = false
         /// Output the old connection carried while it confirmed.
         var confirmOutputByteCount = 0
         /// The shell's exit, reported on the old connection after the
@@ -835,6 +839,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// When the attach out runs out of time, in system uptime; it waits
     /// while receiving is paused.
     private var moveAttachDeadline: TimeInterval = 0
+    private var movePausedAt: TimeInterval?
     /// What needs the attached link, held while a move is under way and run
     /// in order once it ends.
     private var heldForMove: [() -> Void] = []
@@ -859,17 +864,38 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
 
     /// The connection a session moves from still brings output until the
     /// move lands. A paused connection cannot read the attach's answer
-    /// either, so the attach's time starts again once it resumes.
+    /// either, so the attach's time stands still while it is paused.
     private func applyReceivingPausedToMove() {
         guard let move, move.isAttaching, let sessionID = lock.withLock({ self.sessionID }) else { return }
         let isPaused = lock.withLock { isReceivingPaused }
         if !move.isReturning {
             move.from.setReceivingPaused(isPaused)
         }
-        if !isPaused {
-            moveAttachDeadline = ProcessInfo.processInfo.systemUptime + Self.moveAttachLimit
+        let now = ProcessInfo.processInfo.systemUptime
+        if isPaused {
+            movePausedAt = movePausedAt ?? now
+            leaveMoveIfEndingPaused()
+        } else if let pausedAt = movePausedAt {
+            movePausedAt = nil
+            moveAttachDeadline += now - pausedAt
             armMoveAttachLimit(sessionID: sessionID, generation: moveGeneration)
         }
+    }
+
+    /// The tab ends while its attach is out: the end follows the attach's
+    /// answer, unless receiving is paused, which nothing resumes now. Then
+    /// the move ends here, and the end goes out as after a lost link — a
+    /// close on a connection of its own.
+    private func endDuringMove() {
+        guard move?.isAttaching == true else { return }
+        move?.isEnding = true
+        leaveMoveIfEndingPaused()
+    }
+
+    private func leaveMoveIfEndingPaused() {
+        guard let move, move.isAttaching, move.isEnding, lock.withLock({ isReceivingPaused }) else { return }
+        AppLog.info(.transport, "the tab ends while it is paused; leaving the move")
+        dropConnection()
     }
 
     private func armMoveAttachLimit(sessionID: UInt64, generation: Int) {
@@ -1010,7 +1036,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             guard let self, generation == moveGeneration else { return }
             attachedMoving(reply, sessionID: sessionID)
         }
-        moveAttachDeadline = ProcessInfo.processInfo.systemUptime + Self.moveAttachLimit
+        let now = ProcessInfo.processInfo.systemUptime
+        moveAttachDeadline = now + Self.moveAttachLimit
+        movePausedAt = lock.withLock { isReceivingPaused } ? now : nil
         armMoveAttachLimit(sessionID: sessionID, generation: generation)
     }
 
@@ -1093,7 +1121,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             return
         }
         AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); going back to the old connection")
-        let back = Move(from: move.to, to: move.from, isAttaching: true, isReturning: true, exitCode: move.exitCode)
+        let back = Move(
+            from: move.to,
+            to: move.from,
+            isAttaching: true,
+            isReturning: true,
+            isEnding: move.isEnding,
+            exitCode: move.exitCode,
+        )
         self.move = back
         move.to.cancel()
         let isPaused = lock.withLock {
