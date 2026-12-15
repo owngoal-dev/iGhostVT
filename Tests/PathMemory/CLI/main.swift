@@ -95,6 +95,55 @@ do {
     direct.answerHandshakes(after: 0)
 }
 
+// A host slow to answer is slow on both paths. Where the relay is the
+// nearer it gets through first, as it would were direct to lead nowhere;
+// direct gets through soon after, before the command is done.
+print("path-memory-cli: the host stalls, then answers on both paths, the relay first")
+do {
+    try? FileManager.default.removeItem(at: url)
+    let (relayThrough, directThrough) = (relay.through.value, direct.through.value)
+    let stallsUntil = Date().addingTimeInterval(2 * headStart)
+    relay.answerHandshakes(once: { Date() >= stallsUntil })
+    direct.answerHandshakes(once: { relay.through.value > relayThrough })
+    // Or a second later, should direct have been given up.
+    relay.answerRequests(once: { direct.through.value > directThrough || Date() >= stallsUntil + 1 })
+    let (answered, _) = connect()
+    print("        hello answered after \(milliseconds(answered))")
+    check(answered > 2 * headStart && relay.requests.value > 0, "the relay is through first, and answers")
+    check(direct.through.value == directThrough + 1, "direct is through before the command is done")
+    check(!RemotePathFile.relayLeads(to: host, on: network, at: url), "and is not marked")
+    relay.answerHandshakes(once: nil)
+    direct.answerHandshakes(once: nil)
+    relay.answerRequests(once: nil)
+}
+
+print("path-memory-cli: direct is the slower path, by more than its head start")
+do {
+    try? FileManager.default.removeItem(at: url)
+    direct.answerHandshakes(after: 1)
+    _ = connect()
+    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "the command is done before direct is through, and marks it")
+    let (_, relayAfter) = connect()
+    check((relayAfter ?? .infinity) < atOnce, "the next command dials the relay at once")
+
+    // Here the relay takes a while too: the head start direct is given
+    // past its win is not as long as the relay took.
+    try? FileManager.default.removeItem(at: url)
+    relay.answerHandshakes(after: 0.5)
+    direct.answerHandshakes(after: 1.3)
+    let client = try! RemoteDaemonClient.connect(to: host)
+    let wonAt = Date()
+    // Past when direct would be through, 0.8 s after the relay.
+    Thread.sleep(forTimeInterval: 1.2)
+    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "a command that goes on marks it all the same")
+    if let markedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date {
+        print("        marked \(milliseconds(markedAt.timeIntervalSince(wonAt))) after the relay answered")
+    }
+    client.cancel()
+    relay.answerHandshakes(after: 0)
+    direct.answerHandshakes(after: 0)
+}
+
 print("path-memory-cli: Bonjour's address refused, the last one answering")
 do {
     try? FileManager.default.removeItem(at: url)
@@ -139,6 +188,19 @@ do {
     let (_, relayAfter) = connect()
     check((relayAfter ?? .infinity) < headStart, "the relay is dialled once direct is refused")
     check(RemotePathFile.relayLeads(to: host, on: network, at: url), "and direct is marked")
+}
+
+print("path-memory-cli: direct refused after the relay won, the command going on")
+do {
+    try? FileManager.default.removeItem(at: url)
+    let late = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    late.answerHandshakes(after: 5)
+    let client = try! RemoteDaemonClient.connect(to: host)
+    check(late.acceptedAt.count == 1 && late.through.value == 0, "direct is still racing")
+    late.stop()
+    // Well inside the head start it has after the relay's win.
+    check(waitUntil(0.15) { RemotePathFile.relayLeads(to: host, on: network, at: url) }, "and is marked as soon as it is refused")
+    client.cancel()
 }
 
 relay.stop()
