@@ -715,6 +715,8 @@ do {
     host.stop()
 }
 
+runPathRaceCases()
+
 try? FileManager.default.removeItem(at: PairedRemoteHostStore.directory)
 
 if failures == 0 {

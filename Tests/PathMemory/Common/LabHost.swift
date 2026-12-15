@@ -87,6 +87,15 @@ final class LabHost: @unchecked Sendable {
     private var accepted: [Date] = []
     private var isListening = false
     private var handshakeDelay: TimeInterval = 0
+    private var handshakeEvent: (() -> Bool)?
+    private var answerEvent: (() -> Bool)?
+    private var closesUnanswered = false
+    private var closesUnused = false
+    /// Over every connection: the requests that came in, the connections
+    /// through TLS, and those this host closed as unused.
+    let requests = Locked(0)
+    let through = Locked(0)
+    let unused = Locked(0)
     private(set) var endpoint: NWEndpoint!
 
     /// `port`: where a last address is dialled (`RemoteAccess.port`), or
@@ -115,21 +124,74 @@ final class LabHost: @unchecked Sendable {
         queue.sync { handshakeDelay = delay }
     }
 
+    /// The handshake of each connection from now on starts once this holds.
+    func answerHandshakes(once event: (() -> Bool)?) {
+        queue.sync { handshakeEvent = event }
+    }
+
+    /// Each request from now on is answered once this holds, and
+    /// `settling` has passed for the other end to see it too.
+    func answerRequests(once event: (() -> Bool)?) {
+        queue.sync { answerEvent = event }
+    }
+
+    /// From now on a request closes the connection it came on, when it
+    /// would have been answered.
+    func closeUnanswered() {
+        queue.sync { closesUnanswered = true }
+    }
+
+    /// From now on a connection through TLS is closed if nothing is asked
+    /// on it at once, as a host does after ten seconds.
+    func closeUnused(_ closes: Bool) {
+        queue.sync { closesUnused = closes }
+    }
+
+    private static let settling: TimeInterval = 0.1
+
+    private func once(_ event: (() -> Bool)?, _ then: @escaping () -> Void) {
+        guard let event else { return then() }
+        guard event() else {
+            queue.asyncAfter(deadline: .now() + 0.005) { [weak self] in self?.once(event, then) }
+            return
+        }
+        queue.asyncAfter(deadline: .now() + Self.settling, execute: then)
+    }
+
     private func accept(_ connection: NWConnection) {
         accepted.append(Date())
         let frames = RemoteFrameConnection(connection: connection, queue: queue)
         connections.append(frames)
-        frames.onFrame = { [weak frames] header, _ in
-            guard let frames, header.tag != 0 else { return }
+        var isUsed = false
+        frames.onReady = { [weak self, weak frames] in
+            guard let self else { return }
+            through.mutate { $0 += 1 }
+            guard closesUnused else { return }
+            queue.asyncAfter(deadline: .now() + Self.settling) { [weak self] in
+                guard !isUsed else { return }
+                frames?.close(reason: "asked nothing")
+                self?.unused.mutate { $0 += 1 }
+            }
+        }
+        frames.onFrame = { [weak self, weak frames] header, _ in
+            guard let self, let frames, header.tag != 0 else { return }
+            isUsed = true
+            requests.mutate { $0 += 1 }
             let reply = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
             xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, iGhostVTReplyCode.success.rawValue)
-            frames.send(.reply, tag: header.tag, object: reply)
+            once(answerEvent) { [closesUnanswered] in
+                if closesUnanswered {
+                    frames.close(reason: "not answering")
+                } else {
+                    frames.send(.reply, tag: header.tag, object: reply)
+                }
+            }
         }
         if handshakeDelay > 0 {
             queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
         } else {
-            frames.start()
+            once(handshakeEvent) { frames.start() }
         }
     }
 
@@ -181,5 +243,9 @@ final class Locked<Value>: @unchecked Sendable {
     var value: Value {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
+    }
+
+    func mutate(_ body: (inout Value) -> Void) {
+        lock.withLock { body(&stored) }
     }
 }

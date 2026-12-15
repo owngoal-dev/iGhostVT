@@ -21,6 +21,10 @@
 #                                 ighostvtd-io, no install, no pairing), the
 #                                 proxy in front unless PROFILE is none, e.g.
 #                                 `lab.sh local none --rtt 150 --measure interrupt,bulk`
+#   lab.sh local-relay [latency opts]
+#                                 the same host registered with a relay built
+#                                 from Relay/ on loopback, timed through it
+#                                 (`--rtt` adds to the app's side of it)
 #   lab.sh sim-relay              a .vtrpsc for a simulator, pointing at the proxy
 #   lab.sh sim UDID [APP]         install a Debug GhostRemote there, paired and
 #                                 sent through the proxy (start one with `proxy`)
@@ -139,6 +143,7 @@ build_host() {
             "$ROOT/iGhostVTDaemon/Server" "$ROOT/Tests/RemoteLabHost" -name '*.swift' | sort) \
         "$ROOT/iGhostVTRemote/RemoteClient.swift" \
         "$ROOT/iGhostVTRemote/RemoteLog.swift" \
+        "$ROOT/iGhostVTRemote/RelayLink.swift" \
         -o "$LAB/remote-lab-host"
 }
 
@@ -167,6 +172,36 @@ run_local() {
     return "$status"
 }
 
+run_local_relay() {
+    local state="$LAB/local" data="$LAB/relay-data" port="${RELAY_PORT:-46496}"
+    build >/dev/null
+    build_host
+    (cd "$ROOT/Relay" && go build -o "$LAB/ighostvt-relay" ./cmd/ighostvt-relay)
+    rm -rf "$state" "$data"
+    mkdir -p "$state" "$data"
+    RELAY_DATA="$data" RELAY_LISTEN="127.0.0.1:$port" RELAY_PUBLIC_HOST=127.0.0.1 RELAY_PUBLIC_PORT="$port" \
+        RELAY_NAME="Lab Relay" RELAY_RATE_PER_IP=0 "$LAB/ighostvt-relay" serve >"$data/relay.log" 2>&1 &
+    local relay=$!
+    # Expanded now: a Ctrl-C leaves neither behind.
+    trap "kill $relay 2>/dev/null || true" EXIT
+    for _ in $(seq 100); do
+        [[ -f "$data/ighostvt.vtrpsc" ]] && break
+        sleep 0.1
+    done
+    "$LAB/remote-lab-host" --state "$state" --io "$LAB/ighostvtd-io" --port "${LOCAL_PORT:-46497}" \
+        --relay "$data/ighostvt.vtrpsc" >"$state/host.log" 2>&1 &
+    local host=$! status=0
+    trap "kill $host $relay 2>/dev/null || true" EXIT
+    for _ in $(seq 100); do
+        grep -q '^registered' "$state/host.log" 2>/dev/null && break
+        sleep 0.1
+    done
+    "$LAB/remote-lab" latency --state "$state" --relay "$data/ighostvt.vtrpsc" --version "$VERSION" "$@" || status=$?
+    kill "$host" "$relay" 2>/dev/null || true
+    wait "$host" "$relay" 2>/dev/null || true
+    return "$status"
+}
+
 run_scenario() {
     local name="$1" profile="${2:-clean}" size="${3:-0}"
     shift 3 || shift $#
@@ -185,6 +220,10 @@ build) build ;;
 local)
     shift
     run_local "$@"
+    ;;
+local-relay)
+    shift
+    run_local_relay "$@"
     ;;
 scenario)
     shift
@@ -283,7 +322,7 @@ unpair)
     done
     ;;
 *)
-    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
     exit 64
     ;;
 esac

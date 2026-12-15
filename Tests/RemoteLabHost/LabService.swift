@@ -4,9 +4,10 @@ import Network
 @preconcurrency import XPC
 
 // What `RemoteClient` asks of `ighostvtd-remote`'s `RemoteService`, for one
-// device known in advance: no Bonjour, no relay, no pairing, no store on
-// disk, and the daemon reached through an anonymous XPC endpoint in this
-// process instead of the mach service.
+// device known in advance: no Bonjour, no pairing, no store on disk, and
+// the daemon reached through an anonymous XPC endpoint in this process
+// instead of the mach service. With a relay, what `RelayLink` asks of it
+// too: the loopback listener its calls back are spliced into.
 
 enum RemoteStore {
     struct Device {
@@ -36,7 +37,7 @@ final class RemoteWakeLock: @unchecked Sendable {
     func noteOutput() {}
 }
 
-final class RemoteService: @unchecked Sendable {
+final class RemoteService: RelayLinkHost, @unchecked Sendable {
     let queue = DispatchQueue(
         label: "remote-lab-host.remote",
         qos: .userInitiated,
@@ -46,17 +47,47 @@ final class RemoteService: @unchecked Sendable {
     private let daemon: xpc_endpoint_t
     private var clients: [ObjectIdentifier: RemoteClient] = [:]
     private var lingering: [ObjectIdentifier: RemoteClient] = [:]
+    let relayHostID: String
+    let hostName = "Remote Lab Host"
+    /// Confined to `queue`, as are the two below.
+    private(set) var relayListenerPort: UInt16?
+    private var relayListener: NWListener?
+    private var relayArrivals: [String] = []
 
-    init(device: RemoteStore.Device, daemon: xpc_endpoint_t) {
+    init(device: RemoteStore.Device, hostID: String, daemon: xpc_endpoint_t) {
         labDevice = device
+        relayHostID = hostID
         self.daemon = daemon
     }
 
-    func accept(_ connection: NWConnection) {
+    /// The relay's calls back come in here, as `RemoteService` takes them.
+    func startRelayListener(_ parameters: NWParameters) {
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try! NWListener(using: parameters)
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            if case .ready = state {
+                self?.relayListenerPort = listener?.port?.rawValue
+            }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection, viaRelay: true)
+        }
+        relayListener = listener
+        listener.start(queue: queue)
+    }
+
+    func noteRelayArrival(from address: String?) {
+        relayArrivals.append(address ?? "")
+    }
+
+    func accept(_ connection: NWConnection, viaRelay: Bool = false) {
+        let address = viaRelay
+            ? (relayArrivals.isEmpty ? "relay" : "\(relayArrivals.removeFirst()) via relay")
+            : RemoteNetwork.addressDescription(connection.endpoint)
         let client = RemoteClient(
             connection: connection,
-            address: RemoteNetwork.addressDescription(connection.endpoint),
-            viaRelay: false,
+            address: address,
+            viaRelay: viaRelay,
             service: self,
         )
         clients[ObjectIdentifier(client)] = client

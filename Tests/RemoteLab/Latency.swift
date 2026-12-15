@@ -6,6 +6,7 @@ import Network
 //                    (--direct HOST:PORT | --service NAME | --relay FILE [--via HOST:PORT])
 //                    [--measure LIST] [--rtt MS] [--runs N] [--tabs N] [--keys N]
 //                    [--cut S] [--session SID] [--pipeline 0|1] [--compress 0|1]
+//                    [--false-start 0|1]
 //                    [--flood S] [--bulk MIB]
 //
 // What a person waits for on one path to the host, each timed `--runs`
@@ -44,7 +45,9 @@ import Network
 // `recover` always goes through it. `--session SID` times reattach on that
 // session, detached after the last run, instead of a shell of its own.
 // `--pipeline 0` attaches only after the hello's answer; `--compress 0`
-// does not offer compression. Every measure ends with a `SUMMARY` line.
+// does not offer compression; `--false-start 0` offers no ALPN, so TLS
+// never False Starts, as with a host on 1.7.0 (462). Every measure ends
+// with a `SUMMARY` line.
 // Sessions it opens it closes, none sooner than `adoptionGrace`: as it
 // goes, and through `Ledger` whatever is left at the end, after a failure,
 // or on Ctrl-C; a session it could not close fails the run.
