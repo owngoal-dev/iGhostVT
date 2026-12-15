@@ -342,7 +342,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// may close once TLS is through, before answering, while another
     /// path would have; and TLS can say ready before the host has shown it
     /// holds the key (False Start, `RemoteTLS`).
-    private var leader: (frames: RemoteFrameConnection, path: Path)?
+    private var leader: (frames: RemoteFrameConnection, path: Path, yieldsAt: DispatchTime)?
     /// Sent over `leader`, to go again over the next one should it close
     /// before the host answered. The host may have acted on the first copy,
     /// so an owner sends nothing ahead of the hello's answer that must not
@@ -351,12 +351,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     private var unconfirmed: [(tag: UInt64, message: xpc_object_t)] = []
     /// Through TLS while `leader` waits; nothing sent on them.
     private var held: [(frames: RemoteFrameConnection, path: Path)] = []
-    /// The next path's head start ran out while `leader` waited: it is
-    /// dialled if `leader` fails.
-    private var isLaunchDue = false
-    /// How long `leader` has for the host's first frame before it counts
-    /// as failed: as long as a chosen connection may go unheard
-    /// (`heartbeat`). Settable for tests.
+    /// How long `leader` has for the host's first frame once another path
+    /// is through (`held`): a round trip, and a lost packet or two. With
+    /// False Start anything that sends a ServerHello can lead.
+    private static let leaderYieldLimit: TimeInterval = 2
+    /// How long it has with no other path through: as long as a chosen
+    /// connection may go unheard (`heartbeat`). Settable for tests.
     nonisolated(unsafe) static var leaderAnswerLimit = RemoteAccess.linkReplyLimit
     /// What a hello's proof is bound to. Settable for tests, where a
     /// connection that has none is closed as the hello is sent.
@@ -525,7 +525,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         guard !isFinished, frames == nil, !untried.isEmpty else { return }
         let (path, _) = untried.removeFirst()
         launchGeneration += 1
-        isLaunchDue = false
         let frames = RemoteFrameConnection(connection: makeConnection(path), queue: queue)
         // The hello offers it (`transmit`); the host compresses nothing
         // before it has checked the proof that comes with the offer.
@@ -551,12 +550,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         let generation = launchGeneration
         queue.asyncAfter(deadline: .now() + next.delay) { [weak self] in
             guard let self, generation == launchGeneration else { return }
-            // A path through TLS may yet answer: the next is dialled only
-            // if it does not.
-            guard leader == nil else {
-                isLaunchDue = true
-                return
-            }
             launchNext()
         }
     }
@@ -593,13 +586,19 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             lead(attempt, path: path)
         } else {
             held.append((attempt, path))
+            yieldIfDue()
         }
     }
 
     private func lead(_ attempt: RemoteFrameConnection, path: Path) {
-        leader = (attempt, path)
+        let yieldsAt = DispatchTime.now() + Self.leaderYieldLimit
+        leader = (attempt, path, yieldsAt)
         if isReceivingPaused {
             attempt.setReceivingPaused(true)
+        }
+        watchNetwork()
+        queue.asyncAfter(deadline: yieldsAt) { [weak self] in
+            self?.yieldIfDue()
         }
         let limit = Self.leaderAnswerLimit
         queue.asyncAfter(deadline: .now() + limit) { [weak self, weak attempt] in
@@ -614,6 +613,12 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         for item in queued {
             enqueue(item.message, tag: item.tag)
         }
+    }
+
+    /// `leader` had its time, and another path is through to take over.
+    private func yieldIfDue() {
+        guard let leader, !held.isEmpty, DispatchTime.now() >= leader.yieldsAt else { return }
+        leader.frames.close(reason: "nothing from the host yet, and another path is through")
     }
 
     private func attemptReceived(_ attempt: RemoteFrameConnection, _ header: IOWire.Header, _ object: xpc_object_t) {
@@ -662,18 +667,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// watching the network change under it.
     private func watch() {
         heartbeat()
-        pathObserver = NotificationCenter.default.addObserver(
-            forName: NetworkPathWatcher.pathDidChange,
-            object: nil,
-            queue: nil,
-        ) { [weak self] note in
-            let isSatisfied = note.userInfo?[NetworkPathWatcher.isSatisfiedKey] as? Bool ?? true
-            let isExpensive = note.userInfo?[NetworkPathWatcher.isExpensiveKey] as? Bool ?? true
-            guard let link = self else { return }
-            link.queue.async { [weak link] in
-                link?.networkChanged(isSatisfied: isSatisfied, isExpensive: isExpensive)
-            }
-        }
+        watchNetwork()
         // The connection's own word, at once and undebounced: its route
         // went away (Wi-Fi off, the VPN it ran through down), or its path
         // moved. Delivered on `queue`, the connection's; neither handler
@@ -706,6 +700,24 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                   hostIDs.contains(link.hostID)
             else { return }
             link.queue.async { [weak link] in link?.wantUpgrade("the host is on this network") }
+        }
+    }
+
+    /// From a leader on: it may wait on a host the device can no longer
+    /// reach.
+    private func watchNetwork() {
+        guard pathObserver == nil else { return }
+        pathObserver = NotificationCenter.default.addObserver(
+            forName: NetworkPathWatcher.pathDidChange,
+            object: nil,
+            queue: nil,
+        ) { [weak self] note in
+            let isSatisfied = note.userInfo?[NetworkPathWatcher.isSatisfiedKey] as? Bool ?? true
+            let isExpensive = note.userInfo?[NetworkPathWatcher.isExpensiveKey] as? Bool ?? true
+            guard let link = self else { return }
+            link.queue.async { [weak link] in
+                link?.networkChanged(isSatisfied: isSatisfied, isExpensive: isExpensive)
+            }
         }
     }
 
@@ -752,7 +764,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             }
         }
         if !untried.isEmpty {
-            if leader == nil, attempts.isEmpty || isLaunchDue {
+            if attempts.isEmpty {
                 launchNext()
             }
         } else if attempts.isEmpty {
@@ -874,12 +886,24 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// asked rather than waiting out TCP's timeouts, and on a cheap network
     /// a relayed link tries direct once the host has answered.
     private func networkChanged(isSatisfied: Bool, isExpensive: Bool) {
-        guard !isFinished, isReady, frames != nil else { return }
+        guard !isFinished, leader != nil || (isReady && frames != nil) else { return }
         guard isSatisfied else {
             AppLog.info(.transport, "remote link to \(host.name): the network went away")
             // Nothing to dial over: the owner backs off until it returns.
             dropReplacement()
             finish(lost: true)
+            return
+        }
+        // Not chosen yet, and asked already: the hello. What was through
+        // before the change has as long to answer as a chosen connection.
+        if let leader {
+            // The leader last: closed first, it would hand over to the rest.
+            let through = held.map(\.frames) + [leader.frames]
+            queue.asyncAfter(deadline: .now() + RemoteAccess.pathChangeReplyLimit) { [weak self] in
+                for attempt in through where self?.attempts.contains(where: { $0 === attempt }) == true {
+                    attempt.close(reason: "nothing from the host since the network changed")
+                }
+            }
             return
         }
         replacementFailed = false

@@ -313,12 +313,12 @@ do {
 print("path-memory: direct gets through while the relay, first through, has yet to answer")
 do {
     forget()
-    direct.answerHandshakes(after: 0.45)
-    relay.answerRequests(after: 0.4)
+    direct.answerHandshakes(after: 0.9)
+    relay.answerRequests(after: 1.2)
     let requests = direct.requests
     let (answered, relayAfter) = connect(relay: relay)
     print("        hello answered after \(milliseconds(answered))")
-    check((relayAfter ?? 0) >= headStart - 0.01 && answered >= 0.69, "the relay answers, after direct's head start")
+    check((relayAfter ?? 0) >= headStart - 0.01 && answered >= headStart + 1.19, "the relay answers, after direct's head start")
     check(direct.requests == requests, "and direct was sent nothing")
     check(RemotePathMemory.relayLeads(to: host, on: wifi), "direct, through too late despite its head start, is marked")
 }
@@ -333,10 +333,10 @@ do {
     forget()
     let now = Date()
     RemotePathFile.noteDirectFailed(to: host, on: wifi, at: url, now: now.addingTimeInterval(-RemotePathFile.renewalInterval - 60))
-    direct.answerHandshakes(after: 0.08)
+    direct.answerHandshakes(after: 0.6)
     let before = stamp()
     let (answered, ledAfter) = connect(relay: relay)
-    check((ledAfter ?? .infinity) < atOnce && answered >= 0.39, "the relay leads, and answers")
+    check((ledAfter ?? .infinity) < atOnce && answered >= 1.19, "the relay leads, and answers")
     check(stamp() == before, "without one, the mark is not renewed")
     direct.closeUnused(after: nil)
 }
@@ -344,7 +344,7 @@ do {
 print("path-memory: the relay, first through, closes before it answers")
 do {
     let closing = LabHost()
-    closing.closeUnanswered()
+    closing.closeUnanswered(after: 1.2)
     RelayConfigurationStore.current = relayConfiguration(to: closing.endpoint)
     forget()
     RemotePathMemory.noteDirectFailed(to: host, on: wifi)
@@ -366,7 +366,8 @@ do {
     Lab.bonjour = stranger.endpoint
     let (answered, relayAfter) = connect(relay: relay)
     print("        hello answered after \(milliseconds(answered))")
-    check(stranger.requests == 1 && (relayAfter ?? .infinity) < headStart - 0.1, "the relay is dialled once it has")
+    // Bonjour gives direct a second's head start.
+    check(stranger.requests == 1 && (relayAfter ?? .infinity) < 0.9, "the relay is dialled once it has")
     check(RemotePathMemory.relayLeads(to: host, on: wifi), "and direct is marked")
     Lab.bonjour = nil
     stranger.stop()

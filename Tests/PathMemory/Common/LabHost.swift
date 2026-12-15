@@ -88,7 +88,7 @@ final class LabHost: @unchecked Sendable {
     private var isListening = false
     private var handshakeDelay: TimeInterval = 0
     private var answerDelay: TimeInterval = 0
-    private var closesUnanswered = false
+    private var closeDelay: TimeInterval?
     private var unusedLimit: TimeInterval?
     private var requestCount = 0
     private(set) var endpoint: NWEndpoint!
@@ -124,9 +124,10 @@ final class LabHost: @unchecked Sendable {
         queue.sync { answerDelay = delay }
     }
 
-    /// From now on a request closes the connection it came on, unanswered.
-    func closeUnanswered() {
-        queue.sync { closesUnanswered = true }
+    /// From now on a request closes the connection it came on, this much
+    /// later and unanswered.
+    func closeUnanswered(after delay: TimeInterval = 0) {
+        queue.sync { closeDelay = delay }
     }
 
     /// From now on a connection through TLS that asks nothing is closed
@@ -157,8 +158,8 @@ final class LabHost: @unchecked Sendable {
             guard let self, let frames, header.tag != 0 else { return }
             isUsed = true
             requestCount += 1
-            guard !closesUnanswered else {
-                frames.close(reason: "not answering")
+            if let closeDelay {
+                queue.asyncAfter(deadline: .now() + closeDelay) { frames.close(reason: "not answering") }
                 return
             }
             let reply = xpc_dictionary_create(nil, nil, 0)

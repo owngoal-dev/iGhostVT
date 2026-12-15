@@ -17,7 +17,8 @@ final class RaceHost: @unchecked Sendable {
         case answers(after: TimeInterval)
         /// Closes the connection once TLS is through, before reading.
         case closesWhenThrough
-        /// Reads, answers nothing, and closes after `closeAfter`.
+        /// Reads, answers nothing, and closes `closeAfter` from the first
+        /// request.
         case silent(closeAfter: TimeInterval)
     }
 
@@ -65,19 +66,20 @@ final class RaceHost: @unchecked Sendable {
         let client = Client(frames: frames)
         clients.append(client)
         frames.onClosed = { _ in client.isClosed = true }
-        frames.onReady = { [behavior, queue] in
+        frames.onReady = { [behavior] in
             client.isReady = true
             switch behavior {
             case .closesWhenThrough:
                 frames.close(reason: "not answering")
-            case let .silent(closeAfter):
-                queue.asyncAfter(deadline: .now() + closeAfter) { frames.close(reason: "not answering") }
-            case .answers:
+            case .answers, .silent:
                 break
             }
         }
         frames.onFrame = { [behavior, queue] header, object in
             client.operations.append(xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation))
+            if case let .silent(closeAfter) = behavior, client.operations.count == 1 {
+                queue.asyncAfter(deadline: .now() + closeAfter) { frames.close(reason: "not answering") }
+            }
             guard case let .answers(delay) = behavior, header.tag != 0 else { return }
             let reply = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
@@ -108,11 +110,13 @@ final class RaceHost: @unchecked Sendable {
 }
 
 /// A TCP hop that holds every byte `oneWay` seconds each way, so a path's
-/// TLS takes the time a far one would.
+/// TLS takes the time a far one would. One that `stalls` lets through the
+/// ClientHello and the host's answer to it, and nothing after.
 final class DelayHop: @unchecked Sendable {
     private let queue = DispatchQueue(label: "link-switch.delay-hop")
     private let target: NWEndpoint
     private let oneWay: TimeInterval
+    private let stalls: Bool
     private let listener: NWListener
     private var connections: [NWConnection] = []
     /// The first bytes of each connection from the client, its ClientHello,
@@ -120,9 +124,10 @@ final class DelayHop: @unchecked Sendable {
     private var firstBytes: [Data] = []
     private(set) var endpoint: NWEndpoint!
 
-    init(to target: NWEndpoint, oneWay: TimeInterval) {
+    init(to target: NWEndpoint, oneWay: TimeInterval, stalls: Bool = false) {
         self.target = target
         self.oneWay = oneWay
+        self.stalls = stalls
         listener = try! NWListener(using: .tcp, on: .any)
         let isListening = Locked(false)
         listener.newConnectionHandler = { [weak self] connection in
@@ -143,8 +148,8 @@ final class DelayHop: @unchecked Sendable {
         connections += [client, upstream]
         client.start(queue: queue)
         upstream.start(queue: queue)
-        pump(client, to: upstream, isFirst: true)
-        pump(upstream, to: client)
+        pump(client, to: upstream, isFirst: true, isFromClient: true)
+        pump(upstream, to: client, isFirst: true)
     }
 
     /// Whether each connection offered `RemoteTLS.applicationProtocol`,
@@ -153,23 +158,25 @@ final class DelayHop: @unchecked Sendable {
         queue.sync { firstBytes.map { $0.range(of: Data(RemoteTLS.applicationProtocol.utf8)) != nil } }
     }
 
-    private func pump(_ from: NWConnection, to: NWConnection, isFirst: Bool = false) {
+    private func pump(_ from: NWConnection, to: NWConnection, isFirst: Bool = false, isFromClient: Bool = false) {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             let delay = DispatchTime.now() + oneWay
             if let data, !data.isEmpty {
-                if isFirst {
+                if isFirst, isFromClient {
                     firstBytes.append(data)
                 }
-                queue.asyncAfter(deadline: delay) {
-                    to.send(content: data, completion: .contentProcessed { _ in })
+                if isFirst || !stalls {
+                    queue.asyncAfter(deadline: delay) {
+                        to.send(content: data, completion: .contentProcessed { _ in })
+                    }
                 }
             }
             if isComplete || error != nil {
                 queue.asyncAfter(deadline: delay) { to.cancel() }
                 return
             }
-            pump(from, to: to)
+            pump(from, to: to, isFromClient: isFromClient)
         }
     }
 
@@ -252,7 +259,7 @@ func runPathRaceCases() {
 
         print("path-race: direct answers after the relay's head start ran out (\(hosts))")
         do {
-            let host = RaceHost(.answers(after: 1.5), namesProtocol: namesProtocol)
+            let host = RaceHost(.answers(after: 1.4), namesProtocol: namesProtocol)
             let relay = RaceHost(.answers(after: 0), namesProtocol: namesProtocol)
             race(direct: host.endpoint, relay: relay.endpoint)
             let (link, answer, isLost, start) = raceHello()
@@ -262,7 +269,7 @@ func runPathRaceCases() {
                 print("        after \(milliseconds(at.timeIntervalSince(start)))")
             }
             check(host.firstOperations == [hello], "directly")
-            check(relay.connectionCount == 0, "and the relay is never dialled while direct may answer")
+            check(relay.firstOperations.allSatisfy { $0 == nil }, "and nothing is sent through the relay meanwhile")
             check(!isLost.value, "and the link is up")
             link.cancel()
             host.stop()
@@ -274,7 +281,7 @@ func runPathRaceCases() {
             // Direct is through TLS first and never answers; the relay,
             // dialled at 1 s, is through while direct still waits.
             let host = RaceHost(.answers(after: 0), namesProtocol: namesProtocol)
-            let silent = RaceHost(.silent(closeAfter: 1.5), namesProtocol: namesProtocol)
+            let silent = RaceHost(.silent(closeAfter: 0.3), namesProtocol: namesProtocol)
             let farDirect = DelayHop(to: silent.endpoint, oneWay: 0.6)
             let farRelay = DelayHop(to: host.endpoint, oneWay: 0.4)
             race(direct: farDirect.endpoint, relay: farRelay.endpoint)
@@ -299,8 +306,6 @@ func runPathRaceCases() {
 
     print("path-race: direct is through TLS and never answers")
     do {
-        let limit = RemoteDaemonLink.leaderAnswerLimit
-        RemoteDaemonLink.leaderAnswerLimit = 2
         let host = RaceHost(.answers(after: 0), namesProtocol: true)
         let silent = RaceHost(.silent(closeAfter: 60), namesProtocol: true)
         race(direct: silent.endpoint, relay: host.endpoint)
@@ -309,7 +314,7 @@ func runPathRaceCases() {
         check(answer.value?.isSuccess == true, "by the host")
         if let at = answer.value?.at {
             print("        after \(milliseconds(at.timeIntervalSince(start)))")
-            check(at.timeIntervalSince(start) >= 2, "once direct has had its time")
+            check((2 ..< 4).contains(at.timeIntervalSince(start)), "once direct has had its time, and no later")
         }
         check(silent.firstOperations == [hello], "direct had the hello first")
         check(host.firstOperations == [hello], "then the relay, as its first frame")
@@ -317,7 +322,84 @@ func runPathRaceCases() {
         link.cancel()
         host.stop()
         silent.stop()
+    }
+
+    // With False Start, whatever sends a ServerHello is through TLS as far
+    // as this end can tell, the paired device or not.
+    for (name, keys) in [("the host", nil), ("another host", anotherDevice)] {
+        print("path-race: direct goes silent after its ServerHello (\(name))")
+        let host = SessionHost(relayDelay: 0)
+        let target = RaceHost(.answers(after: 0), keys: keys, namesProtocol: true)
+        let stalled = DelayHop(to: target.endpoint, oneWay: 0, stalls: true)
+        race(direct: stalled.endpoint, relay: host.relayEndpoint)
+        for attempt in ["a tab", "the next tab"] {
+            let tab = Tab(sessionID: host.sessionID)
+            let start = Date()
+            tab.transport.connect(takingOver: true)
+            let isConnected = waitUntil(8) { tab.isConnected }
+            check(isConnected, "\(attempt) connects, through the relay, after \(milliseconds(Date().timeIntervalSince(start)))")
+            check(Date().timeIntervalSince(start) < 4, "once direct has had its time")
+            tab.transport.disconnect()
+        }
+        check(target.firstOperations.allSatisfy { $0 == nil }, "nothing reached direct")
+        stalled.stop()
+        target.stop()
+        host.stop()
+    }
+
+    print("path-race: direct answers late, and the relay never gets through")
+    do {
+        let host = RaceHost(.answers(after: 3), namesProtocol: true)
+        let nowhere = SilentListener()
+        race(direct: host.endpoint, relay: nowhere.endpoint)
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(5) { answer.value != nil }, "the hello is answered")
+        check(answer.value?.isSuccess == true && host.firstOperations == [hello], "directly: a path that is not through takes nothing over")
+        check(!isLost.value, "and the link is up")
+        link.cancel()
+        host.stop()
+        nowhere.stop()
+    }
+
+    print("path-race: the only path is through and never answers")
+    do {
+        let limit = RemoteDaemonLink.leaderAnswerLimit
+        RemoteDaemonLink.leaderAnswerLimit = 3
+        let silent = RaceHost(.silent(closeAfter: 60), namesProtocol: true)
+        race(direct: silent.endpoint, relay: silent.endpoint)
+        RelayConfigurationStore.current = nil
+        let (link, answer, isLost, start) = raceHello()
+        check(waitUntil(5) { isLost.value }, "the link is lost")
+        check(Date().timeIntervalSince(start) >= 2.9, "once it has had the longer time an only path has")
+        check(answer.value?.isSuccess == false, "and the hello answered as failed")
+        link.cancel()
+        silent.stop()
         RemoteDaemonLink.leaderAnswerLimit = limit
+    }
+
+    for (name, isSatisfied, answersAfter, isKept) in [
+        ("goes away", false, nil, false),
+        ("changes, and the host never answers", true, nil, false),
+        ("changes, and the host answers", true, 2, true),
+    ] as [(String, Bool, TimeInterval?, Bool)] {
+        print("path-race: the network \(name), the hello on its way")
+        let host = RaceHost(answersAfter.map { .answers(after: $0) } ?? .silent(closeAfter: 60), namesProtocol: true)
+        race(direct: host.endpoint, relay: host.endpoint)
+        RelayConfigurationStore.current = nil
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(1) { host.firstOperations == [hello] }, "the host has the hello")
+        let changed = networkChanged(isSatisfied: isSatisfied)
+        let limit = isSatisfied ? RemoteAccess.pathChangeReplyLimit : 0
+        if isKept {
+            Thread.sleep(forTimeInterval: limit + 0.5)
+            check(answer.value?.isSuccess == true && !isLost.value, "the link is kept")
+        } else {
+            check(waitUntil(limit + 3) { isLost.value }, "the link is given up")
+            let after = Date().timeIntervalSince(changed)
+            check((limit - 0.1 ..< limit + 1.5).contains(after), "\(milliseconds(after)) after it, as a link in use is")
+        }
+        link.cancel()
+        host.stop()
     }
 
     let ping = iGhostVTOperation.ping.rawValue
@@ -379,6 +461,23 @@ func runPathRaceCases() {
         check(host.connectionCount == 0 && !isLost.value, "the relay is never dialled, and nothing is reported lost")
         host.stop()
         silent.stop()
+    }
+
+    print("path-race: the network changes with both paths through, and neither answers")
+    do {
+        let direct = RaceHost(.silent(closeAfter: 60), namesProtocol: true)
+        let relay = RaceHost(.silent(closeAfter: 60), namesProtocol: true)
+        race(direct: direct.endpoint, relay: relay.endpoint)
+        let (link, _, isLost, _) = raceHello()
+        check(waitUntil(1.9) { relay.read { $0.clients.first?.isReady == true } }, "the relay is through, direct leading")
+        let changed = networkChanged()
+        check(waitUntil(8) { isLost.value }, "the link is given up")
+        let after = Date().timeIntervalSince(changed)
+        check((4.9 ..< 6.5).contains(after), "\(milliseconds(after)) after it, not a path's whole time each")
+        check(relay.firstOperations == [hello], "the relay had taken over meanwhile")
+        link.cancel()
+        direct.stop()
+        relay.stop()
     }
 
     // A replacement is chosen as soon as TLS is ready, so it must not False
