@@ -357,7 +357,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
 		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
-		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
 		-o "$$harness_dir/remote-spare" && \
 	"$$harness_dir/remote-spare" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \

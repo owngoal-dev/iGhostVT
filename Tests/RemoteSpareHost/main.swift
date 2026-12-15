@@ -54,7 +54,7 @@ xpc_connection_activate(daemonListener)
 let device = RemoteStore.Device(id: UUID().uuidString, name: "device", key: Data(repeating: 5, count: 32))
 let service = RemoteService(device: device, hostID: UUID().uuidString, daemon: xpc_endpoint_create(daemonListener))
 let key = RemoteTLS.Key(identity: Data(device.id.utf8), secret: device.key)
-let listener = try! NWListener(using: RemoteTLS.listenerParameters(keys: [key]), on: .any)
+let listener = try! NWListener(using: RemoteTLS.listenerParameters(keys: [key]), on: ListenerPort.free())
 listener.newConnectionHandler = { service.accept($0) }
 listener.start(queue: service.queue)
 precondition(waitUntil(5) { (listener.port?.rawValue ?? 0) != 0 }, "the host listens")
