@@ -1,67 +1,64 @@
 import Foundation
 
-/// What a device says when it cannot connect to another's iGhostVT version.
+/// User-facing release-line version mismatch strings.
 enum RemoteVersionText {
-    /// `theirs`: the version a refusal reported (`RemoteRelease.refusal(of:)`
-    /// or a host's `appVersion`). `name` nil: "the other device".
+    /// `theirs` empty: a device older than the rule, which does not say.
+    /// `name` nil: "the other device".
     static func mismatch(theirs: String, name: String?) -> String {
-        switch (RemoteRelease.shortfall(reported: theirs), name) {
-        case let (.theirs(needed), name?):
-            String.localizedStringWithFormat(
+        let ours = RemoteAccess.lineDescription(RemoteAccess.appVersion)
+        let theirs = theirs.isEmpty ? theirs : RemoteAccess.lineDescription(theirs)
+        switch (theirs.isEmpty, name) {
+        case let (true, name?):
+            return String.localizedStringWithFormat(
                 NSLocalizedString(
-                    "“%1$@” needs iGhostVT %2$@ or later.",
-                    comment: "%1$@ is the other device, %2$@ the oldest version this device connects to",
+                    "“%1$@” runs an older version of iGhostVT, and this device runs %2$@. Update both to the same version to connect.",
+                    comment: "%1$@ is the other device, %2$@ this device's version",
                 ),
                 name,
-                needed.name,
+                ours,
             )
-        case let (.theirs(needed), nil):
-            String.localizedStringWithFormat(
+        case (true, nil):
+            return String.localizedStringWithFormat(
                 NSLocalizedString(
-                    "The other device needs iGhostVT %@ or later.",
-                    comment: "%@ is the oldest version this device connects to",
+                    "The other device runs an older version of iGhostVT, and this device runs %@. Update both to the same version to connect.",
+                    comment: "%@ is this device's version",
                 ),
-                needed.name,
+                ours,
             )
-        case let (.ours(needed), name?):
-            String.localizedStringWithFormat(
+        case let (false, name?):
+            return String.localizedStringWithFormat(
                 NSLocalizedString(
-                    "This device needs iGhostVT %1$@ or later to connect to “%2$@”.",
-                    comment: "%1$@ is the version the other device runs, %2$@ that device",
+                    "“%1$@” runs iGhostVT %2$@, and this device runs %3$@. Update both to the same version to connect.",
+                    comment: "%1$@ is the other device, %2$@ its version, %3$@ this device's version",
                 ),
-                needed.name,
                 name,
+                theirs,
+                ours,
             )
-        case let (.ours(needed), nil):
-            String.localizedStringWithFormat(
+        case (false, nil):
+            return String.localizedStringWithFormat(
                 NSLocalizedString(
-                    "This device needs iGhostVT %@ or later to connect.",
-                    comment: "%@ is the version the other device runs",
+                    "The other device runs iGhostVT %1$@, and this device runs %2$@. Update both to the same version to connect.",
+                    comment: "%1$@ is the other device's version, %2$@ this device's",
                 ),
-                needed.name,
+                theirs,
+                ours,
             )
         }
     }
 
     /// The short form a list row shows under a device that cannot connect.
     static func needsUpdate(theirs: String) -> String {
-        switch RemoteRelease.shortfall(reported: theirs) {
-        case let .theirs(needed):
-            String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "Needs iGhostVT %@ or later",
-                    comment: "Under a device too old to connect; %@ is the oldest version this device connects to",
-                ),
-                needed.name,
-            )
-        case let .ours(needed):
-            String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "This device needs iGhostVT %@ or later",
-                    comment: "Under a device too new to connect; %@ is the version it runs",
-                ),
-                needed.name,
-            )
+        if theirs.isEmpty {
+            return String(localized: "Needs update: older version")
         }
+        return String.localizedStringWithFormat(
+            NSLocalizedString(
+                "Needs update: %1$@ there, %2$@ here",
+                comment: "Under a device whose iGhostVT differs; %1$@ its version, %2$@ this device's",
+            ),
+            RemoteAccess.lineDescription(theirs),
+            RemoteAccess.lineDescription(RemoteAccess.appVersion),
+        )
     }
 }

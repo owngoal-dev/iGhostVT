@@ -244,15 +244,7 @@ enum iGhostVTWireKey {
     static let share = "share"
     static let confirmation = "confirm"
     static let connectedCount = "connected"
-    /// The iGhostVT version: on `hello`, `pairStart` and a refusal, what a
-    /// device states to others (`RemoteRelease`); in a status or
-    /// `hostUpdate` reply, the one installed.
     static let appVersion = "appver"
-    /// Beside `appVersion` after 1.7.0-462: the release line a device runs
-    /// and the oldest it connects to (`RemoteRelease`). Devices up to
-    /// 1.7.0-462 read neither.
-    static let releaseLine = "appline"
-    static let releaseFloor = "appfloor"
     static let relay = "relay"
     static let relayFingerprint = "relayfp"
     static let relayState = "relaystate"
