@@ -919,10 +919,12 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         if !move.isReturning {
             move.from.setReceivingPaused(isPaused)
         }
+        // Again: a pause may reach it after `readOnIfEnding` ended that pause.
+        move.to.setReceivingPaused(isPaused)
         let now = ProcessInfo.processInfo.systemUptime
         if isPaused {
             movePausedAt = movePausedAt ?? now
-            leaveMoveIfEndingPaused()
+            readOnIfEnding()
         } else if let pausedAt = movePausedAt {
             movePausedAt = nil
             moveAttachDeadline += now - pausedAt
@@ -931,19 +933,19 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     /// The tab ends while its attach is out: the end follows the attach's
-    /// answer, unless receiving is paused, which nothing resumes now. Then
-    /// the move ends here, and the end goes out as after a lost link — a
-    /// close on a connection of its own.
+    /// answer, behind what was typed before it, on the connection that has
+    /// the session by then. A paused connection cannot read that answer, and
+    /// nothing resumes a tab that is gone, so it reads on.
     private func endDuringMove() {
         guard move?.isAttaching == true else { return }
         move?.isEnding = true
-        leaveMoveIfEndingPaused()
+        readOnIfEnding()
     }
 
-    private func leaveMoveIfEndingPaused() {
+    private func readOnIfEnding() {
         guard let move, move.isAttaching, move.isEnding, lock.withLock({ isReceivingPaused }) else { return }
-        AppLog.info(.transport, "the tab ends while it is paused; leaving the move")
-        dropConnection()
+        AppLog.info(.transport, "the tab ends while it is paused; reading on until the move is over")
+        setReceivingPaused(false)
     }
 
     private func armMoveAttachLimit(sessionID: UInt64, generation: Int) {

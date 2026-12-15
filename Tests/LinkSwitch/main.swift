@@ -663,13 +663,54 @@ do {
     host.answerAttach()
     tab.stopTyping()
     isPrinting.value = false
+    // As TerminalTab.close does.
     tab.transport.closeSession()
+    tab.transport.disconnect()
     let closeSession = iGhostVTOperation.closeSession.rawValue
     check(
         waitUntil(promptly) { host.read { $0.clients.contains { $0.operations.contains(closeSession) } } },
         "the close reaches the host",
     )
     check(waitUntil(promptly) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } }, "and both connections of the move close")
+    host.stop()
+}
+
+for answer in ["before that", "after that", "never"] {
+    // The host hears of it after what was typed, over the connection that
+    // has the session by then; unheard, it would keep the session for a
+    // device that has left until `RemoteAccess.reconnectGraceSeconds`.
+    print("link-switch: the tab detaches while it is paused mid-move, its attach answered \(answer)")
+    let host = SessionHost(relayDelay: 0.03, directFailure: .holdsAttach)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(pauseWithAttachOut(tab, host), "the tab stops reading once its attach is out")
+    if answer == "before that" {
+        host.answerAttach()
+    }
+    let typedBefore = tab.typed.value.count
+    check(waitUntil(promptly) { tab.typed.value.count > typedBefore }, "more is typed, and waits for the move")
+    tab.stopTyping()
+    isPrinting.value = false
+    tab.transport.disconnect()
+    if answer == "after that" {
+        Thread.sleep(forTimeInterval: 0.2)
+        host.answerAttach()
+    }
+    // Unanswered, the session goes back to the relay after the attach's 5 s.
+    let limit = answer == "never" ? 5 + promptly : promptly
+    let detachSession = iGhostVTOperation.detachSession.rawValue
+    check(
+        waitUntil(limit) { host.read { $0.clients.contains { $0.operations.last == detachSession } } },
+        "the detach reaches the host",
+    )
+    check(host.read { $0.holder == nil }, "from the connection that has the session, so it is free")
+    check(host.read { $0.input } == tab.typed.value, "after every keystroke, once each and in order")
+    check(waitUntil(promptly) { host.read { $0.clients.allSatisfy(\.isClosed) } }, "and both connections close")
     host.stop()
 }
 
