@@ -253,7 +253,11 @@ final class DelayHop: @unchecked Sendable {
                 // One that keeps it has yet to notice, too.
                 guard !keepsAfterReset else { return }
                 line?.kept.removeAll()
-                queue.asyncAfter(deadline: delay) { to.cancel() }
+                // A cancel drops what the connection has yet to take, which
+                // came before the reset.
+                queue.asyncAfter(deadline: delay) {
+                    to.send(content: nil, contentContext: .finalMessage, completion: .contentProcessed { _ in to.cancel() })
+                }
                 return
             }
             if isComplete {
