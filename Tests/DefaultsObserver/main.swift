@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // Observing a setting (iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift).
@@ -55,22 +56,25 @@ func offMain(_ work: @escaping @Sendable () -> Void) {
 
 write(13)
 var seen: [Int] = []
-var deliveredOffMain = false
-var observation: AnyObject? = UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: key) }) { size in
-    seen.append(size)
+/// Set on the writer's thread, read once `offMain` has waited for it.
+nonisolated(unsafe) var readOffMain = false
+var observation: AnyCancellable? = UserDefaults.observeChanges({
     if !Thread.isMainThread {
-        deliveredOffMain = true
+        readOffMain = true
     }
+    return UserDefaults.standard.integer(forKey: key)
+}) { size in
+    seen.append(size)
 }
 
 print("defaults-observer: written off the main thread")
 offMain { UserDefaults.standard.register(defaults: ["DefaultsObserver.unrelated": true]) }
 check(seen, [], "another setting written there is no change, and no trap")
+check(readOffMain, true, "the setting is read there, on the writer's thread")
 offMain { write(14) }
 check(seen, [14], "the setting written there is one change")
 offMain { write(14) }
 check(seen, [14], "written again with the same value: no change")
-check(deliveredOffMain, false, "the change is delivered on the main thread")
 
 print("defaults-observer: written on the main thread")
 write(15)
