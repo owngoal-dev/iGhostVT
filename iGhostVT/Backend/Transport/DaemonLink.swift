@@ -31,6 +31,8 @@ protocol DaemonLink: AnyObject, Sendable {
     /// relayed or on an expensive network — and waits in
     /// `takeReplacement()`; one the owner leaves there is closed unused.
     func offerBetterConnections(_ moveOver: @escaping @Sendable () -> Void)
+    /// Read on the link's queue: false once it has failed or been cancelled.
+    var isLive: Bool { get }
 }
 
 extension DaemonLink {
@@ -39,6 +41,10 @@ extension DaemonLink {
     }
 
     func offerBetterConnections(_: @escaping @Sendable () -> Void) {}
+
+    var isLive: Bool {
+        true
+    }
 }
 
 enum DaemonLinkEvent: @unchecked Sendable {
@@ -370,8 +376,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// Why a better connection may be there now; tried once nothing else is
     /// under way (`considerUpgrade`).
     private var upgradeReason: String?
-    /// When a try to move to each direct endpoint last ended without a move.
-    private var upgradeTries: [NWEndpoint: Date] = [:]
+    /// When the last try to move got as far as an answer — through, or
+    /// not in time. One dropped because the network changed under it does
+    /// not count.
+    private var lastUpgradeTry: Date?
     private var upgradeGeneration = 0
     private var directObserver: NSObjectProtocol?
     /// Set on a link dialled to move to: it dials only this direct endpoint,
@@ -381,7 +389,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     /// How long a direct connection dialled to move to has to get through.
     private static let upgradeAnswerLimit: TimeInterval = 3
-    /// Between tries to move to the same direct endpoint.
+    /// Between tries to move.
     private static let upgradeInterval: TimeInterval = 30
 
     init?(hostID: String, queue: DispatchQueue, dialsReplacement: Bool = false) {
@@ -886,6 +894,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         return replacement
     }
 
+    var isLive: Bool {
+        !isFinished
+    }
+
     func offerBetterConnections(_ moveOver: @escaping @Sendable () -> Void) {
         queue.async { [self] in
             guard dialsReplacement, !isFinished else { return }
@@ -911,7 +923,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     /// Dials direct for the owner to move to, unless something comes first:
     /// a doubt, or a connection already dialled, is settled before it; and
-    /// an endpoint tried in the last `upgradeInterval` waits that out.
+    /// a try in the last `upgradeInterval` waits that out.
     private func considerUpgrade() {
         guard let why = upgradeReason, !isFinished, isReady, frames != nil,
               doubt == nil, replacement == nil
@@ -923,8 +935,8 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             upgradeReason = nil
             return
         }
-        if let tried = upgradeTries[endpoint] {
-            let wait = Self.upgradeInterval - Date().timeIntervalSince(tried)
+        if let lastUpgradeTry {
+            let wait = Self.upgradeInterval - Date().timeIntervalSince(lastUpgradeTry)
             if wait > 0 {
                 upgradeGeneration &+= 1
                 let generation = upgradeGeneration
@@ -956,7 +968,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         fresh.isStandingBy = true
         fresh.standbyObserver = { [weak self, weak fresh] isThrough in
             guard let self, let fresh, replacement === fresh else { return }
-            upgradeEnded(fresh, at: endpoint, isThrough: isThrough)
+            upgradeEnded(fresh, isThrough: isThrough)
         }
         fresh.dial()
         queue.asyncAfter(deadline: .now() + Self.upgradeAnswerLimit) { [weak self, weak fresh] in
@@ -965,12 +977,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                 .transport,
                 "remote link to \(host.name): direct not through in \(Int(Self.upgradeAnswerLimit)) s; staying",
             )
-            upgradeTries[endpoint] = Date()
+            lastUpgradeTry = Date()
             dropReplacement()
         }
     }
 
-    private func upgradeEnded(_ fresh: RemoteDaemonLink, at endpoint: NWEndpoint, isThrough: Bool) {
+    private func upgradeEnded(_ fresh: RemoteDaemonLink, isThrough: Bool) {
+        lastUpgradeTry = Date()
         // Direct beats the relay on the same kind of network; it never
         // trades a cheap one for an expensive one.
         let isBetter = !fresh.isOnExpensiveNetwork || (isViaRelay && isOnExpensiveNetwork)
@@ -987,7 +1000,6 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
                 "remote link to \(host.name): \(isThrough ? "direct is on an expensive network too" : "direct did not answer"); staying",
             )
         }
-        upgradeTries[endpoint] = Date()
         dropReplacement()
     }
 

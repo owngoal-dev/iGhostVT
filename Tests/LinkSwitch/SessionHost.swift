@@ -6,15 +6,26 @@ import XPC
 
 /// A host with one shell session, answering a tab as `ighostvtd-remote` and
 /// the daemon behind it do — hello, attach from an output offset (resending
-/// only what the tab missed), write, resize, ping — reached two ways: through
-/// a "relay" whose frames take `relayDelay` each way, and direct. As on the
-/// real host, attaching the session over another connection takes it from
-/// the one that had it (`sessionTaken`), whose writes are refused from then.
+/// only what the tab missed, within the last `continuationWindow` bytes),
+/// write, resize, ping, list — reached two ways: through a "relay" whose
+/// frames take `relayDelay` each way, and direct. As on the real host,
+/// attaching the session over another connection takes it from the one that
+/// had it (`sessionTaken`), whose writes are refused from then; the remote
+/// helper answers a ping itself, while everything else waits its turn in the
+/// queue to the daemon (`relayDaemonLag` for a relayed connection).
 final class SessionHost: @unchecked Sendable {
+    /// How the direct connection lets the tab down, if it does.
+    enum DirectFailure {
+        case none
+        case closesWhenThrough
+        case closesOnAttach
+    }
+
     final class Client {
         let frames: RemoteFrameConnection
         let isRelayed: Bool
         let lane: DispatchQueue
+        let daemonLane: DispatchQueue
         let connectedAt = Date()
         var isClosed = false
         var operations: [UInt64] = []
@@ -23,11 +34,18 @@ final class SessionHost: @unchecked Sendable {
             self.frames = frames
             self.isRelayed = isRelayed
             lane = DispatchQueue(label: "link-switch.session-host.lane")
+            daemonLane = DispatchQueue(label: "link-switch.session-host.daemon")
         }
     }
 
     let sessionID: UInt64 = 7
     let relayDelay: TimeInterval
+    let relayDaemonLag: TimeInterval
+    let continuationWindow: Int
+    let directFailure: DirectFailure
+    /// Run once, when a relayed connection's list request has been answered.
+    var onRelayedList: (() -> Void)?
+    private(set) var foreground = "zsh"
     /// Confined to `queue`, as is everything below.
     let queue = DispatchQueue(label: "link-switch.session-host")
     private(set) var clients: [Client] = []
@@ -42,8 +60,16 @@ final class SessionHost: @unchecked Sendable {
     private(set) var relayEndpoint: NWEndpoint!
     private(set) var directEndpoint: NWEndpoint!
 
-    init(relayDelay: TimeInterval) {
+    init(
+        relayDelay: TimeInterval,
+        relayDaemonLag: TimeInterval = 0,
+        continuationWindow: Int = 256 * 1024,
+        directFailure: DirectFailure = .none,
+    ) {
         self.relayDelay = relayDelay
+        self.relayDaemonLag = relayDaemonLag
+        self.continuationWindow = continuationWindow
+        self.directFailure = directFailure
         relayEndpoint = listen(isRelayed: true)
         directEndpoint = listen(isRelayed: false)
     }
@@ -71,19 +97,46 @@ final class SessionHost: @unchecked Sendable {
         let client = Client(frames: frames, isRelayed: isRelayed)
         clients.append(client)
         frames.onClosed = { _ in client.isClosed = true }
+        if !isRelayed, directFailure == .closesWhenThrough {
+            frames.onReady = { [unowned self] in
+                queue.asyncAfter(deadline: .now() + 0.01) { frames.close(reason: "dropped") }
+            }
+        }
         frames.onFrame = { [unowned self] header, object in
             guard client.isRelayed else {
-                handle(header, object, from: client)
+                read(header, object, from: client)
                 return
             }
             // In order, each `relayDelay` after it arrived.
             let due = Date().addingTimeInterval(relayDelay)
             client.lane.async { [unowned self] in
                 Thread.sleep(until: due)
-                queue.async { self.handle(header, object, from: client) }
+                queue.async { self.read(header, object, from: client) }
             }
         }
         frames.start()
+    }
+
+    /// As the remote helper reads a frame: a ping is answered at once,
+    /// anything else queues for the daemon.
+    private func read(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
+        let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
+        if !client.isRelayed, directFailure == .closesOnAttach,
+           operation == iGhostVTOperation.attachSession.rawValue
+        {
+            client.frames.close(reason: "dropped")
+            return
+        }
+        guard client.isRelayed, relayDaemonLag > 0, operation != iGhostVTOperation.ping.rawValue else {
+            handle(header, object, from: client)
+            return
+        }
+        let due = Date().addingTimeInterval(relayDaemonLag)
+        let box = XPCBox(object)
+        client.daemonLane.async { [unowned self] in
+            Thread.sleep(until: due)
+            queue.async { self.handle(header, box.object, from: client) }
+        }
     }
 
     private func handle(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
@@ -105,9 +158,11 @@ final class SessionHost: @unchecked Sendable {
             attachedAt = Date()
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.columns, 80)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.rows, 24)
-            var resend = output
+            xpc_dictionary_set_string(reply, iGhostVTWireKey.processName, foreground)
+            var resend = output.suffix(continuationWindow)
             if let value = xpc_dictionary_get_value(object, iGhostVTWireKey.outputOffset),
-               case let shown = Int(xpc_uint64_get_value(value)), shown <= output.count
+               case let shown = Int(xpc_uint64_get_value(value)),
+               shown <= output.count, output.count - shown <= continuationWindow
             {
                 resend = output.subdata(in: shown ..< output.count)
                 xpc_dictionary_set_bool(reply, iGhostVTWireKey.outputResumed, true)
@@ -126,12 +181,28 @@ final class SessionHost: @unchecked Sendable {
             if holder === client {
                 holder = nil
             }
+        case .listSessions:
+            xpc_dictionary_set_value(reply, iGhostVTWireKey.sessions, xpc_array_create(nil, 0))
         default:
             break
         }
         guard header.tag != 0 else { return }
         xpc_dictionary_set_int64(reply, iGhostVTWireKey.code, code.rawValue)
         send(reply, kind: .reply, tag: header.tag, to: client)
+        if operation == iGhostVTOperation.listSessions.rawValue, client.isRelayed, let onRelayedList {
+            self.onRelayedList = nil
+            onRelayedList()
+        }
+    }
+
+    /// Another program takes the foreground, as the session reports it. On
+    /// `queue`.
+    func setForeground(_ name: String) {
+        foreground = name
+        guard let holder else { return }
+        let event = event(.processName)
+        xpc_dictionary_set_string(event, iGhostVTWireKey.processName, name)
+        send(event, to: holder)
     }
 
     private func event(_ kind: iGhostVTEvent) -> xpc_object_t {
@@ -258,6 +329,7 @@ final class Tab: @unchecked Sendable {
     let transport: XPCDaemonTransport
     let shown = Locked(Data())
     let states = Locked<[TerminalTransportState]>([])
+    let processNames = Locked<[String]>([])
     let typed = Locked(Data())
     private let isTyping = Locked(false)
 
@@ -267,12 +339,14 @@ final class Tab: @unchecked Sendable {
             resumeSessionID: sessionID,
             outputPosition: SessionOutputPosition(),
         )
-        transport.onEvent = { [shown, states] event in
+        transport.onEvent = { [shown, states, processNames] event in
             switch event {
             case let .received(data, replay):
-                shown.value = replay ? data : shown.value + data
+                shown.mutate { replay ? ($0 = data) : $0.append(data) }
             case let .state(state):
-                states.value.append(state)
+                states.mutate { $0.append(state) }
+            case let .processName(name, _):
+                processNames.mutate { $0.append(name) }
             default:
                 break
             }
@@ -290,7 +364,7 @@ final class Tab: @unchecked Sendable {
             var count = 0
             while isTyping.value {
                 let key = Data("k\(count);".utf8)
-                typed.value.append(key)
+                typed.mutate { $0.append(key) }
                 transport.send(key)
                 count += 1
                 Thread.sleep(forTimeInterval: 0.003)
@@ -304,15 +378,17 @@ final class Tab: @unchecked Sendable {
     }
 }
 
-/// Output every few milliseconds until the returned flag is cleared.
-func keepPrinting(_ host: SessionHost) -> Locked<Bool> {
+/// Output every few milliseconds — or `chunk` bytes at a time — until the
+/// returned flag is cleared.
+func keepPrinting(_ host: SessionHost, chunk: Int? = nil, every interval: TimeInterval = 0.003) -> Locked<Bool> {
     let isPrinting = Locked(true)
     Thread.detachNewThread {
         var count = 0
         while isPrinting.value {
-            host.print(Data("o\(count);".utf8))
+            let line = Data("o\(count);".utf8)
+            host.print(chunk.map { Data(repeating: UInt8(ascii: "x"), count: max(0, $0 - line.count)) + line } ?? line)
             count += 1
-            Thread.sleep(forTimeInterval: 0.003)
+            Thread.sleep(forTimeInterval: interval)
         }
     }
     return isPrinting

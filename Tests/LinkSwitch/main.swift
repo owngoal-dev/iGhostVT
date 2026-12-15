@@ -154,6 +154,10 @@ final class Locked<Value>: @unchecked Sendable {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
     }
+
+    func mutate(_ body: (inout Value) -> Void) {
+        lock.withLock { body(&stored) }
+    }
 }
 
 /// When the answer came, and whether it was the host's success.
@@ -478,11 +482,88 @@ do {
         object: nil,
         userInfo: [NetworkPathWatcher.isSatisfiedKey: true, NetworkPathWatcher.isExpensiveKey: false],
     )
+    let elsewhere = SilentListener()
+    LoopbackHost.endpoint = elsewhere.endpoint
+    hostFound()
     Thread.sleep(forTimeInterval: 1)
-    check(silent.count == 1, "nor another try within 30 s")
+    check(silent.count == 1 && elsewhere.count == 0, "nor another try within 30 s, at that address or another")
+    elsewhere.stop()
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
     silent.stop()
+    host.stop()
+}
+
+print("link-switch: a relayed tab under heavy output stays on the relay")
+do {
+    let host = SessionHost(relayDelay: 0.03)
+    let (tab, isPrinting) = relayedTab(host)
+    let isFlooding = keepPrinting(host, chunk: 16 * 1024, every: 0.001)
+    Thread.sleep(forTimeInterval: 0.3)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    Thread.sleep(forTimeInterval: 1)
+    isFlooding.value = false
+    check(host.read { $0.holder?.isRelayed == true }, "the session stays on the relay")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: the foreground changes while the session moves")
+do {
+    let host = SessionHost(relayDelay: 0.03)
+    let (tab, isPrinting) = relayedTab(host)
+    host.read { $0.onRelayedList = { [unowned host] in host.setForeground("vim") } }
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    check(waitUntil(1) { tab.processNames.value.last == "vim" }, "and the tab learns what runs in it now")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+print("link-switch: keystrokes still queued for the host's daemon when the session moves")
+do {
+    let host = SessionHost(relayDelay: 0.03, relayDaemonLag: 0.3)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { host.read { $0.holder?.isRelayed == false } }, "the session moves to the direct connection")
+    Thread.sleep(forTimeInterval: 0.3)
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
+    host.stop()
+}
+
+for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
+    print("link-switch: direct is through, then \(failure == .closesWhenThrough ? "closes before the attach" : "closes on the attach")")
+    let host = SessionHost(relayDelay: 0.03, directFailure: failure)
+    let (tab, isPrinting) = relayedTab(host)
+    LoopbackHost.endpoint = host.directEndpoint
+    NotificationCenter.default.post(
+        name: RemoteHostDirectory.hostsResolved,
+        object: nil,
+        userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
+    )
+    check(waitUntil(3) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
+    Thread.sleep(forTimeInterval: 0.5)
+    check(host.read { $0.holder?.isRelayed == true }, "the session stays on, or goes back to, the relay")
+    checkNothingLost(tab, host, isPrinting: isPrinting)
+    tab.transport.disconnect()
     host.stop()
 }
 
