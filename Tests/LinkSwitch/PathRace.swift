@@ -334,6 +334,7 @@ func runSecretAtReadyCases() {
             check(waitUntil(promptly) { answer.value != nil }, "the hello is answered")
             check(answer.value?.isSuccess == true && !isLost.value, "by the host, and the link is up")
             check(host.firstOperations == [nil, hello], "over a second connection, the first having carried nothing")
+            check(waitUntil(promptly) { host.read { $0.clients.first?.isClosed == true } }, "and being closed")
             check(!hasMark(), "with no mark against direct")
             let (next, nextAnswer, _, _) = raceHello()
             check(waitUntil(promptly) { nextAnswer.value?.isSuccess == true }, "the next link's hello is answered")
@@ -363,11 +364,11 @@ func runSecretAtReadyCases() {
 
     print("path-race: no secret as TLS is through on direct, the relay already dialled")
     onSuchAnOS {
-        // Direct is through after the relay's 1 s, and once more 2.2 s
+        // Direct is through well after the relay's 1 s, and once more 3.2 s
         // later; the relay, dialled meanwhile, is through in between.
         let direct = RaceHost(.answers(after: 0), namesProtocol: true)
         let relay = RaceHost(.answers(after: 0), namesProtocol: true)
-        let farDirect = DelayHop(to: direct.endpoint, oneWay: 0.55)
+        let farDirect = DelayHop(to: direct.endpoint, oneWay: 0.8)
         let farRelay = DelayHop(to: relay.endpoint, oneWay: 0.25)
         race(direct: farDirect.endpoint, relay: farRelay.endpoint)
         let (link, answer, _, _) = raceHello()
@@ -379,6 +380,31 @@ func runSecretAtReadyCases() {
         farRelay.stop()
         direct.stop()
         relay.stop()
+    }
+
+    print("path-race: the secret gone as TLS is through, with a host that does not know this device")
+    do {
+        let host = RaceHost(.answers(after: 0), namesProtocol: true)
+        let anotherDevice = RemoteTLS.Key(identity: Data("DEVICE-2".utf8), secret: Data(repeating: 7, count: 32))
+        let stranger = RaceHost(.answers(after: 0), keys: [anotherDevice], namesProtocol: true)
+        // The refusal is in by the time a busy link looks.
+        let wasMissing = Locked(false)
+        RemoteDaemonLink.exporterSecret = { connection in
+            Thread.sleep(forTimeInterval: 0.1)
+            let secret = RemoteTLS.exporterSecret(of: connection)
+            wasMissing.mutate { $0 = $0 || secret == nil }
+            return secret
+        }
+        race(direct: stranger.endpoint, relay: host.endpoint)
+        let (link, answer, isLost, _) = raceHello()
+        check(waitUntil(promptly) { answer.value?.isSuccess == true } && !isLost.value, "the hello is answered, through the relay")
+        check(wasMissing.value && stranger.connectionCount == 2, "direct, its secret missing, was dialled again")
+        check(RemoteDaemonLink.falseStarts, "and refused again: links go on to False Start")
+        RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
+        RemoteDaemonLink.falseStarts = true
+        link.cancel()
+        host.stop()
+        stranger.stop()
     }
 
     print("path-race: the secret there as TLS is through")

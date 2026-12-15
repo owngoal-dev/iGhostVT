@@ -558,13 +558,13 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         return (paths, false)
     }
 
-    private func launchNext() {
+    private func launchNext(isRedial: Bool = false) {
         guard !isFinished, frames == nil, !untried.isEmpty else { return }
         let (path, _) = untried.removeFirst()
         launchGeneration += 1
         // A link standing by is trusted as soon as TLS is ready
         // (`attemptReady`), so it never False Starts.
-        let falseStarts = !isStandingBy && Self.falseStarts
+        let falseStarts = !isStandingBy && !isRedial && Self.falseStarts
         let frames = RemoteFrameConnection(connection: makeConnection(path, falseStart: falseStarts), queue: queue)
         // The hello offers it (`transmit`); the host compresses nothing
         // before it has checked the proof that comes with the offer.
@@ -574,6 +574,9 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
             guard !falseStarts || Self.exporterSecret(frames.connection) != nil else {
                 redial(frames, path: path)
                 return
+            }
+            if isRedial {
+                Self.falseStarts = false
             }
             attemptReady(frames, path: path)
         }
@@ -601,22 +604,22 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// TLS said ready ahead of the host's Finished, and has no secret yet
     /// for the hello's proof: seen on no OS so far, and not ruled out before
     /// iOS 26 and macOS 27. The path is dialled again as 1.7.0 (462) dials
-    /// it, without False Start, and so is every path from now on.
+    /// it, without False Start. Through that way, it is how every path is
+    /// dialled from now on; a host that refuses this device can have taken
+    /// the secret away too, and refuses the redial.
     private func redial(_ attempt: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
         AppLog.warning(.transport, "remote link to \(host.name): TLS has no secret under False Start, dialling without it")
-        Self.falseStarts = false
         attempts.removeAll { $0 === attempt }
         attempt.onClosed = nil
         attempt.close(reason: "no exporter secret")
-        // The next path's head start begins again. With that one already
-        // dialled, direct has none left to lose by (`isDirectBeaten`).
-        let hasHeadStart = !untried.isEmpty
-        untried.insert((path, 0), at: 0)
-        launchNext()
-        if !path.isRelay, !hasHeadStart {
-            directAttempt = nil
+        // The relay's head start begins again. Already dialled, it gives
+        // direct none.
+        if !path.isRelay, untried.isEmpty {
+            isRelayLed = true
         }
+        untried.insert((path, 0), at: 0)
+        launchNext(isRedial: true)
     }
 
     private func makeConnection(_ path: Path, falseStart: Bool) -> NWConnection {
