@@ -382,9 +382,16 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// How long any candidate has to answer: as long as a chosen connection
     /// may go unheard (`heartbeat`). Settable for tests.
     nonisolated(unsafe) static var candidateAnswerLimit = RemoteAccess.linkReplyLimit
-    /// What a hello's proof is bound to. Settable for tests, where a
-    /// connection that has none is closed as the hello is sent.
+    /// What a hello's proof is bound to. Settable for tests.
     nonisolated(unsafe) static var exporterSecret: (NWConnection) -> Data? = RemoteTLS.exporterSecret(of:)
+    private static let falseStartLock = NSLock()
+    private nonisolated(unsafe) static var storedFalseStarts = true
+    /// Whether this process's links False Start: until one finds that TLS
+    /// here has no secret to give before the host's Finished (`redial`).
+    static var falseStarts: Bool {
+        get { falseStartLock.withLock { storedFalseStarts } }
+        set { falseStartLock.withLock { storedFalseStarts = newValue } }
+    }
     /// The network the paths were planned on (`RemotePathMemory`), and
     /// what is learned of direct there is noted against.
     private var network: String?
@@ -551,16 +558,26 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         return (paths, false)
     }
 
-    private func launchNext() {
+    private func launchNext(isRedial: Bool = false) {
         guard !isFinished, frames == nil, !untried.isEmpty else { return }
         let (path, _) = untried.removeFirst()
         launchGeneration += 1
-        let frames = RemoteFrameConnection(connection: makeConnection(path), queue: queue)
+        // A link standing by is trusted as soon as TLS is ready
+        // (`attemptReady`), so it never False Starts.
+        let falseStarts = !isStandingBy && !isRedial && Self.falseStarts
+        let frames = RemoteFrameConnection(connection: makeConnection(path, falseStart: falseStarts), queue: queue)
         // The hello offers it (`transmit`); the host compresses nothing
         // before it has checked the proof that comes with the offer.
         frames.acceptsCompressedInput = true
         frames.onReady = { [weak self, weak frames] in
             guard let self, let frames else { return }
+            guard !falseStarts || Self.exporterSecret(frames.connection) != nil else {
+                redial(frames, path: path)
+                return
+            }
+            if isRedial {
+                Self.falseStarts = false
+            }
             attemptReady(frames, path: path)
         }
         frames.onFrame = { [weak self, weak frames] header, object in
@@ -584,13 +601,32 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         }
     }
 
-    /// A link standing by is trusted as soon as TLS is ready
-    /// (`attemptReady`), so it never False Starts.
-    private func makeConnection(_ path: Path) -> NWConnection {
+    /// TLS said ready ahead of the host's Finished, and has no secret yet
+    /// for the hello's proof: seen on no OS so far, and not ruled out before
+    /// iOS 26 and macOS 27. The path is dialled again as 1.7.0 (462) dials
+    /// it, without False Start. Through that way, it is how every path is
+    /// dialled from now on; a host that refuses this device can have taken
+    /// the secret away too, and refuses the redial.
+    private func redial(_ attempt: RemoteFrameConnection, path: Path) {
+        guard frames == nil, !isFinished else { return }
+        AppLog.warning(.transport, "remote link to \(host.name): TLS has no secret under False Start, dialling without it")
+        attempts.removeAll { $0 === attempt }
+        attempt.onClosed = nil
+        attempt.close(reason: "no exporter secret")
+        // The relay's head start begins again. Already dialled, it gives
+        // direct none.
+        if !path.isRelay, untried.isEmpty {
+            isRelayLed = true
+        }
+        untried.insert((path, 0), at: 0)
+        launchNext(isRedial: true)
+    }
+
+    private func makeConnection(_ path: Path, falseStart: Bool) -> NWConnection {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(host.deviceID.utf8), secret: host.deviceKey)],
             serverName: hostID,
-            falseStart: !isStandingBy,
+            falseStart: falseStart,
         )
         switch path {
         case let .direct(endpoint):
@@ -902,7 +938,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
         lastSent = Date()
         if xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.hello.rawValue {
             guard let exporter = Self.exporterSecret(frames.connection) else {
-                frames.close(reason: "no exporter secret")
+                giveUp(frames, reason: "no exporter secret")
                 return
             }
             let proof = RemoteDeviceProof.make(key: host.deviceKey, exporterSecret: exporter, deviceID: host.deviceID)
