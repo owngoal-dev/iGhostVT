@@ -153,6 +153,20 @@ listener.newConnectionHandler = { connection in
 }
 listener.start(queue: service.queue)
 
+// What the host would show as devices connected, on each change.
+var lastConnectedCount = 0
+func reportConnected() {
+    service.queue.asyncAfter(deadline: .now() + 0.05) {
+        let count = service.connectedCount
+        if count != lastConnectedCount {
+            lastConnectedCount = count
+            print("connected \(count)")
+        }
+        reportConnected()
+    }
+}
+reportConnected()
+
 // MARK: - The relay
 
 var relayLink: RelayLink?

@@ -43,6 +43,9 @@ func milliseconds(_ seconds: TimeInterval) -> String {
 let deviceKey = Data(SHA256.hash(data: Data("device".utf8)))
 let deviceID = "DEVICE-1"
 let hostID = "HOST-1"
+// Spares only where a case sets the conditions for them (`runSpareCases`).
+RemoteSpareLinks.watchesSystem = false
+RemoteSpareLinks.useGrace = 1.5
 
 LoopbackHost.paired = PairedRemoteHost(
     id: hostID,
@@ -825,6 +828,7 @@ do {
 }
 
 runPathRaceCases()
+runSpareCases()
 
 try? FileManager.default.removeItem(at: PairedRemoteHostStore.directory)
 

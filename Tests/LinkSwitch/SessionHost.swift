@@ -32,6 +32,8 @@ final class SessionHost: @unchecked Sendable {
         let connectedAt = Date()
         var isClosed = false
         var operations: [UInt64] = []
+        /// Its hello said it is a spare (`iGhostVTWireKey.spare`).
+        var isSpare = false
 
         init(frames: RemoteFrameConnection, isRelayed: Bool) {
             self.frames = frames
@@ -48,6 +50,13 @@ final class SessionHost: @unchecked Sendable {
     let directFailure: DirectFailure
     /// A listener from after 1.7.0 (462), which lets a client False Start.
     private let namesProtocol: Bool
+    /// Its hello answers say it takes spares, as a host after 1.7.0 (462).
+    /// On `queue`.
+    var takesSpares = false
+    /// Spares whose frames it reads and never answers, as a connection that
+    /// died unnoticed. On `queue`.
+    var ignoresSpares = false
+    private(set) var ignoredOperations: [UInt64] = []
     /// Run once, when a relayed connection's list request has been answered.
     var onRelayedList: (() -> Void)?
     private(set) var foreground = "zsh"
@@ -146,6 +155,10 @@ final class SessionHost: @unchecked Sendable {
     /// anything else queues for the daemon.
     private func read(_ header: IOWire.Header, _ object: xpc_object_t, from client: Client) {
         let operation = xpc_dictionary_get_uint64(object, iGhostVTWireKey.operation)
+        if ignoresSpares, client.isSpare {
+            ignoredOperations.append(operation)
+            return
+        }
         if !client.isRelayed, operation == iGhostVTOperation.attachSession.rawValue {
             switch directFailure {
             case .closesOnAttach:
@@ -195,7 +208,13 @@ final class SessionHost: @unchecked Sendable {
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)
         var code = iGhostVTReplyCode.success
         switch iGhostVTOperation(rawValue: operation) {
+        case .hello:
+            client.isSpare = xpc_dictionary_get_bool(object, iGhostVTWireKey.spare)
+            if takesSpares {
+                xpc_dictionary_set_bool(reply, iGhostVTWireKey.spare, true)
+            }
         case .attachSession:
+            client.isSpare = false
             guard xpc_dictionary_get_uint64(object, iGhostVTWireKey.sessionID) == sessionID else {
                 code = .unknownSession
                 break
@@ -446,7 +465,8 @@ final class Tab: @unchecked Sendable {
     private let isTyping = Locked(false)
     private let hasStoppedTyping = Locked(true)
 
-    init(sessionID: UInt64) {
+    /// `sessionID` nil: a new session.
+    init(sessionID: UInt64?) {
         transport = XPCDaemonTransport(
             endpoint: .remote(hostID: hostID),
             resumeSessionID: sessionID,

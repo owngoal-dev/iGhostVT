@@ -95,6 +95,8 @@ final class LabHost: @unchecked Sendable {
     /// the connections through TLS, those open now, and those this host
     /// closed as unused.
     let requests = Locked(0)
+    /// Of those, the hellos marked spare (`iGhostVTWireKey.spare`).
+    let spareHellos = Locked(0)
     let answers = Locked(0)
     let through = Locked(0)
     let open = Locked(0)
@@ -184,9 +186,13 @@ final class LabHost: @unchecked Sendable {
                 self?.unused.mutate { $0 += 1 }
             }
         }
-        frames.onFrame = { [weak self, weak frames] header, _ in
+        frames.onFrame = { [weak self, weak frames] header, object in
             guard let self, let frames, header.tag != 0 else { return }
             isUsed = true
+            // Before the count a check waits on, so it sees both.
+            if xpc_dictionary_get_bool(object, iGhostVTWireKey.spare) {
+                spareHellos.mutate { $0 += 1 }
+            }
             requests.mutate { $0 += 1 }
             let reply = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_uint64(reply, iGhostVTWireKey.version, iGhostVTProtocol.version)

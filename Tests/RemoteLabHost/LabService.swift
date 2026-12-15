@@ -76,6 +76,12 @@ final class RemoteService: RelayLinkHost, @unchecked Sendable {
         listener.start(queue: queue)
     }
 
+    /// As `RemoteService` reports it in its status (a host's Live
+    /// Activity, `remote status`).
+    var connectedCount: Int {
+        clients.values.filter(\.countsAsConnected).count
+    }
+
     func noteRelayArrival(from address: String?) {
         relayArrivals.append(address ?? "")
     }
@@ -126,7 +132,12 @@ final class RemoteService: RelayLinkHost, @unchecked Sendable {
         id == labDevice.id ? labDevice : nil
     }
 
-    func noteSeen(deviceID _: String, name _: String?) {}
+    /// On `queue`: how often the device was noted as seen.
+    private(set) var seenCount = 0
+
+    func noteSeen(deviceID _: String, name _: String?) {
+        seenCount += 1
+    }
 
     func beginPairing(
         client _: RemoteClient,

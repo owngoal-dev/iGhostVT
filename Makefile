@@ -352,6 +352,17 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteClient.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
+		-o "$$harness_dir/remote-spare" && \
+	"$$harness_dir/remote-spare" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PairedHosts" -name '*.swift' | sort) \
 		-o "$$harness_dir/paired-hosts" && \
 	"$$harness_dir/paired-hosts" && \
@@ -400,6 +411,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
@@ -417,6 +429,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$$harness_dir/RemoteAccess.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/App" -name '*.swift' ! -name RemoteAccess.swift | sort) \
 		-o "$$harness_dir/path-memory" && \

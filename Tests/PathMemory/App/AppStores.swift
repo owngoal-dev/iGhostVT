@@ -55,6 +55,8 @@ enum Lab {
 }
 
 enum PairedRemoteHostStore {
+    static let didChange = Notification.Name("path-memory.paired-hosts-changed")
+
     /// Where `RemotePathMemory` keeps its file; set before a link is made.
     nonisolated(unsafe) static var directory: URL!
 
@@ -83,5 +85,6 @@ enum RemoteHostVersions {
 }
 
 enum RelayConfigurationStore {
+    static let didChange = Notification.Name("path-memory.relay-changed")
     nonisolated(unsafe) static var current: RelayConfiguration?
 }
