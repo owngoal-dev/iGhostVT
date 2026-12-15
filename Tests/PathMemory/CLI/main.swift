@@ -95,6 +95,35 @@ do {
     direct.answerHandshakes(after: 0)
 }
 
+print("path-memory-cli: Bonjour's address refused, the last one answering")
+do {
+    try? FileManager.default.removeItem(at: url)
+    let gone = LabHost()
+    gone.stop()
+    HostBrowser.endpoint = gone.endpoint
+    direct.answerHandshakes(after: 0.15)
+    let directBefore = direct.acceptedAt.count
+    let (answered, relayAfter) = connect()
+    print("        hello answered after \(milliseconds(answered))")
+    check((relayAfter ?? .infinity) < atOnce, "the relay is dialled once Bonjour's address is refused")
+    check(direct.acceptedAt.count == directBefore + 1 && answered < 0.15, "and wins, the last address still racing")
+    check(!RemotePathFile.relayLeads(to: host, on: network, at: url), "direct, its head start cut short, is not marked")
+    direct.answerHandshakes(after: 0)
+    HostBrowser.endpoint = nil
+}
+
+print("path-memory-cli: no last address, Bonjour's answering nothing")
+do {
+    try? FileManager.default.removeItem(at: url)
+    HostBrowser.endpoint = .hostPort(host: NWEndpoint.Host(unansweredAddress), port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    host = pairedHost(lastAddress: nil)
+    let (_, relayAfter) = connect()
+    check((relayAfter ?? .infinity) < atOnce, "the relay is dialled at once, and wins")
+    check(!RemotePathFile.relayLeads(to: host, on: network, at: url), "direct, dialled after it, is not marked")
+    host = pairedHost(lastAddress: "127.0.0.1")
+    HostBrowser.endpoint = nil
+}
+
 print("path-memory-cli: direct refused")
 do {
     try? FileManager.default.removeItem(at: url)
