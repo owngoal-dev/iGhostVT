@@ -481,13 +481,21 @@ func runPathRaceCases() {
         isPrinting.value = false
         check(waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty }, "what is typed reaches it")
         check(waitUntil(promptly) { tab.shown.value == host.read { $0.output } }, "and what it prints shows, once")
-        host.takeElsewhere()
+        // With the late attach come and gone, whatever else takes the session
+        // was asked to, though it be this device's too.
+        let other = keepsAfterReset ? Tab(sessionID: host.sessionID) : nil
+        if let other {
+            other.transport.connect(takingOver: true)
+        } else {
+            host.takeElsewhere()
+        }
         check(
-            waitUntil(promptly) { if case .heldElsewhere = tab.states.value.last { true } else { false } },
-            "another device that takes it keeps it",
+            waitUntil(moveLimit) { if case .heldElsewhere = tab.states.value.last { true } else { false } },
+            "another \(other == nil ? "device" : "window") that takes it keeps it",
         )
         Thread.sleep(forTimeInterval: 0.3)
-        check(host.read { $0.holder == nil }, "with nothing taken back")
+        check(other.map { $0.isConnected && !$0.wasHeldElsewhere } ?? host.read { $0.holder == nil }, "with nothing taken back")
+        other?.transport.disconnect()
         tab.transport.disconnect()
         stalled.stop()
         host.stop()
