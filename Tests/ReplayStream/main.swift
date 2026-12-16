@@ -529,11 +529,77 @@ do {
 
     var unreadable = log.handoff
     unreadable.startState = Data("not a state".utf8)
-    let fallback = rebuilt(SessionOutputLog(resuming: unreadable, capacity: 1024)).data
+    var saidUnreadable = false
+    let fallback = rebuilt(SessionOutputLog(resuming: unreadable, capacity: 1024) { saidUnreadable = true }).data
     check(
         !fallback.isEmpty && !fallback.contains("\u{1B}[?1049h"),
         "an unreadable state falls back to a fresh one, the raw tail still replayed",
     )
+    check(saidUnreadable, "and says so to whoever resumed the log")
+
+    var full = SessionOutputLog(capacity: 1024)
+    full.append(Data(bytes("\u{1B}[?1049h\u{1B}[1;31m\u{1B}7\u{1B}[>3u\u{1B}[5;20r\u{1B}]2;kept\u{07}")))
+    for _ in 0 ..< 8 {
+        full.append(Data(filler))
+    }
+    let stored = (try? JSONSerialization.jsonObject(with: full.handoff.startState)) as? [String: Any] ?? [:]
+    let terminal = stored["terminal"] as? [String: Any] ?? [:]
+    check(
+        terminal["scrollRegion"] is [String: Any]
+            && (terminal["savedCursor"] as? [Any])?.contains { $0 is [String: Any] } == true
+            && (terminal["kitty"] as? [Any])?.first is [String: Any],
+        "a state holding a scroll region, a saved cursor and keyboard flags names them as structures",
+    )
+    let lacking = lackingOneField(stored)
+    let unread = lacking.filter { variant in
+        guard let data = try? JSONSerialization.data(withJSONObject: variant.state) else { return true }
+        return SessionOutputLog.readState(data) == nil
+    }
+    check(
+        lacking.count > 60 && unread.isEmpty,
+        "it reads back lacking any one field of any structure in it, in a list or not "
+            + "(\(lacking.count) tried, unread: \(unread.map(\.field).sorted().joined(separator: " ")))",
+    )
+    for field in ["terminal.kitty.0.index", "terminal.savedCursor.1.origin", "terminal.scrollRegion.top"] {
+        guard let variant = lacking.first(where: { $0.field == field }),
+              let data = try? JSONSerialization.data(withJSONObject: variant.state)
+        else {
+            check(false, "the state names \(field)")
+            continue
+        }
+        var older = full.handoff
+        older.startState = data
+        let replay = rebuilt(SessionOutputLog(resuming: older, capacity: 1024)).data
+        check(
+            replay.contains("\u{1B}[?1049h") && replay.contains("kept"),
+            "lacking \(field), the rest of the state still shapes the replay",
+        )
+    }
+}
+
+/// Every copy of `value` without one field of one structure in it, at any depth.
+func lackingOneField(_ value: Any) -> [(field: String, state: Any)] {
+    if let object = value as? [String: Any] {
+        return object.flatMap { key, member -> [(field: String, state: Any)] in
+            var without = object
+            without.removeValue(forKey: key)
+            return [(key, without as Any)] + lackingOneField(member).map { inner in
+                var copy = object
+                copy[key] = inner.state
+                return ("\(key).\(inner.field)", copy as Any)
+            }
+        }
+    }
+    if let list = value as? [Any] {
+        return list.enumerated().flatMap { index, member in
+            lackingOneField(member).map { inner -> (field: String, state: Any) in
+                var copy = list
+                copy[index] = inner.state
+                return ("\(index).\(inner.field)", copy as Any)
+            }
+        }
+    }
+    return []
 }
 
 print("retainedByteCount stays bounded by capacity even before batch compaction")

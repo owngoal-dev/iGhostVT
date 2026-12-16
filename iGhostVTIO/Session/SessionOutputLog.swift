@@ -31,36 +31,68 @@ struct SessionOutputLog {
         )
     }
 
-    init(resuming handoff: Handoff, capacity: Int = iGhostVTProtocol.sessionReplayByteCount) {
+    init(
+        resuming handoff: Handoff,
+        capacity: Int = iGhostVTProtocol.sessionReplayByteCount,
+        onUnreadableState: () -> Void = {},
+    ) {
         self.capacity = capacity
         buffer = handoff.buffer
         startOffset = handoff.startOffset
-        startState = Self.decodeState(handoff.startState)
+        if let state = Self.readState(handoff.startState) {
+            startState = state
+        } else {
+            onUnreadableState()
+        }
     }
 
-    private static func decodeState(_ stored: Data) -> TerminalStreamTracker {
+    /// Nil when even a state completed with this build's defaults does not decode.
+    static func readState(_ stored: Data) -> TerminalStreamTracker? {
         let decoder = JSONDecoder()
         if let state = try? decoder.decode(TerminalStreamTracker.self, from: stored) {
             return state
         }
-        if let completed = fillingMissingFields(of: stored),
-           let state = try? decoder.decode(TerminalStreamTracker.self, from: completed)
-        {
-            return state
-        }
-        return TerminalStreamTracker()
-    }
-
-    private static func fillingMissingFields(of stored: Data) -> Data? {
         guard let defaults = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(TerminalStreamTracker())),
-              let older = try? JSONSerialization.jsonObject(with: stored)
+              let older = try? JSONSerialization.jsonObject(with: stored),
+              let completed = try? JSONSerialization.data(withJSONObject: complete(older, like: defaults))
         else { return nil }
-        return try? JSONSerialization.data(withJSONObject: overlay(older, on: defaults))
+        return try? decoder.decode(TerminalStreamTracker.self, from: completed)
     }
 
-    private static func overlay(_ older: Any, on defaults: Any) -> Any {
-        guard let older = older as? [String: Any], let defaults = defaults as? [String: Any] else { return older }
-        return defaults.merging(older) { base, value in overlay(value, on: base) }
+    /// By stored key, a complete value of each structure a fresh tracker holds none of.
+    private static let storedShapes: [String: Any] = {
+        func shape(_ value: some Encodable) -> Any? {
+            (try? JSONEncoder().encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        }
+        return [
+            "excisions": shape([TerminalStreamTracker.Excision(range: 0 ..< 0)]),
+            "scrollRegion": shape(TerminalReplayState.ScrollRegion(top: 0, bottom: 0)),
+            "savedCursor": shape([TerminalReplayState.Cursor()]),
+        ].compactMapValues(\.self)
+    }()
+
+    private static func complete(_ older: Any, like shape: Any?) -> Any {
+        if let older = older as? [String: Any] {
+            let shape = shape as? [String: Any] ?? [:]
+            return shape.merging(older.map { key, value in
+                (key, complete(value, like: usable(shape[key]) ?? storedShapes[key]))
+            }) { _, value in value }
+        }
+        if let older = older as? [Any] {
+            let shapes = (shape as? [Any] ?? []).map(usable)
+            let any = shapes.compactMap(\.self).first
+            return older.enumerated().map { index, value in
+                complete(value, like: (index < shapes.count ? shapes[index] : nil) ?? any)
+            }
+        }
+        return older
+    }
+
+    private static func usable(_ shape: Any?) -> Any? {
+        if let elements = shape as? [Any] {
+            return elements.contains { usable($0) != nil } ? shape : nil
+        }
+        return shape is [String: Any] ? shape : nil
     }
 
     var endOffset: UInt64 {
