@@ -38,4 +38,16 @@ if [ "${1:-}" = remove ] || [ "${1:-}" = deconfigure ]; then
     fi
 fi
 
+# The plist as launchctl left it, before dpkg unpacks the next one over it:
+# the next version's postinst puts it back when it leaves the daemon running.
+if [ "${1:-}" = upgrade ]; then
+    state_dir="@PREFIX@/var/lib/ighostvt"
+    launch_plist="@PREFIX@/Library/LaunchDaemons/$label.plist"
+    rm -f "$state_dir/loaded.plist"
+    if [ -s "$launch_plist" ]; then
+        { mkdir -p "$state_dir" && chmod 0755 "$state_dir" && cp "$launch_plist" "$state_dir/loaded.plist"; } ||
+            rm -f "$state_dir/loaded.plist"
+    fi
+fi
+
 exit 0

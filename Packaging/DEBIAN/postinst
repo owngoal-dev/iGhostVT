@@ -80,20 +80,25 @@ fi
 # Helpers that hold sessions take the binaries dpkg just installed in place
 # and keep them (`ighostvt-cli update --keep-sessions`). launchd sees none of
 # that, so it is only for the job it has loaded: the plist last bootstrapped
-# is kept beside the remote-access switch as the package shipped it, and one
-# that differs is loaded the old way, with every session ending. So is an
-# upgrade off a version that cannot do this, or over helpers that hold
-# nothing. roothide's launchctl rewrites the plist it loads (the program's
-# path inside the jbroot), so the file as it left it is kept too and put back
-# over the one dpkg just unpacked.
+# is kept beside the remote-access switch as the package shipped it, once
+# launchd has taken it, and one that differs is loaded the old way, with
+# every session ending. So is an upgrade off a version that cannot do this,
+# or over helpers that hold nothing. roothide's launchctl rewrites the plist
+# it loads (the program's path inside the jbroot), so the file as it was
+# before this upgrade, which the old version's prerm kept, is put back over
+# the one dpkg just unpacked.
 shipped_plist="$remote_access_dir/shipped.plist"
 loaded_plist="$remote_access_dir/loaded.plist"
 kept_sessions=
-if [ "${1:-}" = configure ] && [ -n "${2:-}" ] && [ -f "$shipped_plist" ] && [ -f "$loaded_plist" ] &&
-    [ "$(cat "$launch_plist")" = "$(cat "$shipped_plist")" ] &&
+if [ "${1:-}" = configure ] && [ -n "${2:-}" ] &&
+    [ -s "$launch_plist" ] && [ -s "$shipped_plist" ] && [ -s "$loaded_plist" ] &&
+    unpacked="$(cat "$launch_plist")" && shipped="$(cat "$shipped_plist")" && [ "$unpacked" = "$shipped" ] &&
     cli="$(find_tool ighostvt-cli)" && "$cli" update --keep-sessions 2>/dev/null; then
     kept_sessions=1
-    cp "$loaded_plist" "$launch_plist"
+    if ! cp "$loaded_plist" "$launch_plist"; then
+        echo "warning: $launch_plist could not be put back as launchd loaded it." >&2
+        rm -f "$shipped_plist"
+    fi
 fi
 
 if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
@@ -105,14 +110,21 @@ if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
     "$launchctl" bootout "system/$label" 2>/dev/null || true
     "$launchctl" bootout "user/501/$label" 2>/dev/null || true
     "$launchctl" bootout "gui/501/$label" 2>/dev/null || true
+    # Copied before the bootstrap, which rewrites the file on roothide, and
+    # kept only if the bootstrap takes it: a job launchd still holds from
+    # before would otherwise pass for this plist at the next upgrade.
+    rm -f "$shipped_plist"
     mkdir -p "$remote_access_dir" &&
         chmod 0755 "$remote_access_dir" &&
-        cp "$launch_plist" "$shipped_plist"
+        cp "$launch_plist" "$shipped_plist.new"
     # A daemon disabled by an earlier bootout -w (or a failed remove) stays
     # disabled across bootstrap and fails with EPERM; clear the override
     # first.
     "$launchctl" enable "system/$label" 2>/dev/null || true
-    "$launchctl" bootstrap system "$launch_plist"
+    bootstrapped=
+    if "$launchctl" bootstrap system "$launch_plist"; then
+        bootstrapped=1
+    fi
     # The bootout above races the bootstrap on some launchd builds; confirm
     # the service actually came up in one of its domains so a broken install
     # is loud here instead of a silent "connection lost" in the app.
@@ -120,8 +132,12 @@ if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
         ! "$launchctl" print "user/501/$label" >/dev/null 2>&1 &&
         ! "$launchctl" print "gui/501/$label" >/dev/null 2>&1; then
         echo "warning: ighostvtd did not register with launchd; try a reboot" >&2
+        bootstrapped=
     fi
-    cp "$launch_plist" "$loaded_plist"
+    if [ -z "$bootstrapped" ] || ! mv -f "$shipped_plist.new" "$shipped_plist"; then
+        rm -f "$shipped_plist.new" "$shipped_plist"
+    fi
 fi
+rm -f "$loaded_plist"
 
 exit 0
