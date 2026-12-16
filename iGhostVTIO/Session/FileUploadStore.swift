@@ -210,6 +210,12 @@ final class FileUploadStore {
         DaemonFileLog.log("upload \(String(id, radix: 16)) cancelled at \(upload.received) of \(upload.size) byte(s)")
     }
 
+    func cancelAll() {
+        for id in Array(uploads.keys) {
+            cancel(id)
+        }
+    }
+
     private func finish(_ id: UInt64) {
         guard let upload = uploads.removeValue(forKey: id) else { return }
         close(upload.descriptor)

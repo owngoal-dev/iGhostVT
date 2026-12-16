@@ -24,10 +24,12 @@ struct SessionOutputLog {
     }
 
     var handoff: Handoff {
-        Handoff(
-            startOffset: startOffset,
-            buffer: buffer,
-            startState: (try? JSONEncoder().encode(startState)) ?? Data(),
+        var compact = self
+        compact.compactToCapacity()
+        return Handoff(
+            startOffset: compact.startOffset,
+            buffer: compact.buffer,
+            startState: (try? JSONEncoder().encode(compact.startState)) ?? Data(),
         )
     }
 
@@ -117,6 +119,11 @@ struct SessionOutputLog {
         buffer.append(data)
         // Batch-copy into fresh Data at 2× capacity (`Data.removeFirst` retains full backing storage).
         guard buffer.count > 2 * capacity else { return }
+        compactToCapacity()
+    }
+
+    private mutating func compactToCapacity() {
+        guard buffer.count > capacity else { return }
         let dropped = buffer.count - capacity
         let base = Int64(truncatingIfNeeded: startOffset)
         buffer.withUnsafeBytes { bytes in

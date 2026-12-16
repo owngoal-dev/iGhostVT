@@ -49,44 +49,46 @@ final class DaemonServer {
     }
 
     func start() throws {
-        guard listener == nil else { return }
-        if let kept = adopted {
-            adopted = nil
-            do {
-                try supervisor.adopt(kept)
-            } catch {
-                DaemonFileLog.log("io pid \(kept.pid) did not come along on descriptor \(kept.descriptor), starting a fresh one")
+        try controlQueue.sync {
+            guard listener == nil else { return }
+            if let kept = adopted {
+                adopted = nil
+                do {
+                    try supervisor.adopt(kept)
+                } catch {
+                    DaemonFileLog.log("io pid \(kept.pid) did not come along on descriptor \(kept.descriptor), starting a fresh one")
+                }
             }
+            if !supervisor.isRunning {
+                try supervisor.start()
+            }
+            let remote = remote
+            authenticator.remoteHelper = { [weak remote] in
+                guard let remote else { return nil }
+                return (remote.helperProcessID, remote.executablePath)
+            }
+            let mcp = mcp
+            authenticator.mcpServer = { [weak mcp] in
+                guard let mcp else { return nil }
+                return (mcp.serverProcessID, mcp.executablePath)
+            }
+            let listener = ServiceListener(
+                name: iGhostVTProtocol.serviceName,
+                queue: controlQueue,
+                onConnection: { [weak self] in self?.accept($0) },
+                onLost: {
+                    DaemonFileLog.log("leaving, for launchd to start a process it hands the service to")
+                    DaemonFileLog.flush()
+                    exit(EXIT_FAILURE)
+                },
+            )
+            guard listener.start() else {
+                throw iGhostVTDaemonError.transportFailure
+            }
+            self.listener = listener
+            remote.startIfEnabled()
+            mcp.startIfEnabled()
         }
-        if !supervisor.isRunning {
-            try supervisor.start()
-        }
-        let remote = remote
-        authenticator.remoteHelper = { [weak remote] in
-            guard let remote else { return nil }
-            return (remote.helperProcessID, remote.executablePath)
-        }
-        let mcp = mcp
-        authenticator.mcpServer = { [weak mcp] in
-            guard let mcp else { return nil }
-            return (mcp.serverProcessID, mcp.executablePath)
-        }
-        let listener = ServiceListener(
-            name: iGhostVTProtocol.serviceName,
-            queue: controlQueue,
-            onConnection: { [weak self] in self?.accept($0) },
-            onLost: {
-                DaemonFileLog.log("leaving, for launchd to start a process it hands the service to")
-                DaemonFileLog.flush()
-                exit(EXIT_FAILURE)
-            },
-        )
-        guard listener.start() else {
-            throw iGhostVTDaemonError.transportFailure
-        }
-        self.listener = listener
-        remote.startIfEnabled()
-        mcp.startIfEnabled()
         DaemonLog.server.info(
             "listening on \(iGhostVTProtocol.serviceName, privacy: .public), pid \(getpid())",
         )
@@ -145,6 +147,7 @@ final class DaemonServer {
         for requester: UInt64,
         answer: @escaping PeerRelay.ReloadAnswer,
     ) {
+        guard !supervisor.isReloading else { return answer(XPCMessage.reply(.operationFailed), nil) }
         guard let listener, let launchPath,
               let installed = ProcessImage.Identity(path: launchPath),
               let installedHelper = ProcessImage.Identity(path: supervisor.executablePath)
@@ -166,7 +169,7 @@ final class DaemonServer {
             case .unanswered:
                 answer(XPCMessage.reply(.operationFailed)) { [self] in
                     listener.resume()
-                    supervisor.abandonReload()
+                    supervisor.abandonReload(helperReloaded: false)
                 }
             case let .kept(kept):
                 if let refusal = judgeRunning(kept.pid) {

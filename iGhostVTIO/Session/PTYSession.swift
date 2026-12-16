@@ -295,9 +295,13 @@ final class PTYSession {
     }
 
     init?(resuming handoff: Handoff, queue: DispatchQueue) {
-        guard handoff.child > 1 else { return nil }
-        guard isatty(handoff.master) == 1 else {
-            kill(handoff.child, SIGHUP)
+        guard handoff.child > 1, handoff.master > STDERR_FILENO, isatty(handoff.master) == 1 else {
+            if handoff.master > STDERR_FILENO, fcntl(handoff.master, F_GETFD) >= 0 {
+                close(handoff.master)
+            }
+            if handoff.child > 1, kill(handoff.child, SIGHUP) == 0 {
+                Self.reapRejected(handoff.child, on: queue)
+            }
             return nil
         }
         id = handoff.id
@@ -678,6 +682,14 @@ final class PTYSession {
         // Flush final output before reporting exit.
         drainAvailableOutput()
         onExit?(id, exitCode)
+    }
+
+    private static func reapRejected(_ pid: pid_t, on queue: DispatchQueue, attempt: Int = 0) {
+        var status: Int32 = 0
+        guard waitNoHang(pid, status: &status) == 0, attempt < 25 else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(20)) {
+            reapRejected(pid, on: queue, attempt: attempt + 1)
+        }
     }
 
     deinit {

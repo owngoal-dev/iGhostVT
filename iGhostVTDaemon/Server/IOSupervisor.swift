@@ -88,7 +88,7 @@ final class IOSupervisor {
     private var reloadDeadline: DispatchWorkItem?
     private var reloadTag: UInt64 = 0
     /// Nothing may be sent to io while set.
-    private var isReloading = false
+    private(set) var isReloading = false
 
     private var peers: [UInt64: IOPeer] = [:]
     private var pending: [UInt64: PendingReply] = [:]
@@ -169,6 +169,7 @@ final class IOSupervisor {
         for peer in Array(peers.values) where peer.peerID != requester {
             peer.cutConnection(reason: "the helpers are taking the installed binaries")
         }
+        channel?.resumeReading()
         idleTimer?.cancel()
         idleTimer = nil
         reloadCompletion = completion
@@ -194,10 +195,12 @@ final class IOSupervisor {
         channel?.descriptor == kept.descriptor && childPID == kept.pid && exitStatus == nil
     }
 
-    func abandonReload() {
+    func abandonReload(helperReloaded: Bool = true) {
         guard isReloading, reloadCompletion == nil else { return }
         isReloading = false
-        executableIdentity = ProcessImage.Identity(path: executablePath)
+        if helperReloaded {
+            executableIdentity = ProcessImage.Identity(path: executablePath)
+        }
         cutEveryPeer(reason: "io may run the installed binary alone")
         channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
         armIdleTimer()

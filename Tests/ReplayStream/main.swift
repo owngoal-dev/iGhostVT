@@ -503,7 +503,13 @@ do {
             resumed.append(Data(stream[offset ..< offset + size]))
             offset += size
         }
-        if rebuilt(stayed).data != rebuilt(resumed).data || stayed.startOffset != resumed.startOffset {
+        let continuationOffset = stayed.endOffset - min(stayed.endOffset, UInt64(capacity))
+        let continuationMatches: Bool = switch (stayed.replay(resumingFrom: continuationOffset), resumed.replay(resumingFrom: continuationOffset)) {
+        case let (.continuation(a), .continuation(b)): a == b
+        case let (.rebuilt(a, ta), .rebuilt(b, tb)): a == b && ta == tb
+        default: false
+        }
+        if rebuilt(stayed).data != rebuilt(resumed).data || stayed.endOffset != resumed.endOffset || !continuationMatches {
             mismatches += 1
         }
     }
@@ -609,6 +615,13 @@ do {
     log.append(Data(repeating: 0x41, count: 1800))
     check(log.storageByteCount == 1800, "pre-compaction backing storage holds 1800 bytes (< 2× capacity)")
     check(log.retainedByteCount == 1024, "retainedByteCount clamps to capacity (1024) before compaction")
+    let uncompactedHandoff = log.handoff
+    let resumedUncompacted = SessionOutputLog(resuming: uncompactedHandoff, capacity: 1024)
+    check(
+        uncompactedHandoff.buffer.count == 1024 && resumedUncompacted.endOffset == log.endOffset
+            && rebuilt(resumedUncompacted).data == rebuilt(log).data,
+        "handoff compacts pre-compaction storage down to capacity without changing offsets or replay",
+    )
     log.append(Data(repeating: 0x42, count: 600))
     check(log.storageByteCount == 1024 && log.retainedByteCount == 1024, "post-compaction storage and retained counts both equal capacity")
 }

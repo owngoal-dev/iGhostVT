@@ -157,9 +157,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 guard let self else { return }
                 switch status {
                 case .enabled:
-                    tabManager.noteSceneActive()
+                    #if targetEnvironment(macCatalyst)
+                        if sceneIsActive {
+                            tabManager.noteSceneActive()
+                        }
+                    #else
+                        tabManager.noteSceneActive()
+                    #endif
                     tabManager.retryFailedTabs()
                     tabManager.resumeLeftovers()
+                    HostSessionWatcher.shared.check()
                 case .rebinding:
                     break
                 default:

@@ -454,6 +454,7 @@ def check_03_process_spawning_boundary(repo: RepoCache, violations: list[str]) -
         'RemoteSupervisor.swift',
         'MCPSupervisor.swift',
         'SupervisorSupport.swift',
+        'ProcessImage.swift',
     }
     daemon_always_forbidden = re.compile(
         r'\bforkpty\b'
@@ -465,7 +466,7 @@ def check_03_process_spawning_boundary(repo: RepoCache, violations: list[str]) -
     )
     daemon_posix_spawn = re.compile(r'\bposix_spawn\w*')
 
-    for path in repo.swift_files('iGhostVTDaemon'):
+    for path in repo.swift_files('iGhostVTDaemon', 'iGhostVTDaemonShared'):
         code = repo.swift_code(path)
         for match in daemon_always_forbidden.finditer(code):
             line = line_of(code, match.start())
@@ -520,7 +521,7 @@ def check_04_daemon_jetsam_and_no_foundation(repo: RepoCache, violations: list[s
     daemon_forbidden = re.compile(
         r'\b(?:DateFormatter|SessionOutputLog|PTYSession|posix_spawnattr_setjetsam\w*)\b'
     )
-    for path in repo.swift_files('iGhostVTDaemon'):
+    for path in repo.swift_files('iGhostVTDaemon', 'iGhostVTDaemonShared'):
         code = repo.swift_code(path)
         for match in daemon_forbidden.finditer(code):
             line = line_of(code, match.start())

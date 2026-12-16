@@ -281,8 +281,13 @@ private func runLateAnswerTest(standIn: String) {
         replyCode(request(supervisor, from: first, .listSessions)) == .operationFailed,
         "and nothing sent to io until the reload is given up",
     )
-    harnessQueue.sync { supervisor.abandonReload() }
+    let beforeIdentity = harnessQueue.sync { supervisor.executableIdentity }
+    harnessQueue.sync { supervisor.abandonReload(helperReloaded: false) }
     check(first.wasCut, "giving it up cuts whoever asked")
+    check(
+        harnessQueue.sync { supervisor.executableIdentity == beforeIdentity && !supervisor.isReloading },
+        "giving up an unanswered reload keeps the earlier binary identity and clears isReloading",
+    )
 
     _ = attach(2, to: supervisor)
     let (next, tookNext) = reload(supervisor, keeping: 2)
@@ -373,6 +378,47 @@ private func runBrokenLinkTest(standIn: String) {
     end(supervisor)
 }
 
+private func runClosedLinkResumeTest(ioBinary: String) {
+    print("an io resuming over a proxy link that is already closed exits promptly")
+    var pair: [Int32] = [-1, -1]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return check(false, "socketpair opens") }
+    let parentEnd = pair[0]
+    let childEnd = pair[1]
+    guard let file = HelperHandoff(replyTag: 1, sessions: []).write() else {
+        close(parentEnd)
+        close(childEnd)
+        return check(false, "handoff file writes")
+    }
+    defer { close(file.descriptor) }
+    // Clear CLOEXEC on the handoff descriptor and socket so the child inherits them cleanly.
+    _ = fcntl(file.descriptor, F_SETFD, 0)
+    _ = fcntl(childEnd, F_SETFD, 0)
+    close(parentEnd)
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    posix_spawn_file_actions_addinherit_np(&actions, childEnd)
+    posix_spawn_file_actions_addinherit_np(&actions, file.descriptor)
+    var attributes: posix_spawnattr_t?
+    posix_spawnattr_init(&attributes)
+    defer { posix_spawnattr_destroy(&attributes) }
+    posix_spawnattr_setflags(&attributes, Int16(0x4000))
+    let arguments = [ioBinary, IOWire.socketArgument, String(childEnd), IOWire.resumeArgument, file.argument]
+    let argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+    defer { argv.forEach { free($0) } }
+    var pid: pid_t = 0
+    let spawnStatus = posix_spawn(&pid, ioBinary, &actions, &attributes, argv, environ)
+    close(childEnd)
+    guard spawnStatus == 0 else { return check(false, "resuming io spawns (errno \(spawnStatus))") }
+    var waitStatus: Int32 = 0
+    let exited = waitUntil(3) { waitNoHang(pid, status: &waitStatus) > 0 }
+    if !exited {
+        kill(pid, SIGKILL)
+        _ = waitpid(pid, &waitStatus, 0)
+    }
+    check(exited && waitStatus != 0, "io exits non-zero instead of hanging as an orphan (exited=\(exited), status=\(waitStatus))")
+}
+
 func runReloadRaceTests() {
     runChannelFlushTest()
     runChannelCloseInHandlerTest()
@@ -380,6 +426,7 @@ func runReloadRaceTests() {
     guard let ioBinary = ProcessInfo.processInfo.environment["IGHOSTVT_IO_BINARY"],
           let own = Bundle.main.executablePath
     else { return }
+    runClosedLinkResumeTest(ioBinary: ioBinary)
     runTrailingInputTest(ioBinary: ioBinary)
 
     let directory = NSTemporaryDirectory() + standInDirectoryPrefix + "\(getpid())"

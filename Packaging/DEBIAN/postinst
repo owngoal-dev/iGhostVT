@@ -97,7 +97,7 @@ if [ "${1:-}" = configure ] && [ -n "${2:-}" ] &&
     kept_sessions=1
     if ! cp "$loaded_plist" "$launch_plist"; then
         echo "warning: $launch_plist could not be put back as launchd loaded it." >&2
-        rm -f "$shipped_plist"
+        rm -f "$shipped_plist" "$shipped_plist.new"
     fi
 fi
 
@@ -113,7 +113,7 @@ if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
     # Copied before the bootstrap, which rewrites the file on roothide, and
     # kept only if the bootstrap takes it: a job launchd still holds from
     # before would otherwise pass for this plist at the next upgrade.
-    rm -f "$shipped_plist"
+    rm -f "$shipped_plist" "$shipped_plist.new"
     mkdir -p "$remote_access_dir" &&
         chmod 0755 "$remote_access_dir" &&
         cp "$launch_plist" "$shipped_plist.new"

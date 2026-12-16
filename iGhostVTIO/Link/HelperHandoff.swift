@@ -22,7 +22,7 @@ struct HelperHandoff: Codable {
 
         init?(argument: String) {
             let parts = argument.split(separator: ":")
-            guard parts.count == 2, let descriptor = Int32(parts[0]) else { return nil }
+            guard parts.count == 2, let descriptor = Int32(parts[0]), descriptor > STDERR_FILENO else { return nil }
             self.init(descriptor: descriptor, digest: String(parts[1]))
         }
     }

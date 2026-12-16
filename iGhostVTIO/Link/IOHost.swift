@@ -20,7 +20,7 @@ final class IOHost {
     let updater = MacUpdater()
     private var peers: [UInt64: PeerSession] = [:]
     private var isOutputPaused = false
-    private let handoff: HelperHandoff?
+    private var handoff: HelperHandoff?
     private let executablePath = CommandLine.arguments[0]
     private static let updaterPatienceSeconds = 3
 
@@ -30,27 +30,29 @@ final class IOHost {
     }
 
     func start() {
-        if let handoff {
-            queue.async { [self] in
-                registry.resume(handoff.sessions)
-                if handoff.replyTag != 0 {
-                    send(.reply, peer: IOWire.supervisorPeer, tag: handoff.replyTag, message: XPCMessage.reply(.success))
-                }
+        queue.sync {
+            channel.onFrame = { [weak self] header, payload in
+                self?.handle(header, payload: payload)
+            }
+            channel.onClosed = {
+                // Non-zero exit: EXIT_SUCCESS is reserved for clean `shutdown`.
+                DaemonFileLog.log("proxy link closed, exiting")
+                DaemonFileLog.flush()
+                exit(EXIT_FAILURE)
+            }
+            channel.onPendingChange = { [weak self] pending in
+                self?.updateOutputPause(pending: pending)
+            }
+            let pendingHandoff = handoff
+            handoff = nil
+            if let pendingHandoff {
+                registry.resume(pendingHandoff.sessions)
+            }
+            channel.activate()
+            if let pendingHandoff, pendingHandoff.replyTag != 0 {
+                send(.reply, peer: IOWire.supervisorPeer, tag: pendingHandoff.replyTag, message: XPCMessage.reply(.success))
             }
         }
-        channel.onFrame = { [weak self] header, payload in
-            self?.handle(header, payload: payload)
-        }
-        channel.onClosed = {
-            // Non-zero exit: EXIT_SUCCESS is reserved for clean `shutdown`.
-            DaemonFileLog.log("proxy link closed, exiting")
-            DaemonFileLog.flush()
-            exit(EXIT_FAILURE)
-        }
-        channel.onPendingChange = { [weak self] pending in
-            self?.updateOutputPause(pending: pending)
-        }
-        channel.activate()
         DaemonFileLog.log("io serving, uid \(getuid()) euid \(geteuid()), parent \(getppid())")
     }
 
@@ -90,6 +92,7 @@ final class IOHost {
             DaemonFileLog.log("reload: the proxy is not taking what was already sent to it, staying as is")
             return .operationFailed
         }
+        uploads.cancelAll()
         DaemonFileLog.log("reload: taking \(executablePath) with \(handoff.sessions.count) session(s) held")
         DaemonFileLog.flush()
         let link = channel.descriptor
