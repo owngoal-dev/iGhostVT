@@ -76,12 +76,20 @@ final class IOHost {
     /// Returns only on failure, with the reply to give.
     func reload(answering tag: UInt64) -> iGhostVTReplyCode {
         guard !updater.isBusy, updater.settles(withinSeconds: Self.updaterPatienceSeconds) else { return .sessionBusy }
+        guard channel.byteCountReadPastFrame == 0 else {
+            DaemonFileLog.log("reload: the proxy sent more after asking, so it gave up waiting; staying as is")
+            return .operationFailed
+        }
         let handoff = HelperHandoff(replyTag: tag, sessions: registry.handoff)
         guard let file = handoff.write() else {
             DaemonFileLog.log("reload: the sessions could not be written down, staying as is")
             return .operationFailed
         }
-        channel.flushBlocking()
+        guard channel.flushBlocking() else {
+            close(file.descriptor)
+            DaemonFileLog.log("reload: the proxy is not taking what was already sent to it, staying as is")
+            return .operationFailed
+        }
         DaemonFileLog.log("reload: taking \(executablePath) with \(handoff.sessions.count) session(s) held")
         DaemonFileLog.flush()
         let link = channel.descriptor
