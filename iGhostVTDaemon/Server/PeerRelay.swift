@@ -21,6 +21,8 @@ final class PeerRelay: IOPeer {
     private let onInvalidate: (PeerRelay) -> Void
     private var isValid = true
     private var isSuspended = false
+    private var afterReloadReply: (() -> Void)?
+    private static let reloadReplyPatience: DispatchTimeInterval = .seconds(2)
 
     init(
         peerID: UInt64,
@@ -60,6 +62,12 @@ final class PeerRelay: IOPeer {
         xpc_connection_activate(connection)
         // Register after activation so an initial input-backpressure suspend lands on an active connection.
         supervisor.register(self)
+    }
+
+    private func runAfterReloadReply() {
+        guard let afterwards = afterReloadReply else { return }
+        afterReloadReply = nil
+        afterwards()
     }
 
     private func handle(_ event: xpc_object_t) {
@@ -104,17 +112,16 @@ final class PeerRelay: IOPeer {
                 return
             }
             reloadHelpers(peerID) { [weak self] result, afterwards in
-                guard let self, isValid else {
+                guard let self, isValid, let reply else {
                     afterwards?()
                     return
                 }
-                if let reply {
-                    IOCodec.copyEntries(from: result, into: reply)
-                    xpc_connection_send_message(connection, reply)
-                }
-                if let afterwards {
-                    xpc_connection_send_barrier(connection, afterwards)
-                }
+                IOCodec.copyEntries(from: result, into: reply)
+                xpc_connection_send_message(connection, reply)
+                guard let afterwards else { return }
+                afterReloadReply = afterwards
+                xpc_connection_send_barrier(connection) { self.runAfterReloadReply() }
+                queue.asyncAfter(deadline: .now() + Self.reloadReplyPatience) { self.runAfterReloadReply() }
             }
             return
         }

@@ -29,7 +29,9 @@ final class MacUpdater: @unchecked Sendable {
             false
         }
 
-        func waitUntilSettled() {}
+        func settles(withinSeconds _: Int) -> Bool {
+            true
+        }
 
         func request(check: Bool, install: Bool, cancel _: Bool) -> Snapshot {
             if install || check {
@@ -127,8 +129,10 @@ final class MacUpdater: @unchecked Sendable {
             lock.withLock { knownUpdatesItself }
         }
 
-        func waitUntilSettled() {
-            queue.sync {}
+        func settles(withinSeconds seconds: Int) -> Bool {
+            let settled = DispatchSemaphore(value: 0)
+            queue.async { settled.signal() }
+            return settled.wait(timeout: .now() + .seconds(seconds)) == .success
         }
 
         func request(check: Bool, install: Bool, cancel: Bool) -> Snapshot {

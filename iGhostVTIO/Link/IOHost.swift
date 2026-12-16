@@ -22,6 +22,7 @@ final class IOHost {
     private var isOutputPaused = false
     private let handoff: HelperHandoff?
     private let executablePath = CommandLine.arguments[0]
+    private static let updaterPatienceSeconds = 3
 
     init(descriptor: Int32, resuming handoff: HelperHandoff? = nil) {
         channel = IOChannel(descriptor: descriptor, queue: queue)
@@ -74,8 +75,7 @@ final class IOHost {
 
     /// Returns only on failure, with the reply to give.
     func reload(answering tag: UInt64) -> iGhostVTReplyCode {
-        guard !updater.isBusy else { return .sessionBusy }
-        updater.waitUntilSettled()
+        guard !updater.isBusy, updater.settles(withinSeconds: Self.updaterPatienceSeconds) else { return .sessionBusy }
         let handoff = HelperHandoff(replyTag: tag, sessions: registry.handoff)
         guard let file = handoff.write() else {
             DaemonFileLog.log("reload: the sessions could not be written down, staying as is")
