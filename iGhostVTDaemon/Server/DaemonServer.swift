@@ -29,7 +29,7 @@ final class DaemonServer {
         executablePath: RuntimeEnvironment.siblingPath(MCPSupervisor.executableName) ?? MCPSupervisor.executableName,
     )
 
-    private var listener: xpc_connection_t?
+    private var listener: ServiceListener?
     private var peers: [UInt64: PeerRelay] = [:]
     private var nextPeerID: UInt64 = 1
     private var adopted: IOSupervisor.Kept?
@@ -71,23 +71,20 @@ final class DaemonServer {
             guard let mcp else { return nil }
             return (mcp.serverProcessID, mcp.executablePath)
         }
-        guard let listener = iGhostVTProtocol.serviceName.withCString({
-            ighostvtCreateMachServiceListener(
-                $0,
-                controlQueue,
-                PrivateSystemConstant.machServiceListener,
-            )
-        }) else {
+        let listener = ServiceListener(
+            name: iGhostVTProtocol.serviceName,
+            queue: controlQueue,
+            onConnection: { [weak self] in self?.accept($0) },
+            onLost: {
+                DaemonFileLog.log("leaving, for launchd to start a process it hands the service to")
+                DaemonFileLog.flush()
+                exit(EXIT_FAILURE)
+            },
+        )
+        guard listener.start() else {
             throw iGhostVTDaemonError.transportFailure
         }
         self.listener = listener
-
-        xpc_connection_set_event_handler(listener) { [weak self] event in
-            autoreleasepool {
-                self?.accept(event)
-            }
-        }
-        xpc_connection_activate(listener)
         remote.startIfEnabled()
         mcp.startIfEnabled()
         DaemonLog.server.info(
@@ -98,8 +95,7 @@ final class DaemonServer {
         )
     }
 
-    private func accept(_ event: xpc_object_t) {
-        guard xpc_get_type(event) == iGhostVTXPC.typeConnection else { return }
+    private func accept(_ event: xpc_connection_t) {
         guard let admission = authenticator.authenticate(event) else {
             DaemonFileLog.log("peer rejected, connection canceled")
             xpc_connection_cancel(event)
@@ -160,24 +156,24 @@ final class DaemonServer {
             return answer(XPCMessage.reply(.operationFailed), nil)
         }
         DaemonFileLog.log("reload: \(launchPath) is another build now, taking it with io")
-        xpc_connection_suspend(listener)
+        listener.suspend()
         supervisor.reload(keeping: requester) { [self] outcome in
             switch outcome {
             case let .refused(code):
                 DaemonFileLog.log("reload: io stayed as it was (reply code \(code.rawValue))")
-                xpc_connection_resume(listener)
+                listener.resume()
                 answer(XPCMessage.reply(code), nil)
             case let .kept(kept):
                 if let refusal = judgeRunning(kept.pid) {
                     DaemonFileLog.log("reload: io is ended, \(refusal)")
                     supervisor.discardReloaded()
-                    xpc_connection_resume(listener)
+                    listener.resume()
                     return answer(XPCMessage.reply(.operationFailed), nil)
                 }
                 answer(Self.reloadReply(reloading: true)) { [self] in
                     let failure = follow(kept, into: launchPath)
                     DaemonFileLog.log("reload: this process stays as it is, \(failure)")
-                    xpc_connection_resume(listener)
+                    listener.resume()
                     supervisor.abandonReload()
                 }
             }

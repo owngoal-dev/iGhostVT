@@ -17,3 +17,5 @@ static inline xpc_type_t ighostvt_xpc_type_error(void) { return XPC_TYPE_ERROR; 
 static inline xpc_type_t ighostvt_xpc_type_int64(void) { return XPC_TYPE_INT64; }
 static inline xpc_type_t ighostvt_xpc_type_string(void) { return XPC_TYPE_STRING; }
 static inline xpc_type_t ighostvt_xpc_type_uint64(void) { return XPC_TYPE_UINT64; }
+static inline xpc_object_t ighostvt_xpc_error_connection_invalid(void) { return XPC_ERROR_CONNECTION_INVALID; }
+static inline const char *ighostvt_xpc_error_key_description(void) { return XPC_ERROR_KEY_DESCRIPTION; }

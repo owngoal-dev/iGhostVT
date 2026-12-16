@@ -40,4 +40,12 @@ enum iGhostVTXPC {
     static var typeUInt64: xpc_type_t {
         ighostvt_xpc_type_uint64()
     }
+
+    static var errorConnectionInvalid: xpc_object_t {
+        ighostvt_xpc_error_connection_invalid()
+    }
+
+    static func description(ofError error: xpc_object_t) -> String {
+        xpc_dictionary_get_string(error, ighostvt_xpc_error_key_description()).map { String(cString: $0) } ?? "unknown error"
+    }
 }
