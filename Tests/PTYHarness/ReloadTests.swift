@@ -116,10 +116,30 @@ func runDeviceReloadPolicyTest() {
     check(DevicePeerPolicy.judgeRunning(getpid(), helperPath: "/bin/sh") != nil, "and is not taken for another")
 }
 
+func runReplaceRefusalTest() {
+    print("a program that cannot be taken")
+    var ends: [Int32] = [0, 0]
+    guard pipe(&ends) == 0 else { return check(false, "a pipe opens") }
+    defer { close(ends[0]) }
+    _ = fcntl(ends[0], F_SETFD, FD_CLOEXEC)
+    let missing = NSTemporaryDirectory() + "ighostvt-harness-no-such-program-\(getpid())"
+    check(
+        ProcessImage.replace(executablePath: missing, arguments: [missing], keeping: [ends[0]]) == ENOENT,
+        "one that is not there leaves this process running",
+    )
+    check(fcntl(ends[0], F_GETFD) & FD_CLOEXEC != 0, "with the descriptor it was to keep close-on-exec again")
+    close(ends[1])
+    check(
+        ProcessImage.replace(executablePath: missing, arguments: [missing], keeping: [ends[1]]) == EBADF,
+        "and a descriptor to keep that is not open ends the attempt before any program is looked for",
+    )
+}
+
 /// Returns only on failure.
 func runReloadTest() {
     runHandoffFormatTest()
     runDeviceReloadPolicyTest()
+    runReplaceRefusalTest()
     print("reload in place")
     guard let ioBinary = ProcessInfo.processInfo.environment["IGHOSTVT_IO_BINARY"] else { return }
     IOSupervisor.idleExitDelay = .seconds(3600)
