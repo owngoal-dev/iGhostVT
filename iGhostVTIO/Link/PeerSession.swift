@@ -97,7 +97,7 @@ final class PeerSession {
     func handle(_ message: xpc_object_t, tag: UInt64) {
         guard isValid else { return }
         let reply: xpc_object_t? = tag != 0 ? xpc_dictionary_create(nil, nil, 0) : nil
-        let outcome = process(message, reply: reply)
+        let outcome = process(message, reply: reply, tag: tag)
         if let reply {
             XPCMessage.stampReply(reply, code: outcome.code)
             host.send(.reply, peer: peerID, tag: tag, message: reply)
@@ -128,7 +128,7 @@ final class PeerSession {
         }
     }
 
-    private func process(_ message: xpc_object_t, reply: xpc_object_t?) -> Outcome {
+    private func process(_ message: xpc_object_t, reply: xpc_object_t?, tag: UInt64) -> Outcome {
         guard xpc_dictionary_get_uint64(message, iGhostVTWireKey.version) == iGhostVTProtocol.version else {
             return Outcome(.unsupportedVersion)
         }
@@ -183,6 +183,9 @@ final class PeerSession {
             guard registry.isEmpty, host.uploads.isEmpty, !host.updater.isBusy else { return Outcome(.sessionBusy) }
             DaemonFileLog.log("peer \(peerID) shutdown with nothing held")
             return Outcome(.success, then: .exitProcess)
+        case .reloadHelpers:
+            guard peerID == IOWire.supervisorPeer else { return Outcome(.invalidRequest) }
+            return Outcome(host.reload(answering: tag))
         case .remoteStatus, .setRemoteAccess, .beginPairing, .endPairing, .revokeRemoteDevice, .setHostName,
              .setRelayConfiguration, .pairStart, .pairFinish, .ping,
              .mcpStatus, .setMCPServer, .setMCPConsentWindow, .mcpConsentRequests, .answerMCPConsent,
@@ -421,6 +424,9 @@ final class PeerSession {
         guard let reply else { return .success }
         xpc_dictionary_set_string(reply, iGhostVTWireKey.updateState, snapshot.state.rawValue)
         xpc_dictionary_set_string(reply, iGhostVTWireKey.appVersion, snapshot.installedVersion)
+        #if os(macOS)
+            xpc_dictionary_set_bool(reply, iGhostVTWireKey.updateKeepsSessions, true)
+        #endif
         if let latest = snapshot.latestVersion {
             xpc_dictionary_set_string(reply, iGhostVTWireKey.updateVersion, latest)
         }

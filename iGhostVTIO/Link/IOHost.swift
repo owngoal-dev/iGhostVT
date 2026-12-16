@@ -20,25 +20,39 @@ final class IOHost {
     let updater = MacUpdater()
     private var peers: [UInt64: PeerSession] = [:]
     private var isOutputPaused = false
+    private var handoff: HelperHandoff?
+    private let executablePath = CommandLine.arguments[0]
+    private static let updaterPatienceSeconds = 3
 
-    init(descriptor: Int32) {
+    init(descriptor: Int32, resuming handoff: HelperHandoff? = nil) {
         channel = IOChannel(descriptor: descriptor, queue: queue)
+        self.handoff = handoff
     }
 
     func start() {
-        channel.onFrame = { [weak self] header, payload in
-            self?.handle(header, payload: payload)
+        queue.sync {
+            channel.onFrame = { [weak self] header, payload in
+                self?.handle(header, payload: payload)
+            }
+            channel.onClosed = {
+                // Non-zero exit: EXIT_SUCCESS is reserved for clean `shutdown`.
+                DaemonFileLog.log("proxy link closed, exiting")
+                DaemonFileLog.flush()
+                exit(EXIT_FAILURE)
+            }
+            channel.onPendingChange = { [weak self] pending in
+                self?.updateOutputPause(pending: pending)
+            }
+            let pendingHandoff = handoff
+            handoff = nil
+            if let pendingHandoff {
+                registry.resume(pendingHandoff.sessions)
+            }
+            channel.activate()
+            if let pendingHandoff, pendingHandoff.replyTag != 0 {
+                send(.reply, peer: IOWire.supervisorPeer, tag: pendingHandoff.replyTag, message: XPCMessage.reply(.success))
+            }
         }
-        channel.onClosed = {
-            // Non-zero exit: EXIT_SUCCESS is reserved for clean `shutdown`.
-            DaemonFileLog.log("proxy link closed, exiting")
-            DaemonFileLog.flush()
-            exit(EXIT_FAILURE)
-        }
-        channel.onPendingChange = { [weak self] pending in
-            self?.updateOutputPause(pending: pending)
-        }
-        channel.activate()
         DaemonFileLog.log("io serving, uid \(getuid()) euid \(geteuid()), parent \(getppid())")
     }
 
@@ -59,6 +73,40 @@ final class IOHost {
         channel.flushBlocking()
         DaemonFileLog.flush()
         exit(EXIT_SUCCESS)
+    }
+
+    /// Returns only on failure, with the reply to give.
+    func reload(answering tag: UInt64) -> iGhostVTReplyCode {
+        guard !updater.isBusy, updater.settles(withinSeconds: Self.updaterPatienceSeconds) else { return .sessionBusy }
+        guard channel.byteCountReadPastFrame == 0 else {
+            DaemonFileLog.log("reload: the proxy sent more after asking, so it gave up waiting; staying as is")
+            return .operationFailed
+        }
+        let handoff = HelperHandoff(replyTag: tag, sessions: registry.handoff)
+        guard let file = handoff.write() else {
+            DaemonFileLog.log("reload: the sessions could not be written down, staying as is")
+            return .operationFailed
+        }
+        guard channel.flushBlocking() else {
+            close(file.descriptor)
+            DaemonFileLog.log("reload: the proxy is not taking what was already sent to it, staying as is")
+            return .operationFailed
+        }
+        uploads.cancelAll()
+        DaemonFileLog.log("reload: taking \(executablePath) with \(handoff.sessions.count) session(s) held")
+        DaemonFileLog.flush()
+        let link = channel.descriptor
+        let failure = ProcessImage.replace(
+            executablePath: executablePath,
+            arguments: [
+                executablePath, IOWire.socketArgument, String(link),
+                IOWire.resumeArgument, file.argument,
+            ],
+            keeping: [link, file.descriptor] + handoff.sessions.map(\.master),
+        )
+        close(file.descriptor)
+        DaemonFileLog.log("reload: \(executablePath) did not start (\(String(cString: strerror(failure)))), staying as is")
+        return .operationFailed
     }
 
     // MARK: - From the proxy

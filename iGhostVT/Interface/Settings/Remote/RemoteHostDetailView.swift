@@ -51,7 +51,7 @@ import SwiftUI
                             HostUpdateFlow.run(endpoint: .remote(hostID: hostID), in: window)
                         }
                     } footer: {
-                        Text("A Mac installs the latest iGhostVT on its own and restarts it, which ends its terminals. A jailbroken device updates through its package manager.")
+                        Text("A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager.")
                             .font(DS.Font.detail)
                     }
                     Section {

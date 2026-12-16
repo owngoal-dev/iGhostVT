@@ -26,6 +26,10 @@ struct SessionIDReservation {
         reservedEnd = start
     }
 
+    mutating func skip(past id: UInt64) {
+        next = max(next, id &+ 1)
+    }
+
     mutating func take() -> UInt64 {
         if next >= reservedEnd {
             let wanted = next &+ Self.blockSize

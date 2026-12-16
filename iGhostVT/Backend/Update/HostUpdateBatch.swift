@@ -16,7 +16,7 @@ final class HostUpdateBatch: ObservableObject {
         case installing(version: String)
         case restarting(version: String)
         case updated(version: String)
-        case unconfirmed(version: String)
+        case unconfirmed(version: String, keepsSessions: Bool)
         case failed(message: String)
 
         var isBusy: Bool {
@@ -116,11 +116,14 @@ final class HostUpdateBatch: ObservableObject {
         }
     }
 
+    private var keepsSessions: [String: Bool] = [:]
+
     private struct Found {
         let hostID: String
         let run: Int
         let version: String
         let installed: String
+        let keepsSessions: Bool
     }
 
     private func isCurrent(_ hostID: String, _ run: Int) -> Bool {
@@ -142,6 +145,7 @@ final class HostUpdateBatch: ObservableObject {
             // device): followed on its own, so the others' confirmation
             // does not wait for its download.
             show(status, for: hostID)
+            keepsSessions[hostID] = status.keepsSessions
             Task { await finishInstall(hostID, run: run, version: status.latestVersion ?? "", from: status) }
             return nil
         }
@@ -156,7 +160,13 @@ final class HostUpdateBatch: ObservableObject {
         case .available:
             let version = status.latestVersion ?? ""
             phases[hostID] = .available(version: version)
-            return Found(hostID: hostID, run: run, version: version, installed: status.installedVersion)
+            return Found(
+                hostID: hostID,
+                run: run,
+                version: version,
+                installed: status.installedVersion,
+                keepsSessions: status.keepsSessions,
+            )
         case .unsupported:
             phases[hostID] = .unsupported(message: status.message ?? "")
         case .installed:
@@ -164,6 +174,7 @@ final class HostUpdateBatch: ObservableObject {
             // do not hold the others' confirmation for it.
             let version = status.latestVersion ?? ""
             phases[hostID] = .restarting(version: version)
+            keepsSessions[hostID] = status.keepsSessions
             Task { await settle(hostID, run: run, version: version) }
         default:
             phases[hostID] = .failed(message: status.message ?? Self.tryAgain)
@@ -178,7 +189,9 @@ final class HostUpdateBatch: ObservableObject {
             let name = Self.name(only.hostID)
             content = AlertViewController.Content(
                 title: String(localized: "Install iGhostVT \(only.version) on \(name)?"),
-                message: String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(name) ends."),
+                message: only.keepsSessions
+                    ? String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
+                    : String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(name) ends."),
             )
         } else {
             let names = ListFormatter.localizedString(byJoining: found.map { Self.name($0.hostID) })
@@ -190,10 +203,15 @@ final class HostUpdateBatch: ObservableObject {
             }
             content = AlertViewController.Content(
                 title: title,
-                message: String(
-                    localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends.",
-                    comment: "Confirming an update of several paired Macs; the list names them",
-                ),
+                message: found.allSatisfy(\.keepsSessions)
+                    ? String(
+                        localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT.",
+                        comment: "Confirming an update of several paired Macs whose terminals all keep running; the list names them",
+                    )
+                    : String(
+                        localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends.",
+                        comment: "Confirming an update of several paired Macs; the list names them",
+                    ),
             )
         }
         let alert = AlertViewController(
@@ -239,6 +257,7 @@ final class HostUpdateBatch: ObservableObject {
         // Asked again since the check: leave it.
         guard isCurrent(hostID, item.run), phases[hostID] == .available(version: version) else { return }
         let run = item.run
+        keepsSessions[hostID] = item.keepsSessions
         phases[hostID] = .downloading(version: version, fraction: 0)
         Task {
             await finishInstall(hostID, run: run, version: version, from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true))
@@ -302,7 +321,7 @@ final class HostUpdateBatch: ObservableObject {
             try? await Task.sleep(nanoseconds: pollInterval)
         }
         guard isCurrent(hostID, run) else { return }
-        phases[hostID] = .unconfirmed(version: version)
+        phases[hostID] = .unconfirmed(version: version, keepsSessions: keepsSessions[hostID] ?? false)
     }
 
     private func follow(

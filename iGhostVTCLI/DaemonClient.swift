@@ -19,6 +19,7 @@ enum CLIError: Error {
     case refused(iGhostVTReplyCode, String?)
     case sessionLingered(UInt64)
     case appDidNotAttach
+    case sessionsNotKept(String)
     case runAsRoot
     case remoteAccessOff
     case remoteAccessStuck(String?)
@@ -49,7 +50,7 @@ enum CLIError: Error {
         case .runAsRoot, .remoteAsRoot: 77
         case .noPairedHosts, .hostNotPaired, .hostAmbiguous, .hostNotFound: 64
         case .refused, .sessionLingered, .remoteAccessOff, .remoteAccessStuck, .pairingClosed, .relayStoreFailed: 1
-        case .hostStoreFailed, .pairingFailed, .dropFailed: 1
+        case .hostStoreFailed, .pairingFailed, .dropFailed, .sessionsNotKept: 1
         case .dropUnavailable: 69
         }
     }
@@ -122,7 +123,8 @@ enum CLIError: Error {
             return "\(name) runs \(line), and this device runs \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both to the same version."
         case let .hostStoreFailed(path):
             return "Unable to write \(path)."
-        case let .pairingFailed(message), let .dropUnavailable(message), let .dropFailed(message):
+        case let .pairingFailed(message), let .dropUnavailable(message), let .dropFailed(message),
+             let .sessionsNotKept(message):
             return message
         }
     }
@@ -161,7 +163,7 @@ extension DaemonRequester {
 
 /// Synchronous one-shot client of `ighostvtd`. Never call from `queue` (replies land there).
 final class DaemonClient: DaemonRequester {
-    private static let requestTimeout: TimeInterval = 6
+    var requestTimeout: TimeInterval = 6
 
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.xpc")
     private var connection: xpc_connection_t?
@@ -211,7 +213,7 @@ final class DaemonClient: DaemonRequester {
             received = reply
             done.signal()
         }
-        guard done.wait(timeout: .now() + Self.requestTimeout) == .success else {
+        guard done.wait(timeout: .now() + requestTimeout) == .success else {
             throw CLIError.timedOut
         }
         guard let reply = received, xpc_get_type(reply) == iGhostVTXPC.typeDictionary else {

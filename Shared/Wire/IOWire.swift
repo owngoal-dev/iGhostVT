@@ -19,6 +19,12 @@ enum IOWire {
     /// Starts `ighostvtd-remote` without opening listeners/relay (paired-device queries only).
     static let dormantArgument = "--dormant"
     static let executableName = "ighostvtd-io"
+    /// Reserved peer id for supervisor-originated requests.
+    static let supervisorPeer = UInt64.max
+    /// `<descriptor>:<SHA-256 of its contents>`
+    static let resumeArgument = "--resume-fd"
+    /// `<link descriptor>:<pid>`
+    static let adoptArgument = "--adopt-io"
 
     enum Kind: UInt8 {
         /// Proxy → io: a client request. Wants a reply iff `tag != 0`.

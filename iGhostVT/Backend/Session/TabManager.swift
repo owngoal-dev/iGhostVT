@@ -90,24 +90,34 @@ final class TabManager: ObservableObject {
         SessionActivityController.shared.refresh()
     }
 
+    private var owedFreshTabIsUnasked: Bool?
+
+    /// While the Mac helper is being replaced nothing is asked or opened: the scene calls again once it settles.
     func resumeLeftovers(openingFreshTab: Bool = false, unasked: Bool = false) {
-        DaemonSessionDirectory.shared.claimResumable { [weak self] resumable, _ in
-            guard let self else { return }
+        if openingFreshTab {
+            owedFreshTabIsUnasked = unasked
+        }
+        guard MacLaunchAgent.shared.status != .rebinding else { return }
+        DaemonSessionDirectory.shared.claimResumable { [weak self] resumable, answered in
+            guard let self, answered || MacLaunchAgent.shared.status != .rebinding else { return }
             let held = Set(ShortcutBridge.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
                 .union(tabs.compactMap(\.daemonSessionID))
             let resumable = resumable.filter { !held.contains($0.id) }
-            guard !resumable.isEmpty else {
-                guard openingFreshTab else { return }
-                if unasked {
-                    LaunchRequest.afterwards { [weak self] in self?.openFreshTab() }
-                } else {
-                    openFreshTab()
-                }
-                return
-            }
+            guard !resumable.isEmpty else { return openOwedFreshTab() }
+            owedFreshTabIsUnasked = nil
             AppLog.info(.tabs, "resuming \(resumable.count) terminal(s) left in the daemon")
             // A device may end a session it holds before its tab attaches, as in `adoptHeldSession`.
             adoptBatch(resumable.map { makeTab(resume: $0.id, closesIfSessionIsGone: $0.holder != nil) })
+        }
+    }
+
+    func openOwedFreshTab() {
+        guard let unasked = owedFreshTabIsUnasked else { return }
+        owedFreshTabIsUnasked = nil
+        if unasked {
+            LaunchRequest.afterwards { [weak self] in self?.openFreshTab() }
+        } else {
+            openFreshTab()
         }
     }
 

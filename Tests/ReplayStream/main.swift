@@ -474,6 +474,140 @@ do {
     check(replayTime < 0.5, "a replay is rebuilt in under half a second")
 }
 
+print("a log handed to the build that takes the helper's place replays as it would have")
+do {
+    var generator = Generator(state: 0xAD0F7)
+    var mismatches = 0
+    let trials = 200
+    for _ in 0 ..< trials {
+        var stream: [UInt8] = []
+        for _ in 0 ..< 20 + generator.next(400) {
+            stream += bytes(generator.pick(vocabulary))
+            if generator.next(12) == 0 {
+                stream += rawVocabulary[generator.next(rawVocabulary.count)]
+            }
+        }
+        let capacity = 16 + generator.next(max(1, stream.count))
+        let handedAt = generator.next(stream.count + 1)
+        var stayed = SessionOutputLog(capacity: capacity)
+        var offset = 0
+        while offset < handedAt {
+            let size = min(1 + generator.next(64), handedAt - offset)
+            stayed.append(Data(stream[offset ..< offset + size]))
+            offset += size
+        }
+        var resumed = SessionOutputLog(resuming: stayed.handoff, capacity: capacity)
+        while offset < stream.count {
+            let size = min(1 + generator.next(64), stream.count - offset)
+            stayed.append(Data(stream[offset ..< offset + size]))
+            resumed.append(Data(stream[offset ..< offset + size]))
+            offset += size
+        }
+        let continuationOffset = stayed.endOffset - min(stayed.endOffset, UInt64(capacity))
+        let continuationMatches: Bool = switch (stayed.replay(resumingFrom: continuationOffset), resumed.replay(resumingFrom: continuationOffset)) {
+        case let (.continuation(a), .continuation(b)): a == b
+        case let (.rebuilt(a, ta), .rebuilt(b, tb)): a == b && ta == tb
+        default: false
+        }
+        if rebuilt(stayed).data != rebuilt(resumed).data || stayed.endOffset != resumed.endOffset || !continuationMatches {
+            mismatches += 1
+        }
+    }
+    check(mismatches == 0, "\(trials) random streams handed over at a random byte (\(mismatches) mismatched)")
+
+    var log = SessionOutputLog(capacity: 1024)
+    log.append(Data(bytes("\u{1B}[?1049h\u{1B}[?2004h\u{1B}]2;kept\u{07}")))
+    for _ in 0 ..< 8 {
+        log.append(Data(filler))
+    }
+    let expected = rebuilt(log).data
+    check(expected.contains("\u{1B}[?1049h"), "the trimmed log's replay re-enters the alternate screen")
+
+    var older = log.handoff
+    var fields = (try? JSONSerialization.jsonObject(with: older.startState)) as? [String: Any] ?? [:]
+    check(fields.removeValue(forKey: "kittyChain") != nil, "the stored state names its fields")
+    fields["aFieldOnlyALaterBuildWrites"] = 1
+    older.startState = (try? JSONSerialization.data(withJSONObject: fields)) ?? Data()
+    check(
+        rebuilt(SessionOutputLog(resuming: older, capacity: 1024)).data == expected,
+        "a state written without a field this build tracks keeps everything it does hold",
+    )
+
+    var unreadable = log.handoff
+    unreadable.startState = Data("not a state".utf8)
+    var saidUnreadable = false
+    let fallback = rebuilt(SessionOutputLog(resuming: unreadable, capacity: 1024) { saidUnreadable = true }).data
+    check(
+        !fallback.isEmpty && !fallback.contains("\u{1B}[?1049h"),
+        "an unreadable state falls back to a fresh one, the raw tail still replayed",
+    )
+    check(saidUnreadable, "and says so to whoever resumed the log")
+
+    var full = SessionOutputLog(capacity: 1024)
+    full.append(Data(bytes("\u{1B}[?1049h\u{1B}[1;31m\u{1B}7\u{1B}[>3u\u{1B}[5;20r\u{1B}]2;kept\u{07}")))
+    for _ in 0 ..< 8 {
+        full.append(Data(filler))
+    }
+    let stored = (try? JSONSerialization.jsonObject(with: full.handoff.startState)) as? [String: Any] ?? [:]
+    let terminal = stored["terminal"] as? [String: Any] ?? [:]
+    check(
+        terminal["scrollRegion"] is [String: Any]
+            && (terminal["savedCursor"] as? [Any])?.contains { $0 is [String: Any] } == true
+            && (terminal["kitty"] as? [Any])?.first is [String: Any],
+        "a state holding a scroll region, a saved cursor and keyboard flags names them as structures",
+    )
+    let lacking = lackingOneField(stored)
+    let unread = lacking.filter { variant in
+        guard let data = try? JSONSerialization.data(withJSONObject: variant.state) else { return true }
+        return SessionOutputLog.readState(data) == nil
+    }
+    check(
+        lacking.count > 60 && unread.isEmpty,
+        "it reads back lacking any one field of any structure in it, in a list or not "
+            + "(\(lacking.count) tried, unread: \(unread.map(\.field).sorted().joined(separator: " ")))",
+    )
+    for field in ["terminal.kitty.0.index", "terminal.savedCursor.1.origin", "terminal.scrollRegion.top"] {
+        guard let variant = lacking.first(where: { $0.field == field }),
+              let data = try? JSONSerialization.data(withJSONObject: variant.state)
+        else {
+            check(false, "the state names \(field)")
+            continue
+        }
+        var older = full.handoff
+        older.startState = data
+        let replay = rebuilt(SessionOutputLog(resuming: older, capacity: 1024)).data
+        check(
+            replay.contains("\u{1B}[?1049h") && replay.contains("kept"),
+            "lacking \(field), the rest of the state still shapes the replay",
+        )
+    }
+}
+
+/// Every copy of `value` without one field of one structure in it, at any depth.
+func lackingOneField(_ value: Any) -> [(field: String, state: Any)] {
+    if let object = value as? [String: Any] {
+        return object.flatMap { key, member -> [(field: String, state: Any)] in
+            var without = object
+            without.removeValue(forKey: key)
+            return [(key, without as Any)] + lackingOneField(member).map { inner in
+                var copy = object
+                copy[key] = inner.state
+                return ("\(key).\(inner.field)", copy as Any)
+            }
+        }
+    }
+    if let list = value as? [Any] {
+        return list.enumerated().flatMap { index, member in
+            lackingOneField(member).map { inner -> (field: String, state: Any) in
+                var copy = list
+                copy[index] = inner.state
+                return ("\(index).\(inner.field)", copy as Any)
+            }
+        }
+    }
+    return []
+}
+
 print("retainedByteCount stays bounded by capacity even before batch compaction")
 do {
     var log = SessionOutputLog(capacity: 1024)
@@ -481,6 +615,13 @@ do {
     log.append(Data(repeating: 0x41, count: 1800))
     check(log.storageByteCount == 1800, "pre-compaction backing storage holds 1800 bytes (< 2× capacity)")
     check(log.retainedByteCount == 1024, "retainedByteCount clamps to capacity (1024) before compaction")
+    let uncompactedHandoff = log.handoff
+    let resumedUncompacted = SessionOutputLog(resuming: uncompactedHandoff, capacity: 1024)
+    check(
+        uncompactedHandoff.buffer.count == 1024 && resumedUncompacted.endOffset == log.endOffset
+            && rebuilt(resumedUncompacted).data == rebuilt(log).data,
+        "handoff compacts pre-compaction storage down to capacity without changing offsets or replay",
+    )
     log.append(Data(repeating: 0x42, count: 600))
     check(log.storageByteCount == 1024 && log.retainedByteCount == 1024, "post-compaction storage and retained counts both equal capacity")
 }

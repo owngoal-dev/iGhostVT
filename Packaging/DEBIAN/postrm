@@ -31,6 +31,11 @@ if [ "${1:-}" = remove ] || [ "${1:-}" = purge ]; then
     fi
 fi
 
+# What postinst and prerm keep of the plist launchd loaded goes with the job.
+if [ "${1:-}" = remove ]; then
+    rm -f "@PREFIX@/var/lib/ighostvt/shipped.plist" "@PREFIX@/var/lib/ighostvt/loaded.plist"
+fi
+
 # The remote-access switch, which the daemon made; dpkg does not know it.
 if [ "${1:-}" = purge ]; then
     rm -rf "@PREFIX@/var/lib/ighostvt"

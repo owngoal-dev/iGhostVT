@@ -34,7 +34,8 @@ final class HostSessionWatcher {
         setEnabled(status.isEnabled)
     }
 
-    private func check() {
+    func check() {
+        guard MacLaunchAgent.shared.status != .rebinding else { return }
         Task {
             await update(RemoteAccessControl.status())
             reconcile()
@@ -80,6 +81,7 @@ final class HostSessionWatcher {
     }
 
     func reconcile() {
+        guard MacLaunchAgent.shared.status != .rebinding else { return }
         XPCDaemonTransport.listSessions { rows in
             Task { @MainActor in HostSessionWatcher.shared.apply(rows) }
         }

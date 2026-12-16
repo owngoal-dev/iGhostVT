@@ -8,6 +8,7 @@ import SwiftUI
 /// Empty-window placeholder; uses theme colors directly because the backdrop ignores system color scheme.
 struct EmptyTabsView: View {
     @ObservedObject private var theme = AppTheme.shared
+    @ObservedObject private var agent = MacLaunchAgent.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -17,7 +18,7 @@ struct EmptyTabsView: View {
                 .font(DS.Font.heroPrompt)
                 .foregroundColor(theme.foreground(for: colorScheme).opacity(0.7))
                 .accessibilityHidden(true)
-            Text("No Open Tabs")
+            Text(agent.status == .rebinding ? String(localized: "Updating Terminal Helper…") : String(localized: "No Open Tabs"))
                 .font(DS.Font.title)
                 .foregroundColor(theme.foreground(for: colorScheme))
         }

@@ -261,6 +261,68 @@ final class PTYSession {
         _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL, 0) | O_NONBLOCK)
     }
 
+    struct Handoff: Codable {
+        var id: UInt64
+        var command: [String]
+        var columns: UInt16
+        var rows: UInt16
+        var attributes: [String: String]
+        var master: Int32
+        var child: Int32
+        var processName: String
+        var isForegroundShell: Bool
+        var directory: String?
+        var unwrittenInput: Data
+        var output: SessionOutputLog.Handoff
+        var isClosing: Bool?
+    }
+
+    var handoff: Handoff {
+        Handoff(
+            id: id,
+            command: command,
+            columns: columns,
+            rows: rows,
+            attributes: attributes,
+            master: master,
+            child: childPID,
+            processName: foregroundProcessName,
+            isForegroundShell: isForegroundShell,
+            directory: reportedDirectory,
+            unwrittenInput: Data(pendingInput[pendingInputOffset...]),
+            output: output.handoff,
+        )
+    }
+
+    init?(resuming handoff: Handoff, queue: DispatchQueue) {
+        guard handoff.child > 1, handoff.master > STDERR_FILENO, isatty(handoff.master) == 1 else {
+            if handoff.master > STDERR_FILENO, fcntl(handoff.master, F_GETFD) >= 0 {
+                close(handoff.master)
+            }
+            if handoff.child > 1, kill(handoff.child, SIGHUP) == 0 {
+                Self.reapRejected(handoff.child, on: queue)
+            }
+            return nil
+        }
+        id = handoff.id
+        command = handoff.command
+        columns = handoff.columns
+        rows = handoff.rows
+        attributes = handoff.attributes
+        self.queue = queue
+        master = handoff.master
+        childPID = handoff.child
+        foregroundProcessName = handoff.processName
+        isForegroundShell = handoff.isForegroundShell
+        reportedDirectory = handoff.directory
+        output = SessionOutputLog(resuming: handoff.output) {
+            DaemonFileLog.log("session \(handoff.id): its terminal state did not read back; replays start from the kept output alone")
+        }
+        pendingInput = Array(handoff.unwrittenInput)
+        _ = fcntl(master, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL, 0) | O_NONBLOCK)
+    }
+
     func start(
         onOutput: @escaping OutputHandler,
         onExit: @escaping ExitHandler,
@@ -299,6 +361,12 @@ final class PTYSession {
         }
         processNamePoll = namePoll
         namePoll.activate()
+
+        if pendingInputByteCount > 0 {
+            writeSource.arm(descriptor: master, queue: queue) { [weak self] in
+                self?.flushPendingInput()
+            }
+        }
 
         // Catch fast children that exited before `exitSource` registered.
         queue.async { [weak self] in
@@ -614,6 +682,14 @@ final class PTYSession {
         // Flush final output before reporting exit.
         drainAvailableOutput()
         onExit?(id, exitCode)
+    }
+
+    private static func reapRejected(_ pid: pid_t, on queue: DispatchQueue, attempt: Int = 0) {
+        var status: Int32 = 0
+        guard waitNoHang(pid, status: &status) == 0, attempt < 25 else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(20)) {
+            reapRejected(pid, on: queue, attempt: attempt + 1)
+        }
     }
 
     deinit {

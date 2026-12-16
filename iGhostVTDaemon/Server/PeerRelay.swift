@@ -4,18 +4,25 @@ import XPC
 /// Relays one authenticated XPC peer to `IOSupervisor`, routing remote/MCP management operations to their supervisors
 /// and gating privileged operations away from network-facing helpers (`ighostvtd-remote`, `ighostvt-mcp`).
 final class PeerRelay: IOPeer {
+    typealias ReloadAnswer = (_ reply: xpc_object_t, _ afterwards: (() -> Void)?) -> Void
+    typealias Reloader = (_ requester: UInt64, _ answer: @escaping ReloadAnswer) -> Void
+
     let peerID: UInt64
     private let connection: xpc_connection_t
     private let clientPID: Int32
     private let isRemoteHelper: Bool
     private let mcpSender: MCPSupervisor.Sender
+    private let mayReloadHelpers: Bool
     private let queue: DispatchQueue
     private let supervisor: IOSupervisor
     private let remote: RemoteSupervisor
     private let mcp: MCPSupervisor
+    private let reloadHelpers: Reloader
     private let onInvalidate: (PeerRelay) -> Void
     private var isValid = true
     private var isSuspended = false
+    private var afterReloadReply: (() -> Void)?
+    private static let reloadReplyPatience: DispatchTimeInterval = .seconds(2)
 
     init(
         peerID: UInt64,
@@ -23,10 +30,12 @@ final class PeerRelay: IOPeer {
         clientPID: Int32,
         isRemoteHelper: Bool,
         mcpSender: MCPSupervisor.Sender,
+        mayReloadHelpers: Bool,
         queue: DispatchQueue,
         supervisor: IOSupervisor,
         remote: RemoteSupervisor,
         mcp: MCPSupervisor,
+        reloadHelpers: @escaping Reloader,
         onInvalidate: @escaping (PeerRelay) -> Void,
     ) {
         self.peerID = peerID
@@ -34,10 +43,12 @@ final class PeerRelay: IOPeer {
         self.clientPID = clientPID
         self.isRemoteHelper = isRemoteHelper
         self.mcpSender = mcpSender
+        self.mayReloadHelpers = mayReloadHelpers
         self.queue = queue
         self.supervisor = supervisor
         self.remote = remote
         self.mcp = mcp
+        self.reloadHelpers = reloadHelpers
         self.onInvalidate = onInvalidate
     }
 
@@ -53,6 +64,12 @@ final class PeerRelay: IOPeer {
         supervisor.register(self)
     }
 
+    private func runAfterReloadReply() {
+        guard let afterwards = afterReloadReply else { return }
+        afterReloadReply = nil
+        afterwards()
+    }
+
     private func handle(_ event: xpc_object_t) {
         let type = xpc_get_type(event)
         if type == iGhostVTXPC.typeError {
@@ -66,6 +83,7 @@ final class PeerRelay: IOPeer {
         let isNetworkHelper = isRemoteHelper || mcpSender == .server
         let isManagement = Self.isRemoteManagement(operationCode)
             || operationCode == iGhostVTOperation.shutdown.rawValue
+            || operationCode == iGhostVTOperation.reloadHelpers.rawValue
             || (mcpSender == .server && operationCode == iGhostVTOperation.hostUpdate.rawValue)
             || (isRemoteHelper && MCPSupervisor.isMCPOperation(operationCode))
         if isNetworkHelper, isManagement {
@@ -81,6 +99,29 @@ final class PeerRelay: IOPeer {
                 guard let self, isValid, let reply else { return }
                 IOCodec.copyEntries(from: result, into: reply)
                 xpc_connection_send_message(connection, reply)
+            }
+            return
+        }
+        if operationCode == iGhostVTOperation.reloadHelpers.rawValue {
+            guard mayReloadHelpers else {
+                DaemonFileLog.log("peer \(peerID): operation \(operationCode) is not this client's to ask, refused")
+                if let reply {
+                    XPCMessage.stampReply(reply, code: .invalidRequest)
+                    xpc_connection_send_message(connection, reply)
+                }
+                return
+            }
+            reloadHelpers(peerID) { [weak self] result, afterwards in
+                guard let self, isValid, let reply else {
+                    afterwards?()
+                    return
+                }
+                IOCodec.copyEntries(from: result, into: reply)
+                xpc_connection_send_message(connection, reply)
+                guard let afterwards else { return }
+                afterReloadReply = afterwards
+                xpc_connection_send_barrier(connection) { self.runAfterReloadReply() }
+                queue.asyncAfter(deadline: .now() + Self.reloadReplyPatience) { self.runAfterReloadReply() }
             }
             return
         }

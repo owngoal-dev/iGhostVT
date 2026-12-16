@@ -20,6 +20,21 @@ func check(_ condition: Bool, _ description: String) {
     }
 }
 
+func finishHarness() -> Never {
+    if failures.isEmpty {
+        print("\nPTY harness passed")
+        exit(EXIT_SUCCESS)
+    }
+    print("\nPTY harness failed: \(failures.count) check(s)")
+    for failure in failures {
+        print("  - \(failure)")
+    }
+    exit(EXIT_FAILURE)
+}
+
+standInForIOIfAsked()
+finishReloadTestIfResumed()
+
 /// Runs a session to completion, returning everything it printed and how it
 /// exited. `input` is written once the session is running.
 func run(
@@ -1227,14 +1242,6 @@ do {
 }
 
 runProxyLinkTests()
-
-if failures.isEmpty {
-    print("\nPTY harness passed")
-    exit(EXIT_SUCCESS)
-} else {
-    print("\nPTY harness failed: \(failures.count) check(s)")
-    for failure in failures {
-        print("  - \(failure)")
-    }
-    exit(EXIT_FAILURE)
-}
+runReloadRaceTests()
+runReloadTest()
+finishHarness()

@@ -153,12 +153,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             .removeDuplicates()
             // Skip initial replay so connecting doesn't begin before scene activation.
             .dropFirst()
-            .filter { $0 == .enabled }
-            .sink { [weak self] _ in
+            .sink { [weak self] status in
                 guard let self else { return }
-                tabManager.noteSceneActive()
-                tabManager.retryFailedTabs()
-                tabManager.resumeLeftovers()
+                switch status {
+                case .enabled:
+                    #if targetEnvironment(macCatalyst)
+                        if sceneIsActive {
+                            tabManager.noteSceneActive()
+                        }
+                    #else
+                        tabManager.noteSceneActive()
+                    #endif
+                    tabManager.retryFailedTabs()
+                    tabManager.resumeLeftovers()
+                    HostSessionWatcher.shared.check()
+                case .rebinding:
+                    break
+                default:
+                    tabManager.openOwedFreshTab()
+                }
             }
     }
 

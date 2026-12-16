@@ -319,6 +319,31 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         )
     }
 
+    enum HelperReload {
+        case underWay
+        case notNeeded
+        case busy
+    }
+
+    /// Nil when the helpers cannot reload.
+    static func reloadHelpers(timeout: TimeInterval = 20) async -> HelperReload? {
+        await DaemonEndpoint.local.request(
+            .reloadHelpers,
+            queueLabel: "wiki.qaq.ighostvt.client.reload",
+            timeout: timeout,
+            decode: { reply in
+                switch XPCWire.replyCode(of: reply) {
+                case .success:
+                    xpc_dictionary_get_bool(reply, iGhostVTWireKey.reloading) ? HelperReload.underWay : .notNeeded
+                case .sessionBusy:
+                    .busy
+                default:
+                    nil
+                }
+            },
+        )
+    }
+
     static func listSessions(
         at endpoint: DaemonEndpoint,
         timeout: TimeInterval = 6,

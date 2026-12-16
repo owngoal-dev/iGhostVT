@@ -15,6 +15,7 @@ struct HostUpdateStatus: Sendable {
     var message: String?
     /// Hello was refused due to a release-line mismatch; `installedVersion` holds that line.
     var isOtherLine = false
+    var keepsSessions = false
 }
 
 /// One-shot `hostUpdate` client and status polling helper.
@@ -98,6 +99,7 @@ enum HostUpdateClient {
             progress: xpc_dictionary_get_value(reply, iGhostVTWireKey.updateProgress)
                 .map { Double(min(xpc_uint64_get_value($0), 1000)) / 1000 },
             message: XPCWire.string(iGhostVTWireKey.errorMessage, in: reply),
+            keepsSessions: xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions),
         )
     }
 }
@@ -115,6 +117,7 @@ final class HostUpdateFlow {
     private var alert: AlertViewController?
     private var content: AlertViewController.Content?
     private var isCancelled = false
+    private var keepsSessions = false
 
     static func run(
         endpoint: DaemonEndpoint,
@@ -180,6 +183,7 @@ final class HostUpdateFlow {
                 orUnsupported: true,
             )
         }
+        keepsSessions = status.keepsSessions
         switch status.state {
         case .unsupported:
             conclude(title: String(localized: "Updates Not Available"), message: status.message ?? "", orUnsupported: true)
@@ -204,9 +208,16 @@ final class HostUpdateFlow {
 
     private func confirm(_ status: HostUpdateStatus) {
         let version = status.latestVersion ?? ""
-        let message = isRemote
-            ? String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(displayName) ends.")
-            : String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
+        let message = switch (isRemote, status.keepsSessions) {
+        case (true, true):
+            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
+        case (true, false):
+            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(displayName) ends.")
+        case (false, true):
+            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches.")
+        case (false, false):
+            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
+        }
         present(AlertViewController(
             content: AlertViewController.Content(
                 title: isRemote
@@ -249,7 +260,9 @@ final class HostUpdateFlow {
             // restarting, which is the end of a good install too.
             conclude(
                 title: String(localized: "Update Sent"),
-                message: String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
+                message: keepsSessions
+                    ? String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
+                    : String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
             )
         default:
             conclude(
@@ -277,7 +290,9 @@ final class HostUpdateFlow {
         }
         present(AlertViewController(
             title: "iGhostVT \(version) Installed",
-            message: "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
+            message: keepsSessions
+                ? "\(displayName) is restarting iGhostVT."
+                : "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
             actions: [AlertAction("Done", kind: .highlighted) { self.end() }],
         ))
     }

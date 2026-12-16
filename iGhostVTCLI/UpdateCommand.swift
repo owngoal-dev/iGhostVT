@@ -15,6 +15,7 @@ enum UpdateCommand {
         }
         var shown = ""
         let installed = DaemonClient.string(reply, iGhostVTWireKey.appVersion)
+        let keepsSessions = xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions)
         let end = Date().addingTimeInterval(deadline)
         while true {
             let state = HostUpdateState(rawValue: DaemonClient.string(reply, iGhostVTWireKey.updateState) ?? "") ?? .failed
@@ -41,15 +42,69 @@ enum UpdateCommand {
             do {
                 reply = try client.request(.hostUpdate, again ?? { _ in })
             } catch {
-                // After the swap the helper restarts under this connection; check disk version to confirm install.
+                // After the swap the helper drops this connection; check disk version to confirm install.
                 guard !checkOnly, let installed, let onDisk = bundleVersionOnDisk(), onDisk != installed else {
                     throw error
                 }
-                print("iGhostVT \(onDisk) is installed. iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac.")
+                print("iGhostVT \(onDisk) is installed. \(aftermath(keepsSessions: keepsSessions))")
                 return
             }
         }
     }
+
+    /// `ighostvt-cli update --keep-sessions`: a device's package runs it once it has installed a version.
+    static func keepSessions() throws {
+        #if os(macOS)
+            throw CLIError.usage("update --keep-sessions is for a device's package. A Mac update keeps its sessions by itself.")
+        #else
+            guard geteuid() == 0 else {
+                throw CLIError.usage("update --keep-sessions is run as root, by the package that installed this version.")
+            }
+            let held = try heldSessionCount()
+            guard held > 0 else {
+                throw CLIError.sessionsNotKept("The terminal helper holds no session, so there is none to keep.")
+            }
+            var hasReloaded = false
+            for _ in 0 ..< reloadRounds {
+                let isUnderWay = try DaemonClient.withConnection { client in
+                    client.requestTimeout = reloadTimeout
+                    return try xpc_dictionary_get_bool(client.request(.reloadHelpers), iGhostVTWireKey.reloading)
+                }
+                guard isUnderWay else {
+                    let kept = try heldSessionCount()
+                    guard kept > 0 else { break }
+                    print(
+                        "The terminal helper \(hasReloaded ? "took" : "already runs") the installed version; "
+                            + "\(kept) of \(held) session(s) keep running.",
+                    )
+                    return
+                }
+                hasReloaded = true
+                guard sessionCountOnceHelperAnswers(within: reloadTimeout) != nil else { break }
+            }
+            throw CLIError.sessionsNotKept("The terminal helper did not come back on the installed version with its sessions.")
+        #endif
+    }
+
+    #if !os(macOS)
+        private static let reloadTimeout: TimeInterval = 20
+        private static let reloadRounds = 3
+
+        private static func heldSessionCount() throws -> Int {
+            try DaemonClient.withConnection {
+                try DaemonClient.sessions(in: $0.request(.listSessions)).count
+            }
+        }
+
+        private static func sessionCountOnceHelperAnswers(within seconds: TimeInterval) -> Int? {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                if let count = try? heldSessionCount() { return count }
+                usleep(250_000)
+            }
+            return nil
+        }
+    #endif
 
     /// Release id (`<version>-<build>`) of this bundle on disk, reflecting a completed swap.
     private static func bundleVersionOnDisk() -> String? {
@@ -60,6 +115,12 @@ enum UpdateCommand {
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return nil }
         return ReleaseVersion(info: plist)?.id
+    }
+
+    private static func aftermath(keepsSessions: Bool) -> String {
+        keepsSessions
+            ? "iGhostVT relaunches and asks its terminal helper to take the new version in place; the sessions on this Mac keep running unless it cannot."
+            : "iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac."
     }
 
     private static func describe(_ state: HostUpdateState, _ reply: xpc_object_t) -> String {
@@ -76,7 +137,9 @@ enum UpdateCommand {
             return "Downloading iGhostVT \(latest)… \(permille / 10)%"
         case .verifying: return "Checking the signature of iGhostVT \(latest)…"
         case .installing: return "Installing iGhostVT \(latest)…"
-        case .installed: return "iGhostVT \(latest) is installed. iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac."
+        case .installed:
+            let keepsSessions = xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions)
+            return "iGhostVT \(latest) is installed. \(aftermath(keepsSessions: keepsSessions))"
         case .failed: return message ?? "The update failed."
         }
     }

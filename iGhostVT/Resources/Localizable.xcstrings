@@ -254,6 +254,90 @@
         }
       }
     },
+    "%@ each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT." : {
+      "comment" : "Confirming an update of several paired Macs whose terminals all keep running; the list names them",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُنزّل كلٌّ من %@ التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد فتح iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ laden jeweils das notarisierte Update, installieren es nur, wenn es vom selben Team signiert ist, und starten iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ descargan cada uno la actualización notarizada, solo la instalan si está firmada por el mismo equipo y vuelven a abrir iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ téléchargent chacun la mise à jour notarisée, ne l’installent que si elle est signée par la même équipe, puis relancent iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ scaricano ciascuno l’aggiornamento autenticato, lo installano solo se è firmato dallo stesso team e riaprono iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はそれぞれ公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、iGhostVTを再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 각각 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 iGhostVT를 다시 엽니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ baixam cada um a atualização notarizada, só a instalam se estiver assinada pela mesma equipe e reabrem o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загрузят нотариально заверенное обновление, установят его, только если оно подписано той же командой, и перезапустят iGhostVT."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi thiết bị trong %@ sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi mở lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新打开 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新開啟 iGhostVT。"
+          }
+        }
+      }
+    },
     "%@ each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends." : {
       "comment" : "Confirming an update of several paired Macs; %@ is a list of their names, e.g. “Mac Studio, Akabane43 and lakr-air”",
       "extractionState" : "manual",
@@ -418,6 +502,89 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 已是「%2$@」的快速鍵。"
+          }
+        }
+      }
+    },
+    "%@ is restarting iGhostVT." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعيد %@ تشغيل iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ startet iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is restarting iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ relance iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sta riavviando iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はiGhostVTを再起動しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) iGhostVT를 다시 시작하는 중입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ перезапускает iGhostVT."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đang khởi động lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新启动 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新啟動 iGhostVT。"
           }
         }
       }
@@ -588,6 +755,89 @@
         }
       }
     },
+    "%@ runs iGhostVT %@. It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل %1$@ بالإصدار %2$@ من iGhostVT. سيُنزّل التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد فتح iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ verwendet iGhostVT %2$@. Es lädt das notarisierte Update, installiert es nur, wenn es vom selben Team signiert ist, und startet iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ runs iGhostVT %@. It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene iGhostVT %2$@. Descarga la actualización notarizada, solo la instala si está firmada por el mismo equipo y vuelve a abrir iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ utilise iGhostVT %2$@. Il télécharge la mise à jour notarisée, ne l’installe que si elle est signée par la même équipe, puis relance iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa iGhostVT %2$@. Scarica l’aggiornamento autenticato, lo installa solo se è firmato dallo stesso team e riapre iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はiGhostVT %2$@です。公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、iGhostVTを再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) iGhostVT %2$@을(를) 사용 중입니다. 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 iGhostVT를 다시 엽니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa o iGhostVT %2$@. Ele baixa a atualização notarizada, só a instala se estiver assinada pela mesma equipe e reabre o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %1$@ установлена iGhostVT %2$@. Устройство загрузит нотариально заверенное обновление, установит его, только если оно подписано той же командой, и перезапустит iGhostVT."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ đang chạy iGhostVT %2$@. Thiết bị sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi mở lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 运行的是 iGhostVT %2$@。它会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新打开 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 執行的是 iGhostVT %2$@。它會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新開啟 iGhostVT。"
+          }
+        }
+      }
+    },
     "%@ runs iGhostVT %@. It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on %@ ends." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -667,6 +917,89 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 執行的是 iGhostVT %2$@。它會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新開啟 iGhostVT。%3$@ 上的所有終端機都會結束。"
+          }
+        }
+      }
+    },
+    "%@ stopped answering while it installed iGhostVT %@. It is most likely restarting iGhostVT." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توقف %1$@ عن الاستجابة أثناء تثبيت iGhostVT %2$@. على الأرجح يعيد تشغيل iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ antwortet nicht mehr, während es iGhostVT %2$@ installiert. Wahrscheinlich startet es iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped answering while it installed iGhostVT %@. It is most likely restarting iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ dejó de responder mientras instalaba iGhostVT %2$@. Lo más probable es que esté reiniciando iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ne répond plus pendant l’installation d’iGhostVT %2$@. Il relance probablement iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha smesso di rispondere durante l’installazione di iGhostVT %2$@. Probabilmente sta riavviando iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はiGhostVT %2$@のインストール中に応答しなくなりました。iGhostVTを再起動している可能性が高いです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) iGhostVT %2$@을(를) 설치하는 동안 응답을 멈췄습니다. iGhostVT를 다시 시작하는 중일 가능성이 높습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ parou de responder enquanto instalava o iGhostVT %2$@. Provavelmente está reiniciando o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ перестало отвечать во время установки iGhostVT %2$@. Скорее всего, iGhostVT перезапускается."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ngừng phản hồi khi đang cài iGhostVT %2$@. Nhiều khả năng thiết bị đang khởi động lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安装 iGhostVT %2$@ 时停止了响应，很可能正在重新启动 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安裝 iGhostVT %2$@ 時停止了回應，很可能正在重新啟動 iGhostVT。"
           }
         }
       }
@@ -1971,85 +2304,85 @@
         }
       }
     },
-    "A Mac installs the latest iGhostVT on its own and restarts it, which ends its terminals. A jailbroken device updates through its package manager." : {
+    "A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يثبّت جهاز Mac أحدث إصدار من iGhostVT بنفسه ويعيد تشغيله، ما يُنهي طرفياته. أما الجهاز المكسور الحماية فيُحدَّث عبر مدير الحزم."
+            "value" : "يثبّت جهاز Mac أحدث إصدار من iGhostVT بنفسه ويعيد تشغيله. أما الجهاز المكسور الحماية فيُحدَّث عبر مدير الحزم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein Mac installiert das neueste iGhostVT selbst und startet es neu, wodurch seine Terminals beendet werden. Ein Gerät mit Jailbreak wird über seinen Paketmanager aktualisiert."
+            "value" : "Ein Mac installiert das neueste iGhostVT selbst und startet es neu. Ein Gerät mit Jailbreak wird über seinen Paketmanager aktualisiert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Mac installs the latest iGhostVT on its own and restarts it, which ends its terminals. A jailbroken device updates through its package manager."
+            "value" : "A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac instala por sí mismo la versión más reciente de iGhostVT y la reinicia, lo que cierra sus terminales. Un dispositivo con jailbreak se actualiza con su gestor de paquetes."
+            "value" : "Un Mac instala por sí mismo la versión más reciente de iGhostVT y la reinicia. Un dispositivo con jailbreak se actualiza con su gestor de paquetes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac installe lui-même la dernière version d’iGhostVT et la relance, ce qui ferme ses terminaux. Un appareil jailbreaké se met à jour avec son gestionnaire de paquets."
+            "value" : "Un Mac installe lui-même la dernière version d’iGhostVT et la relance. Un appareil jailbreaké se met à jour avec son gestionnaire de paquets."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un Mac installa da sé l’ultima versione di iGhostVT e la riavvia, chiudendo i suoi terminali. Un dispositivo con jailbreak si aggiorna tramite il suo gestore di pacchetti."
+            "value" : "Un Mac installa da sé l’ultima versione di iGhostVT e la riavvia. Un dispositivo con jailbreak si aggiorna tramite il suo gestore di pacchetti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Macは最新のiGhostVTを自分でインストールして再起動するため、そのMacのターミナルは終了します。脱獄済みデバイスはパッケージマネージャでアップデートします。"
+            "value" : "Macは最新のiGhostVTを自分でインストールして再起動します。脱獄済みデバイスはパッケージマネージャでアップデートします。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac은 최신 iGhostVT를 직접 설치하고 다시 시작하며, 이때 터미널이 종료됩니다. 탈옥된 기기는 패키지 관리자로 업데이트합니다."
+            "value" : "Mac은 최신 iGhostVT를 직접 설치하고 다시 시작합니다. 탈옥된 기기는 패키지 관리자로 업데이트합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um Mac instala sozinho a versão mais recente do iGhostVT e a reinicia, o que encerra os terminais dele. Um dispositivo com jailbreak é atualizado pelo gerenciador de pacotes."
+            "value" : "Um Mac instala sozinho a versão mais recente do iGhostVT e a reinicia. Um dispositivo com jailbreak é atualizado pelo gerenciador de pacotes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac сам устанавливает последнюю версию iGhostVT и перезапускает её, при этом его терминалы закрываются. Устройство с джейлбрейком обновляется через менеджер пакетов."
+            "value" : "Mac сам устанавливает последнюю версию iGhostVT и перезапускает её. Устройство с джейлбрейком обновляется через менеджер пакетов."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy Mac tự cài iGhostVT mới nhất và khởi động lại, khiến các terminal của nó kết thúc. Thiết bị đã jailbreak được cập nhật qua trình quản lý gói."
+            "value" : "Máy Mac tự cài iGhostVT mới nhất và khởi động lại. Thiết bị đã jailbreak được cập nhật qua trình quản lý gói."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 会自行安装并重新启动最新的 iGhostVT，其上的终端会因此结束。越狱设备通过包管理器更新。"
+            "value" : "Mac 会自行安装并重新启动最新的 iGhostVT。越狱设备通过包管理器更新。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 會自行安裝並重新啟動最新的 iGhostVT，其上的終端機會因此結束。越獄裝置透過套件管理器更新。"
+            "value" : "Mac 會自行安裝並重新啟動最新的 iGhostVT。越獄裝置透過套件管理器更新。"
           }
         }
       }
@@ -17480,6 +17813,89 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iGhostVT 無法開啟視窗。請再試一次。"
+          }
+        }
+      }
+    },
+    "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُنزّل iGhostVT التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد فتح نفسه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT lädt das notarisierte Update, installiert es nur, wenn es vom selben Team signiert ist, und startet neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT descarga la actualización notarizada, solo la instala si está firmada por el mismo equipo y se vuelve a abrir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT télécharge la mise à jour notarisée, ne l’installe que si elle est signée par la même équipe, puis se relance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT scarica l’aggiornamento autenticato, lo installa solo se è firmato dallo stesso team e si riapre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVTは公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT가 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 다시 열립니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iGhostVT baixa a atualização notarizada, só a instala se estiver assinada pela mesma equipe e reabre."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT загрузит нотариально заверенное обновление, установит его, только если оно подписано той же командой, и перезапустится."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi mở lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT 会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iGhostVT 會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新開啟。"
           }
         }
       }

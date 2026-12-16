@@ -102,6 +102,8 @@ enum iGhostVTOperation: UInt64, Sendable {
     case uploadFile = 15
     /// Triggers/polls Mac self-update in `ighostvtd-io` (`MacUpdater`); `unsupported` on iOS or ad-hoc Mac builds.
     case hostUpdate = 16
+    /// The helpers take the installed binaries in place, every session kept. Never remote: the app on a Mac, root on a device.
+    case reloadHelpers = 17
 
     // Local management of `ighostvtd-remote` (proxy handles `setRemoteAccess`, forwards the rest; never network-reachable).
     case remoteStatus = 20
@@ -266,6 +268,8 @@ enum iGhostVTWireKey {
     /// Full release id (`ReleaseVersion.id`) on remote `hello` replies, distinct from `appVersion`'s release line.
     static let installedVersion = "instver"
     static let selfUpdating = "selfupd"
+    static let updateKeepsSessions = "updkeeps"
+    static let reloading = "reloading"
     static let mcpState = "mcpstate"
     static let open = "open"
     static let requests = "requests"
