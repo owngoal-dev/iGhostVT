@@ -145,6 +145,7 @@ final class HostUpdateBatch: ObservableObject {
             // device): followed on its own, so the others' confirmation
             // does not wait for its download.
             show(status, for: hostID)
+            keepsSessions[hostID] = status.keepsSessions
             Task { await finishInstall(hostID, run: run, version: status.latestVersion ?? "", from: status) }
             return nil
         }
@@ -173,6 +174,7 @@ final class HostUpdateBatch: ObservableObject {
             // do not hold the others' confirmation for it.
             let version = status.latestVersion ?? ""
             phases[hostID] = .restarting(version: version)
+            keepsSessions[hostID] = status.keepsSessions
             Task { await settle(hostID, run: run, version: version) }
         default:
             phases[hostID] = .failed(message: status.message ?? Self.tryAgain)
