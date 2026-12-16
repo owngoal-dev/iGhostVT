@@ -21,25 +21,45 @@ enum DaemonTarget {
 }
 
 /// One-shot remote client over `ighostvtd-remote` (same TLS-PSK and hello proof as the app).
-/// Races last known address, Bonjour, and the relay; first ready handshake wins.
+/// Races last known address, Bonjour, and the relay; first ready handshake wins. Where direct
+/// failed or lost to the relay on this network before (`RemotePathFile`, shared with the app),
+/// the relay starts with the last known address instead of after it.
 final class RemoteDaemonClient: DaemonRequester {
     private static let connectTimeout: TimeInterval = 15
     private static let requestTimeout: TimeInterval = 30
     private static let browseWindow: TimeInterval = 1.5
     private static let relayDelay: TimeInterval = 0.3
+    /// For the first path report, which takes well under a millisecond.
+    private static let networkWait: TimeInterval = 0.1
 
     private let host: PairedRemoteHost
     private let relay: RelayConfiguration?
     private let deviceName: String?
+    /// The network the device is on as the command starts.
+    private let network: String?
+    private let pathsURL: URL
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.remote")
     private let channel = RemoteRequestChannel()
 
     // Used on `queue` only.
     private var frames: RemoteFrameConnection?
     private var attempts: [RemoteFrameConnection] = []
+    private var relayAttempt: RemoteFrameConnection?
+    /// The attempt at the last known address. Only its own failure, or its
+    /// losing to the relay despite its head start, is noted against direct.
+    private weak var lastAddressAttempt: RemoteFrameConnection?
+    /// The last known address, beaten by the relay on the clock alone: it
+    /// may lead nowhere, or the host was slow to answer on both paths. It
+    /// races on for a head start more, or until the command ends, and is
+    /// noted against direct only if it is not through by then. A direct
+    /// path slower than the relay by up to two head starts, with no stall,
+    /// looks the same as one held up by a stall, and is not noted either.
+    private var lateDirect: RemoteFrameConnection?
+    /// The relay waited out the last known address's head start: it was not
+    /// dialled with it, nor early because another attempt had failed.
+    private var hadHeadStart = false
     private var failures: [String] = []
-    private var browser: NWBrowser?
-    private var dialledBonjour = false
+    private var browser: HostBrowser?
     private var relayStarted = false
     private var browseOver = false
     private var connectDone: DispatchSemaphore?
@@ -49,6 +69,8 @@ final class RemoteDaemonClient: DaemonRequester {
         self.host = host
         relay = AppFiles.relay()
         deviceName = AppFiles.deviceName()
+        network = RemotePathFile.currentNetwork(within: Self.networkWait)
+        pathsURL = AppFiles.pairedHostsURL.deletingLastPathComponent().appendingPathComponent(RemotePathFile.fileName)
     }
 
     static func connect(to host: PairedRemoteHost) throws -> RemoteDaemonClient {
@@ -87,14 +109,23 @@ final class RemoteDaemonClient: DaemonRequester {
 
     private func start() {
         if let endpoint = host.lastEndpoint {
-            dial(endpoint, label: "\(host.lastAddress ?? "") directly")
+            if relay != nil, RemotePathFile.relayLeads(to: host, on: network, at: pathsURL) {
+                startRelay()
+            }
+            lastAddressAttempt = dial(endpoint, label: "\(host.lastAddress ?? "") directly")
         }
-        browse()
+        browser = HostBrowser(hostID: host.id, queue: queue) { [weak self] endpoint in
+            guard let self, frames == nil else { return }
+            dial(endpoint, label: "on this network")
+        }
         if relay != nil {
             if attempts.isEmpty {
                 startRelay()
             } else {
-                queue.asyncAfter(deadline: .now() + Self.relayDelay) { [self] in startRelay() }
+                queue.asyncAfter(deadline: .now() + Self.relayDelay) { [self] in
+                    hadHeadStart = !relayStarted
+                    startRelay()
+                }
             }
         }
         queue.asyncAfter(deadline: .now() + Self.browseWindow) { [self] in
@@ -103,32 +134,14 @@ final class RemoteDaemonClient: DaemonRequester {
         }
     }
 
-    private func browse() {
-        let parameters = NWParameters()
-        parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
-            guard let self, !dialledBonjour, frames == nil else { return }
-            for result in results {
-                guard case let .bonjour(record) = result.metadata,
-                      record[RemoteAccess.TXTKey.hostID] == host.id
-                else { continue }
-                dialledBonjour = true
-                dial(result.endpoint, label: "on this network")
-                return
-            }
-        }
-        browser.start(queue: queue)
-        self.browser = browser
-    }
-
     private func startRelay() {
         guard !relayStarted, frames == nil, connectDone != nil, let relay else { return }
         relayStarted = true
-        dial(relay.endpoint, label: "through the relay")
+        relayAttempt = dial(relay.endpoint, label: "through the relay")
     }
 
-    private func dial(_ endpoint: NWEndpoint, label: String) {
+    @discardableResult
+    private func dial(_ endpoint: NWEndpoint, label: String) -> RemoteFrameConnection {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(host.deviceID.utf8), secret: host.deviceKey)],
             serverName: host.id,
@@ -149,12 +162,18 @@ final class RemoteDaemonClient: DaemonRequester {
         }
         attempts.append(attempt)
         attempt.start()
+        return attempt
     }
 
     private func won(_ winner: RemoteFrameConnection) {
         guard frames == nil, let done = connectDone else { return }
         frames = winner
         attempts.removeAll { $0 === winner }
+        if winner !== relayAttempt {
+            RemotePathFile.noteDirectAnswered(to: host, on: network, at: pathsURL)
+        } else if hadHeadStart, let direct = lastAddressAttempt, attempts.contains(where: { $0 === direct }) {
+            letRaceOn(direct)
+        }
         stopTrying()
         connectDone = nil
         done.signal()
@@ -169,7 +188,36 @@ final class RemoteDaemonClient: DaemonRequester {
         failures.append("\(label): \(reason)")
         // No point waiting out the head start of a path that is gone.
         startRelay()
+        if attempt === lastAddressAttempt {
+            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        }
         checkExhausted()
+    }
+
+    private func letRaceOn(_ direct: RemoteFrameConnection) {
+        attempts.removeAll { $0 === direct }
+        lateDirect = direct
+        direct.onFrame = nil
+        direct.onReady = { [weak self] in
+            self?.settleLateDirect(isThrough: true)
+        }
+        direct.onClosed = { [weak self] _ in
+            self?.settleLateDirect(isThrough: false)
+        }
+        queue.asyncAfter(deadline: .now() + Self.relayDelay) { [weak self] in
+            self?.settleLateDirect(isThrough: false)
+        }
+    }
+
+    private func settleLateDirect(isThrough: Bool) {
+        guard let direct = lateDirect else { return }
+        lateDirect = nil
+        direct.onReady = nil
+        direct.onClosed = nil
+        direct.close(reason: isThrough ? "through after the relay" : "not through in time")
+        if !isThrough {
+            RemotePathFile.noteDirectFailed(to: host, on: network, at: pathsURL)
+        }
     }
 
     /// Every path tried has failed and none is left to try.
@@ -233,6 +281,7 @@ final class RemoteDaemonClient: DaemonRequester {
 
     func cancel() {
         queue.sync {
+            settleLateDirect(isThrough: false)
             stopTrying()
             connectDone = nil
             frames?.onClosed = nil

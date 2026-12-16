@@ -132,10 +132,23 @@ final class LabLink: @unchecked Sendable {
     let isRelayed: Bool
     /// `REMOTE_LAB_NO_RECEIPTS`: behave as an app before the link window.
     private let noReceipts = ProcessInfo.processInfo.environment["REMOTE_LAB_NO_RECEIPTS"] != nil
+    /// `--receipts 1.6`: acknowledge as the 1.6 apps do, every 256 KiB with
+    /// nothing else in the receipt — the app a 1.7 host must still keep its
+    /// 1 MiB window for.
+    private let receiptsAsIn16 = options["receipts"] == "1.6"
+    private var acknowledgedAsIn16: UInt64 = 0
 
-    init(to endpoint: NWEndpoint, hostID: String, key: RemoteTLS.Key, isRelayed: Bool) {
+    /// `falseStart` as the app's links have it, with a host that agrees
+    /// (`--false-start 0`: none); its pairing connection has none.
+    init(
+        to endpoint: NWEndpoint,
+        hostID: String,
+        key: RemoteTLS.Key,
+        isRelayed: Bool,
+        falseStart: Bool = options["false-start"] != "0",
+    ) {
         self.isRelayed = isRelayed
-        let parameters = RemoteTLS.parameters(keys: [key], serverName: hostID)
+        let parameters = RemoteTLS.parameters(keys: [key], serverName: hostID, falseStart: falseStart)
         frames = RemoteFrameConnection(connection: NWConnection(to: endpoint, using: parameters), queue: queue)
     }
 
@@ -169,7 +182,9 @@ final class LabLink: @unchecked Sendable {
 
     private func received(_ header: IOWire.Header, _ object: xpc_object_t) {
         lastHeard = Date()
-        if !noReceipts {
+        if receiptsAsIn16 {
+            acknowledgeAsIn16()
+        } else if !noReceipts {
             frames.acknowledgeReceived()
         }
         switch header.kind {
@@ -180,6 +195,16 @@ final class LabLink: @unchecked Sendable {
         case .request, .peerGone:
             break
         }
+    }
+
+    /// `RemoteFrameConnection.acknowledgeReceived` as v1.6.0 … v1.6.44 have it.
+    private func acknowledgeAsIn16() {
+        let received = frames.receivedByteCount
+        guard received - acknowledgedAsIn16 >= 256 * 1024 else { return }
+        acknowledgedAsIn16 = received
+        let receipt = message(.ping)
+        xpc_dictionary_set_uint64(receipt, iGhostVTWireKey.received, received)
+        frames.send(.request, tag: 0, object: receipt)
     }
 
     func send(_ message: xpc_object_t) {
@@ -245,6 +270,19 @@ struct ConnectError: Error {
     var reason: String
 }
 
+/// The relay in `--relay`'s file, dialled at `--via` instead when given
+/// (a proxy in front of it).
+func relayConfiguration() -> RelayConfiguration {
+    guard let data = FileManager.default.contents(atPath: option("relay")),
+          var relay = try? RelayConfiguration(data: data)
+    else { fail("cannot read the relay configuration") }
+    if let via = options["via"], let colon = via.lastIndex(of: ":"), let port = UInt16(via[via.index(after: colon)...]) {
+        relay.host = String(via[..<colon])
+        relay.port = port
+    }
+    return relay
+}
+
 func connect(_ device: LabDevice) -> LabLink {
     switch tryConnect(device) {
     case let .success(link): return link
@@ -263,13 +301,7 @@ func tryConnect(_ device: LabDevice, quiet: Bool = false) -> Result<LabLink, Con
         )
         if !quiet { say("connecting direct to \(direct)") }
     } else {
-        guard let data = FileManager.default.contents(atPath: option("relay")),
-              var relay = try? RelayConfiguration(data: data)
-        else { fail("cannot read the relay configuration") }
-        if let via = options["via"], let colon = via.lastIndex(of: ":"), let port = UInt16(via[via.index(after: colon)...]) {
-            relay.host = String(via[..<colon])
-            relay.port = port
-        }
+        let relay = relayConfiguration()
         link = LabLink(
             to: relay.endpoint,
             hostID: device.hostID,
@@ -322,6 +354,7 @@ func pair() {
         hostID: hostID,
         key: RemoteTLS.Key(identity: RemoteAccess.pairingIdentity, secret: RemoteAccess.pairingKey),
         isRelayed: false,
+        falseStart: false,
     )
     guard link.open() else { fail("pairing connection did not come up") }
     guard let exchange = try? PairingExchange(role: .prover, code: option("code")) else { fail("bad code") }
@@ -566,8 +599,10 @@ case "scenario":
     exit(runScenario(option("name")))
 case "latency":
     exit(runLatency())
+case "shaper-check":
+    exit(runShaperCheck())
 default:
-    fail("usage: remote-lab pair|sz|scenario|latency …")
+    fail("usage: remote-lab pair|sz|scenario|latency|shaper-check …")
 }
 
 /// Holds a chunk back and lets the next one overtake it, at `count` random

@@ -14,6 +14,17 @@
 #   lab.sh scenario NAME PROFILE [SIZE] [opts]
 #                                 trickle idle echo flood paste reattach storm upload
 #   lab.sh suite                  every scenario under several profiles
+#   lab.sh local PROFILE|none [latency opts]
+#                                 `remote-lab latency` against a host built
+#                                 from this checkout (Tests/RemoteLabHost: the
+#                                 real ighostvtd-remote client, ighostvtd and
+#                                 ighostvtd-io, no install, no pairing), the
+#                                 proxy in front unless PROFILE is none, e.g.
+#                                 `lab.sh local none --rtt 150 --measure interrupt,bulk`
+#   lab.sh local-relay [latency opts]
+#                                 the same host registered with a relay built
+#                                 from Relay/ on loopback, timed through it
+#                                 (`--rtt` adds to the app's side of it)
 #   lab.sh sim-relay              a .vtrpsc for a simulator, pointing at the proxy
 #   lab.sh sim UDID [APP]         install a Debug GhostRemote there, paired and
 #                                 sent through the proxy (start one with `proxy`)
@@ -46,7 +57,7 @@ build() {
         -I "$ROOT/Shared/XPCShim" -I "$ROOT/Shared/CoreCryptoShim" \
         "$ROOT/Shared/Protocol/iGhostVTProtocol.swift" \
         "$ROOT/Shared/Protocol/iGhostVTXPC.swift" \
-        $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/Tests/RemoteLab" -name '*.swift' | sort) \
+        $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/Tests/Common" "$ROOT/Tests/RemoteLab" -name '*.swift' | sort) \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemCRC.swift" \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemFrame.swift" \
         "$ROOT/iGhostVT/Backend/Zmodem/ZmodemTransfer.swift" \
@@ -86,7 +97,7 @@ start_proxy() {
     shift
     stop_proxy
     python3 -I "$ROOT/Scripts/remote-lab/netem-proxy.py" --listen "127.0.0.1:$PROXY_PORT" \
-        --target "$(relay_endpoint)" --profile "$profile" "$@" >>"$LAB/proxy.log" 2>&1 &
+        --target "${PROXY_TARGET:-$(relay_endpoint)}" --profile "$profile" "$@" >>"$LAB/proxy.log" 2>&1 &
     echo $! >"$LAB/proxy.pid"
     for _ in $(seq 50); do
         nc -z 127.0.0.1 "$PROXY_PORT" 2>/dev/null && return 0
@@ -116,6 +127,81 @@ run_sz() {
     return "$status"
 }
 
+build_host() {
+    xcrun --sdk macosx swiftc -swift-version 5 -O -I "$ROOT/Shared/XPCShim" \
+        "$ROOT/Shared/Protocol/iGhostVTProtocol.swift" \
+        "$ROOT/Shared/Protocol/iGhostVTXPC.swift" \
+        "$ROOT/Shared/Protocol/ReleaseVersion.swift" \
+        $(find "$ROOT/Shared/Wire" "$ROOT/iGhostVTDaemonShared" "$ROOT/iGhostVTIO" -name '*.swift' | sort) \
+        -o "$LAB/ighostvtd-io"
+    xcrun --sdk macosx swiftc -swift-version 5 -O \
+        -I "$ROOT/Shared/XPCShim" -I "$ROOT/Shared/CoreCryptoShim" \
+        "$ROOT/Shared/Protocol/iGhostVTProtocol.swift" \
+        "$ROOT/Shared/Protocol/iGhostVTXPC.swift" \
+        "$ROOT/Shared/Protocol/ReleaseVersion.swift" \
+        $(find "$ROOT/Shared/Wire" "$ROOT/Shared/Network" "$ROOT/Shared/Remote" "$ROOT/iGhostVTDaemonShared" \
+            "$ROOT/iGhostVTDaemon/Server" "$ROOT/Tests/Common" "$ROOT/Tests/RemoteLabHost" -name '*.swift' | sort) \
+        "$ROOT/iGhostVTRemote/RemoteClient.swift" \
+        "$ROOT/iGhostVTRemote/RemoteLog.swift" \
+        "$ROOT/iGhostVTRemote/RelayLink.swift" \
+        -o "$LAB/remote-lab-host"
+}
+
+run_local() {
+    local profile="${1:-none}" state="$LAB/local" port="${LOCAL_PORT:-46497}"
+    shift || true
+    build >/dev/null
+    build_host
+    rm -rf "$state"
+    mkdir -p "$state"
+    "$LAB/remote-lab-host" --state "$state" --io "$LAB/ighostvtd-io" --port "$port" >"$state/host.log" 2>&1 &
+    local host=$!
+    for _ in $(seq 50); do
+        grep -q '^listening' "$state/host.log" 2>/dev/null && break
+        sleep 0.1
+    done
+    local target="127.0.0.1:$port" status=0
+    if [[ "$profile" != none ]]; then
+        PROXY_TARGET="$target" start_proxy "$profile"
+        target="127.0.0.1:$PROXY_PORT"
+    fi
+    "$LAB/remote-lab" latency --state "$state" --direct "$target" --version "$VERSION" "$@" || status=$?
+    stop_proxy
+    kill "$host" 2>/dev/null || true
+    wait "$host" 2>/dev/null || true
+    return "$status"
+}
+
+run_local_relay() {
+    local state="$LAB/local" data="$LAB/relay-data" port="${RELAY_PORT:-46496}"
+    build >/dev/null
+    build_host
+    (cd "$ROOT/Relay" && go build -o "$LAB/ighostvt-relay" ./cmd/ighostvt-relay)
+    rm -rf "$state" "$data"
+    mkdir -p "$state" "$data"
+    RELAY_DATA="$data" RELAY_LISTEN="127.0.0.1:$port" RELAY_PUBLIC_HOST=127.0.0.1 RELAY_PUBLIC_PORT="$port" \
+        RELAY_NAME="Lab Relay" RELAY_RATE_PER_IP=0 "$LAB/ighostvt-relay" serve >"$data/relay.log" 2>&1 &
+    local relay=$!
+    # Expanded now: a Ctrl-C leaves neither behind.
+    trap "kill $relay 2>/dev/null || true" EXIT
+    for _ in $(seq 100); do
+        [[ -f "$data/ighostvt.vtrpsc" ]] && break
+        sleep 0.1
+    done
+    "$LAB/remote-lab-host" --state "$state" --io "$LAB/ighostvtd-io" --port "${LOCAL_PORT:-46497}" \
+        --relay "$data/ighostvt.vtrpsc" >"$state/host.log" 2>&1 &
+    local host=$! status=0
+    trap "kill $host $relay 2>/dev/null || true" EXIT
+    for _ in $(seq 100); do
+        grep -q '^registered' "$state/host.log" 2>/dev/null && break
+        sleep 0.1
+    done
+    "$LAB/remote-lab" latency --state "$state" --relay "$data/ighostvt.vtrpsc" --version "$VERSION" "$@" || status=$?
+    kill "$host" "$relay" 2>/dev/null || true
+    wait "$host" "$relay" 2>/dev/null || true
+    return "$status"
+}
+
 run_scenario() {
     local name="$1" profile="${2:-clean}" size="${3:-0}"
     shift 3 || shift $#
@@ -131,6 +217,14 @@ run_scenario() {
 
 case "${1:-}" in
 build) build ;;
+local)
+    shift
+    run_local "$@"
+    ;;
+local-relay)
+    shift
+    run_local_relay "$@"
+    ;;
 scenario)
     shift
     run_scenario "$@"
@@ -228,7 +322,7 @@ unpair)
     done
     ;;
 *)
-    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
     exit 64
     ;;
 esac

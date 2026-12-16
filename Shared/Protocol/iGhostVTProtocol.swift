@@ -211,6 +211,11 @@ enum iGhostVTWireKey {
     static let outputOffset = "ooff"
     /// Present on an attach reply when `data` is an exact continuation after the client's `outputOffset`.
     static let outputResumed = "ores"
+    /// On a hello: the connection is a spare, said hello to before a tab
+    /// needs it, so the host does not count it as a device connected until
+    /// it is used. On a host's hello reply: it takes spares. 1.7.0 (462)
+    /// has neither, and an app sends it none.
+    static let spare = "spare"
     static let transferUnderway = "xfer"
 
     static let fileName = "fname"
@@ -223,6 +228,11 @@ enum iGhostVTWireKey {
     static let enabled = "enabled"
     /// Cumulative frame bytes received by a remote client for flow-control windowing.
     static let received = "rcvd"
+    /// On a receipt (`received`), from 1.7: the spacing the device's
+    /// receipts keep. A host may widen the link's window past 1.6's for a
+    /// device that names it (`RemoteOutputWindow`); a 1.6 host reads only
+    /// `received`.
+    static let receiptByteCount = "rcvdstep"
     static let compression = "cmpr"
     static let remoteState = "rstate"
     static let hostID = "hostid"

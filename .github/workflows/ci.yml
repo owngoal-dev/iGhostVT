@@ -452,7 +452,7 @@ jobs:
 
       # The go directive in go.mod is the oldest toolchain the relay claims
       # to build with, so that is the one the tests run on; the image's
-      # builder stage is newer.
+      # builder stage may be newer.
       - name: Set up Go
         uses: actions/setup-go@v6
         with:

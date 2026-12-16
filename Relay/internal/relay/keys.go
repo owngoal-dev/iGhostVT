@@ -268,6 +268,7 @@ type Status struct {
 	BoundHosts     int                 `json:"boundHosts"`
 	Splices        int                 `json:"splices"`
 	PendingTickets int                 `json:"pendingTickets"`
+	ParkedLegs     int                 `json:"parkedLegs"`
 	DropEnabled    bool                `json:"dropEnabled"`
 	DropFiles      int                 `json:"dropFiles"`
 	DropBytes      int64               `json:"dropBytes"`
@@ -296,5 +297,6 @@ func (s *Server) Status() Status {
 		BoundHosts:     len(s.bindings),
 		Splices:        s.splices - len(s.tickets),
 		PendingTickets: len(s.tickets),
+		ParkedLegs:     s.parked,
 	}
 }

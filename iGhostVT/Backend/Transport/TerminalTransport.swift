@@ -24,6 +24,11 @@ protocol TerminalTransport: AnyObject {
     func setReceivingPaused(_ paused: Bool)
 
     func disconnect()
+
+    /// After `.interrupted`: the lost link already dialled a replacement
+    /// connection, and `connect` on this same transport reattaches over it
+    /// at once. Callable from any thread.
+    var canReconnectInPlace: Bool { get }
 }
 
 enum TerminalTransportEvent: Sendable {

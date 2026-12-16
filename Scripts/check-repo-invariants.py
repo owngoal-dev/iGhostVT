@@ -1149,7 +1149,7 @@ def _check_pbxproj_zstd_and_licenses(repo: RepoCache, pbx: str, violations: list
 
 
 def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[str]) -> None:
-    """13. Relay stdlib-only / no TLS termination / scratch image, RelaySplice.forceCancel, MCP NWListener, browser start."""
+    """13. Relay stdlib-only / no TLS termination / scratch image, RelaySplice.forceCancel, MCP NWListener, browser start, host mirror tabs."""
     rule = 'relay-remote-mcp'
 
     # 13a. Relay/go.mod has zero require directives
@@ -1255,6 +1255,33 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
                 'RemoteAccessView / RemoteHostDirectory (use `startIfPaired()`)'
             )
 
+    # 13g. A host's tab mirroring a device's session closes if that session is gone when it attaches:
+    # the device can end it first, and a tab that reopened would leave a shell nobody asked for. Tabs
+    # adopted from the watcher always mirror; tabs resumed at launch mirror the sessions a device holds.
+    tab_manager_rel = 'iGhostVT/Backend/Session/TabManager.swift'
+    tab_manager_path = repo.root / tab_manager_rel
+    mirror_rules = (
+        ('adoptHeldSession', r'\bclosesIfSessionIsGone\s*:\s*true\b', '`closesIfSessionIsGone: true`'),
+        ('resumeLeftovers', r'\bclosesIfSessionIsGone\s*:\s*\$0\.holder\s*!=\s*nil\s*\)', '`closesIfSessionIsGone: $0.holder != nil`'),
+    )
+    if not tab_manager_path.is_file():
+        violations.append(f'[{rule}] {tab_manager_rel}: file is missing')
+    else:
+        code = repo.swift_code(tab_manager_path)
+        for name, required, spelled in mirror_rules:
+            fn = re.search(rf'\bfunc\s+{name}\s*\([^)]*\)\s*\{{', code)
+            if not fn:
+                violations.append(f'[{rule}] {tab_manager_rel}: could not locate `{name}`')
+                continue
+            fn_open = code.index('{', fn.start())
+            fn_end = find_matching_delimiter(code, fn_open, '{', '}')
+            fn_body = code[fn_open : fn_end if fn_end is not None else len(code)]
+            if not re.search(required, fn_body):
+                violations.append(
+                    f'[{rule}] {tab_manager_rel}:{line_of(code, fn.start())}: `{name}` must make its tabs with {spelled}, '
+                    'or a device session ended before its tab attaches leaves a fresh shell'
+                )
+
 
 def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]) -> None:
     """Guard recurring failure modes observed across the blinded ablation eval."""
@@ -1295,6 +1322,23 @@ def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]
                     violations.append(
                         f'[{rule}] {repo.rel(path)}:{line}: never call `t.Fatal`/`t.Fatalf`/`t.FailNow` inside a spawned goroutine (report errors via channel/mutex to the test goroutine)'
                     )
+
+    # 14c. A harness listener on a port the system picks can refuse the harness's own dials.
+    any_port = r'(?:NWEndpoint\.Port)?\.any\b'
+    system_picked_port = re.compile(
+        rf'\bon:\s*(?:{any_port}|0\b)'
+        rf'|\bNWEndpoint\.Port\s*=\s*{any_port}'
+        rf'|\brequiredLocalEndpoint\s*=(?!=)[^\n]*(?:\bport:|\?\?)\s*{any_port}'
+    )
+    for path in repo.all_swift_files():
+        if not repo.rel(path).startswith('Tests/'):
+            continue
+        code = repo.swift_code(path)
+        for match in system_picked_port.finditer(code):
+            line = line_of(code, match.start())
+            violations.append(
+                f'[{rule}] {repo.rel(path)}:{line}: listen on `ListenerPort.free()` (Tests/Common), not on a port the system picks'
+            )
 
 
 CHECKS = (

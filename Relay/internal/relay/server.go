@@ -33,6 +33,10 @@ type Limits struct {
 	HostSilence      time.Duration // a host that sends nothing this long is dropped
 	WriteTimeout     time.Duration // one control frame to a host
 	PendingBytes     int           // client bytes held while the host calls back
+	ParkedPerHost    int           // legs one host may keep parked; 0 turns parking off
+	ParkedLegs       int           // parked legs together
+	ParkLife         time.Duration // a leg parked this long is closed; its host parks another
+	JoinWait         time.Duration // a joined leg the host has not answered on in this long, and two of its round trips, is given up for a ticket
 
 	DropBytes     int64         // the drop zone's stored bytes together; 0 turns it off
 	DropFileBytes int64         // one file's stored bytes
@@ -59,6 +63,10 @@ func DefaultLimits() Limits {
 		HostSilence:      200 * time.Second,
 		WriteTimeout:     10 * time.Second,
 		PendingBytes:     64 * 1024,
+		ParkedPerHost:    2,
+		ParkedLegs:       128, // Hosts × ParkedPerHost
+		ParkLife:         2 * time.Minute,
+		JoinWait:         2 * time.Second,
 		DropBytes:        4 << 30,
 		DropFileBytes:    4 << 30,
 		DropFiles:        64,
@@ -104,6 +112,7 @@ type Server struct {
 	hosts     map[string]*hostConn // by lower-case id
 	tickets   map[string]*splice
 	splices   int
+	parked    int // legs parked or being parked, every host's together
 	preSNI    int
 	preReq    int
 	listeners []net.Listener

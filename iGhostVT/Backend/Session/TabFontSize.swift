@@ -105,23 +105,3 @@ final class TabFontSize {
         }
     }
 }
-
-extension UserDefaults {
-    /// Emits on the main actor only when `read()` changes, deduplicating on the writer's thread.
-    @MainActor
-    static func observeChanges<Value: Equatable & Sendable>(
-        _ read: @escaping @Sendable () -> Value,
-        onChange: @escaping @MainActor (Value) -> Void,
-    ) -> AnyCancellable {
-        NotificationCenter.default
-            .publisher(for: UserDefaults.didChangeNotification)
-            .map { _ in read() }
-            .prepend(read())
-            .removeDuplicates()
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { value in
-                MainActor.assumeIsolated { onChange(value) }
-            }
-    }
-}

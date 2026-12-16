@@ -12,12 +12,17 @@ final class NetworkPathWatcher: @unchecked Sendable {
 
     static let pathDidChange = Notification.Name("wiki.qaq.ighostvt.network-path-changed")
     static let isSatisfiedKey = "isSatisfied"
+    /// True when the settled path is expensive (cellular, a personal
+    /// hotspot) or constrained (Low Data Mode).
+    static let isExpensiveKey = "isExpensive"
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.network-path")
     private let lock = NSLock()
     /// Defaults to true so startup never blocks connects before the first path report.
     private var satisfied = true
+    private var expensive = false
+    private var network: String?
     private var signature: String?
     private var settleGeneration = 0
 
@@ -26,6 +31,12 @@ final class NetworkPathWatcher: @unchecked Sendable {
 
     var isSatisfied: Bool {
         lock.withLock { satisfied }
+    }
+
+    /// The network the device is on (`RemotePathFile.network(of:)`), as of
+    /// the last report, undebounced: nil before the first, and with none.
+    static var network: String? {
+        shared.lock.withLock { shared.network }
     }
 
     private init() {}
@@ -43,6 +54,8 @@ final class NetworkPathWatcher: @unchecked Sendable {
 
     private func pathChanged(_ path: NWPath) {
         let isSatisfied = path.status == .satisfied
+        let isExpensive = path.isExpensive || path.isConstrained
+        let network = RemotePathFile.network(of: path)
         let signature = isSatisfied
             ? path.availableInterfaces.map(\.name).joined(separator: ",")
             : "unsatisfied"
@@ -50,6 +63,8 @@ final class NetworkPathWatcher: @unchecked Sendable {
             defer {
                 self.signature = signature
                 satisfied = isSatisfied
+                expensive = isExpensive
+                self.network = network
             }
             return self.signature
         }
@@ -60,12 +75,12 @@ final class NetworkPathWatcher: @unchecked Sendable {
         let generation = settleGeneration
         queue.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
             guard let self, settleGeneration == generation else { return }
-            let settled = self.isSatisfied
+            let (settled, isExpensive) = lock.withLock { (satisfied, expensive) }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
                     name: Self.pathDidChange,
                     object: nil,
-                    userInfo: [Self.isSatisfiedKey: settled],
+                    userInfo: [Self.isSatisfiedKey: settled, Self.isExpensiveKey: isExpensive],
                 )
             }
         }

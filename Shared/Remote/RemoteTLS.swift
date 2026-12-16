@@ -12,8 +12,33 @@ enum RemoteTLS {
         var secret: Data
     }
 
+    /// The ALPN name a host's listener answers with (`listenerParameters`)
+    /// and an app's link offers (`falseStart`). A host on 1.7.0 (462) sets
+    /// none and ignores the offer. A listener refuses a client whose ALPN
+    /// offer leaves this name out, so every later client keeps offering it.
+    static let applicationProtocol = "ighostvt"
+
     /// Client sends one key + optional SNI (`hostID` for relay routing); server accepts any of `keys`.
-    static func parameters(keys: [Key], serverName: String? = nil) -> NWParameters {
+    ///
+    /// `falseStart`: offers `applicationProtocol`, and with a host that
+    /// answers with it sends its first bytes along with its Finished, a
+    /// round trip sooner. TLS then says ready before the host has shown it
+    /// holds the key, so only a client that trusts nothing before the
+    /// host's first frame may ask for it (`RemoteDaemonLink`). TLS False
+    /// Starts only once ALPN is agreed: a host that sets none gets the
+    /// handshake it always had.
+    static func parameters(keys: [Key], serverName: String? = nil, falseStart: Bool = false) -> NWParameters {
+        make(keys: keys, serverName: serverName, namesProtocol: falseStart, falseStart: falseStart)
+    }
+
+    /// A host's listener: `parameters(keys:)`, answering a client that
+    /// offers `applicationProtocol` with it, which lets that client False
+    /// Start. A client that offers none gets the handshake it always had.
+    static func listenerParameters(keys: [Key]) -> NWParameters {
+        make(keys: keys, serverName: nil, namesProtocol: true, falseStart: false)
+    }
+
+    private static func make(keys: [Key], serverName: String?, namesProtocol: Bool, falseStart: Bool) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
         if let serverName {
@@ -28,6 +53,12 @@ enum RemoteTLS {
         sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)
         if let suite = tls_ciphersuite_t(rawValue: cipherSuite) {
             sec_protocol_options_append_tls_ciphersuite(options, suite)
+        }
+        if namesProtocol {
+            sec_protocol_options_add_tls_application_protocol(options, applicationProtocol)
+        }
+        if falseStart {
+            sec_protocol_options_set_tls_false_start_enabled(options, true)
         }
         let parameters = NWParameters(tls: tls, tcp: tcpOptions())
         parameters.includePeerToPeer = false

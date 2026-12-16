@@ -193,7 +193,7 @@ final class RemoteService: RelayLinkHost {
         listener = nil
         listenerGeneration += 1
         let generation = listenerGeneration
-        let parameters = RemoteTLS.parameters(keys: listenerKeys())
+        let parameters = RemoteTLS.listenerParameters(keys: listenerKeys())
         parameters.allowLocalEndpointReuse = true
         let listener: NWListener
         do {
@@ -264,7 +264,7 @@ final class RemoteService: RelayLinkHost {
         relayListenerPort = nil
         relayListenerGeneration += 1
         let generation = relayListenerGeneration
-        let parameters = RemoteTLS.parameters(keys: listenerKeys())
+        let parameters = RemoteTLS.listenerParameters(keys: listenerKeys())
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener: NWListener
         do {
@@ -326,8 +326,10 @@ final class RemoteService: RelayLinkHost {
     /// next in line there.
     func noteRelayArrival(from address: String?) {
         relayArrivals.append(address ?? "")
-        if relayArrivals.count > 16 {
-            relayArrivals.removeFirst(relayArrivals.count - 16)
+        // As many as can be on their way at once: handshaking, and waiting.
+        let kept = RemoteAccess.maximumUnauthenticatedConnections + RemoteAccess.maximumWaitingConnections
+        if relayArrivals.count > kept {
+            relayArrivals.removeFirst(relayArrivals.count - kept)
         }
     }
 
@@ -662,7 +664,7 @@ final class RemoteService: RelayLinkHost {
         xpc_dictionary_set_uint64(
             reply,
             iGhostVTWireKey.connectedCount,
-            UInt64(clients.values.filter { $0.deviceID != nil }.count),
+            UInt64(clients.values.filter(\.countsAsConnected).count),
         )
         let devices = xpc_array_create(nil, 0)
         for device in store.devices {

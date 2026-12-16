@@ -305,7 +305,12 @@ test: harness
 # reach but everything else is real: `ighostvtd-io` is built and spawned as
 # the proxy's child, the socket between them carries the protocol, and
 # forkpty/execve, the read loop, exit decoding, and TIOCSWINSZ behave
-# exactly as they do on device.
+# exactly as they do on device. The path-memory checks dial a paired host's
+# last address, at RemoteAccess.port: they are built with a free port in its
+# place, never the one this Mac's own daemon may hold, and from the range
+# Tests/Common/ListenerPort.swift takes the others from. The defaults
+# observer is built in Swift 6 mode, as the app is: only there does a
+# main-actor closure that runs off the main thread trap.
 harness:
 	@harness_dir="$$(mktemp -d /tmp/ighostvt-harness.XXXXXX)"; \
 	trap 'rm -rf "$$harness_dir"' EXIT; \
@@ -343,9 +348,20 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
-		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/RemoteHarness" -name '*.swift' | sort) \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteHarness" -name '*.swift' | sort) \
 		-o "$$harness_dir/remote-harness" && \
 	"$$harness_dir/remote-harness" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteClient.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
+		-o "$$harness_dir/remote-spare" && \
+	"$$harness_dir/remote-spare" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
@@ -386,6 +402,54 @@ harness:
 		"$(ROOT_DIR)/Tests/TabGrouping/main.swift" \
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
+		-o "$$harness_dir/link-doubt" && \
+	"$$harness_dir/link-doubt" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
+		"$(ROOT_DIR)/Tests/DefaultsObserver/main.swift" \
+		-o "$$harness_dir/defaults-observer" && \
+	"$$harness_dir/defaults-observer" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/LinkSwitch" -name '*.swift' | sort) \
+		-o "$$harness_dir/link-switch" && \
+	"$$harness_dir/link-switch" && \
+	path_memory_port="$$(python3 -I -c 'import random, socket; print(next(p for p in random.sample(range(30000, 45000), 100) if socket.socket().connect_ex(("127.0.0.1", p))))')" && \
+	sed "s/static let port: UInt16 = [0-9]*/static let port: UInt16 = $$path_memory_port/" \
+		"$(ROOT_DIR)/Shared/Remote/RemoteAccess.swift" >"$$harness_dir/RemoteAccess.swift" && \
+	grep -qF "static let port: UInt16 = $$path_memory_port" "$$harness_dir/RemoteAccess.swift" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
+		"$$harness_dir/RemoteAccess.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/App" -name '*.swift' ! -name RemoteAccess.swift | sort) \
+		-o "$$harness_dir/path-memory" && \
+	"$$harness_dir/path-memory" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/iGhostVTCLI/RemoteDaemonClient.swift" \
+		"$(ROOT_DIR)/iGhostVTCLI/DaemonClient.swift" \
+		"$$harness_dir/RemoteAccess.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/CLI" -name '*.swift' ! -name RemoteAccess.swift | sort) \
+		-o "$$harness_dir/path-memory-cli" && \
+	"$$harness_dir/path-memory-cli" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
 		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \
@@ -435,7 +499,7 @@ relay-harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
-		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
@@ -451,7 +515,7 @@ relay-weak-network:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
-		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
+		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
