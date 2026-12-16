@@ -32,6 +32,7 @@ func finishHarness() -> Never {
     exit(EXIT_FAILURE)
 }
 
+standInForIOIfAsked()
 finishReloadTestIfResumed()
 
 /// Runs a session to completion, returning everything it printed and how it
@@ -1241,5 +1242,6 @@ do {
 }
 
 runProxyLinkTests()
+runReloadRaceTests()
 runReloadTest()
 finishHarness()
