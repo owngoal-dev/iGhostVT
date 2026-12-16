@@ -9,6 +9,7 @@ final class SessionRegistry {
     private var sessions: [UInt64: PTYSession] = [:]
     private var attachments: [UInt64: PeerSession] = [:]
     private var holders: [UInt64: String] = [:]
+    private var closing: Set<UInt64> = []
     private var watchers: [ObjectIdentifier: PeerSession] = [:]
     private var sessionIDs = SessionIDReservation()
     private var childExitSignal: DispatchSourceSignal?
@@ -116,7 +117,11 @@ final class SessionRegistry {
     }
 
     var handoff: [PTYSession.Handoff] {
-        sessions.values.sorted { $0.id < $1.id }.map(\.handoff)
+        sessions.values.sorted { $0.id < $1.id }.map { session in
+            var record = session.handoff
+            record.isClosing = closing.contains(session.id) ? true : nil
+            return record
+        }
     }
 
     func resume(_ handoff: [PTYSession.Handoff]) {
@@ -128,6 +133,9 @@ final class SessionRegistry {
             sessionIDs.skip(past: session.id)
             sessions[session.id] = session
             begin(session)
+            if record.isClosing == true {
+                endAfterGrace(session)
+            }
         }
         DaemonFileLog.log("resumed \(sessions.count) of \(handoff.count) session(s) from the build before")
     }
@@ -226,6 +234,12 @@ final class SessionRegistry {
         DaemonLog.sessions.info("session \(id) close requested, SIGHUP sent")
         holders.removeValue(forKey: id)
         session.terminate()
+        endAfterGrace(session)
+    }
+
+    private func endAfterGrace(_ session: PTYSession) {
+        let id = session.id
+        closing.insert(id)
         queue.asyncAfter(deadline: .now() + Self.closeGracePeriod) { [weak self] in
             guard let self, sessions[id] === session else { return }
             handleExit(sessionID: id, exitCode: 128 + SIGKILL)
@@ -252,6 +266,7 @@ final class SessionRegistry {
     private func discard(_ id: UInt64) {
         attachments.removeValue(forKey: id)
         holders.removeValue(forKey: id)
+        closing.remove(id)
         sessions.removeValue(forKey: id)?.invalidate()
     }
 

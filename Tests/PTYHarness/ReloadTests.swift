@@ -13,6 +13,8 @@ private struct ReloadState: Codable {
     var sessionID: UInt64
     var shellPID: Int32
     var ioPID: Int32
+    var closingSessionID: UInt64
+    var closingShellPID: Int32
 }
 
 private let reloadShell = """
@@ -189,6 +191,27 @@ func runReloadTest() {
         "and a size",
     )
 
+    let closing = request(supervisor, from: peer, .openSession) { message in
+        let command = xpc_array_create(nil, 0)
+        for argument in ["/bin/sh", "-c", "trap '' HUP; echo shell-$$; while :; do sleep 1; done"] {
+            xpc_array_append_value(command, xpc_string_create(argument))
+        }
+        xpc_dictionary_set_value(message, iGhostVTWireKey.command, command)
+    }
+    let closingSessionID = closing.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.sessionID) } ?? 0
+    var closingShellPID: Int32 = 0
+    _ = waitUntil {
+        closingShellPID = announcedShellPID(in: peer.output(of: closingSessionID)) ?? 0
+        return closingShellPID > 0
+    }
+    check(
+        closingShellPID > 0
+            && replyCode(request(supervisor, from: peer, .closeSession) {
+                xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, closingSessionID)
+            }) == .success,
+        "a second session, whose shell ignores SIGHUP, is closed right before the reload",
+    )
+
     write("count\n", to: sessionID, supervisor, from: peer)
     let done = DispatchSemaphore(value: 0)
     var outcome: IOSupervisor.Reload?
@@ -212,7 +235,14 @@ func runReloadTest() {
     )
 
     let statePath = NSTemporaryDirectory() + "ighostvt-harness-reload-\(getpid()).json"
-    let state = ReloadState(failures: failures, sessionID: sessionID, shellPID: shellPID, ioPID: ioPID)
+    let state = ReloadState(
+        failures: failures,
+        sessionID: sessionID,
+        shellPID: shellPID,
+        ioPID: ioPID,
+        closingSessionID: closingSessionID,
+        closingShellPID: closingShellPID,
+    )
     guard let encoded = try? JSONEncoder().encode(state),
           (try? encoded.write(to: URL(fileURLWithPath: statePath))) != nil,
           let own = Bundle.main.executablePath
@@ -265,6 +295,12 @@ func finishReloadTestIfResumed() {
     check(row != nil, "the session is still listed under its id")
     check(attributes(in: row) == ["kept": "across"], "with its attribute")
     check(kill(state.shellPID, 0) == 0, "its shell never stopped (pid \(state.shellPID))")
+    check(
+        waitUntil(6) {
+            listedRow(supervisor, from: peer, sessionID: state.closingSessionID) == nil && kill(state.closingShellPID, 0) != 0
+        },
+        "the session closed before the reload still ends, with its shell",
+    )
 
     let attached = request(supervisor, from: peer, .attachSession, timeout: 10) {
         xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)

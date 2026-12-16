@@ -274,6 +274,7 @@ final class PTYSession {
         var directory: String?
         var unwrittenInput: Data
         var output: SessionOutputLog.Handoff
+        var isClosing: Bool?
     }
 
     var handoff: Handoff {
