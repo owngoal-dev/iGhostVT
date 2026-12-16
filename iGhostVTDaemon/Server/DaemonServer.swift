@@ -163,12 +163,18 @@ final class DaemonServer {
                 DaemonFileLog.log("reload: io stayed as it was (reply code \(code.rawValue))")
                 listener.resume()
                 answer(XPCMessage.reply(code), nil)
+            case .unanswered:
+                answer(XPCMessage.reply(.operationFailed)) { [self] in
+                    listener.resume()
+                    supervisor.abandonReload()
+                }
             case let .kept(kept):
                 if let refusal = judgeRunning(kept.pid) {
                     DaemonFileLog.log("reload: io is ended, \(refusal)")
-                    supervisor.discardReloaded()
-                    listener.resume()
-                    return answer(XPCMessage.reply(.operationFailed), nil)
+                    return answer(XPCMessage.reply(.operationFailed)) { [self] in
+                        supervisor.discardReloaded(kept)
+                        listener.resume()
+                    }
                 }
                 answer(Self.reloadReply(reloading: true)) { [self] in
                     let failure = follow(kept, into: launchPath)
@@ -208,6 +214,9 @@ final class DaemonServer {
 
     /// Returns only on failure, with the reason.
     private func follow(_ kept: IOSupervisor.Kept, into launchPath: String) -> String {
+        guard supervisor.holds(kept) else {
+            return "io pid \(kept.pid) is no longer the one this process runs"
+        }
         if let refusal = judgeInstalled(at: launchPath) {
             return refusal
         }

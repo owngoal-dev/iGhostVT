@@ -25,7 +25,8 @@ final class IOSupervisor {
     /// Mutable for test harnesses.
     static var idleExitDelay: DispatchTimeInterval = .seconds(30)
     static let supervisorPeerID = IOWire.supervisorPeer
-    static let reloadTimeout: DispatchTimeInterval = .seconds(15)
+    /// Mutable for test harnesses.
+    static var reloadTimeout: DispatchTimeInterval = .seconds(15)
 
     struct Kept {
         var descriptor: Int32
@@ -62,6 +63,8 @@ final class IOSupervisor {
     enum Reload {
         case kept(Kept)
         case refused(iGhostVTReplyCode)
+        /// io never said: it may be either build. Still reloading until `abandonReload()`.
+        case unanswered
     }
 
     private struct PendingReply {
@@ -83,6 +86,7 @@ final class IOSupervisor {
     private var idleTimer: DispatchSourceTimer?
     private var reloadCompletion: ((Reload) -> Void)?
     private var reloadDeadline: DispatchWorkItem?
+    private var reloadTag: UInt64 = 0
     /// Nothing may be sent to io while set.
     private var isReloading = false
 
@@ -120,6 +124,9 @@ final class IOSupervisor {
 
     func adopt(_ kept: Kept) throws {
         guard kept.isRunningChild, kept.holdsSocket else {
+            if kept.holdsSocket {
+                close(kept.descriptor)
+            }
             throw iGhostVTDaemonError.transportFailure
         }
         defer { armIdleTimer() }
@@ -158,52 +165,61 @@ final class IOSupervisor {
     // MARK: - Reload
 
     func reload(keeping requester: UInt64, completion: @escaping (Reload) -> Void) {
-        guard channel != nil, !isReloading else { return completion(.refused(.operationFailed)) }
+        guard channel != nil, !isReloading, reloadCompletion == nil else { return completion(.refused(.operationFailed)) }
         for peer in Array(peers.values) where peer.peerID != requester {
             peer.cutConnection(reason: "the helpers are taking the installed binaries")
         }
         idleTimer?.cancel()
         idleTimer = nil
+        reloadCompletion = completion
+        reloadTag = 0
         let ownPeer = SupervisorPeer()
         forward(from: ownPeer, message: XPCMessage.request(.hello), wantsReply: true) { _ in }
-        forward(from: ownPeer, message: XPCMessage.request(.reloadHelpers), wantsReply: true) { [weak self] reply in
+        reloadTag = forward(from: ownPeer, message: XPCMessage.request(.reloadHelpers), wantsReply: true) { [weak self] reply in
             let code = iGhostVTReplyCode(rawValue: xpc_dictionary_get_int64(reply, iGhostVTWireKey.code))
             self?.finishReload(code ?? .operationFailed)
         }
+        guard reloadCompletion != nil else { return }
         isReloading = true
-        reloadCompletion = completion
         let deadline = DispatchWorkItem { [weak self] in
             guard let self, reloadCompletion != nil else { return }
             DaemonFileLog.log("io did not answer the reload in time")
-            finishReload(.operationFailed)
-            cutEveryPeer(reason: "io may have taken the installed binary unannounced")
+            finishReload(nil)
         }
         reloadDeadline = deadline
         queue.asyncAfter(deadline: .now() + Self.reloadTimeout, execute: deadline)
+    }
+
+    func holds(_ kept: Kept) -> Bool {
+        channel?.descriptor == kept.descriptor && childPID == kept.pid && exitStatus == nil
     }
 
     func abandonReload() {
         guard isReloading, reloadCompletion == nil else { return }
         isReloading = false
         executableIdentity = ProcessImage.Identity(path: executablePath)
-        cutEveryPeer(reason: "io took the installed binary alone")
+        cutEveryPeer(reason: "io may run the installed binary alone")
+        channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
         armIdleTimer()
     }
 
-    func discardReloaded() {
+    func discardReloaded(_ kept: Kept) {
         guard isReloading, reloadCompletion == nil else { return }
         isReloading = false
         cutEveryPeer(reason: "io took a binary that is not vouched for")
-        if childPID > 0 {
-            kill(childPID, SIGKILL)
-        }
+        guard holds(kept) else { return armIdleTimer() }
+        channel?.close()
+        kill(kept.pid, SIGKILL)
     }
 
-    private func finishReload(_ code: iGhostVTReplyCode) {
+    private func finishReload(_ code: iGhostVTReplyCode?) {
         guard let completion = reloadCompletion else { return }
         reloadCompletion = nil
         reloadDeadline?.cancel()
         reloadDeadline = nil
+        pending.removeValue(forKey: reloadTag)
+        reloadTag = 0
+        guard let code else { return completion(.unanswered) }
         if code == .success, let channel {
             return completion(.kept(Kept(descriptor: channel.descriptor, pid: childPID)))
         }
@@ -245,22 +261,25 @@ final class IOSupervisor {
                 return
             }
             shutdownRequested = false
-            channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
+            if !isReloading {
+                channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
+            }
             armIdleTimer()
         }
     }
 
+    @discardableResult
     func forward(
         from peer: IOPeer,
         message: xpc_object_t,
         wantsReply: Bool,
         completion: @escaping (xpc_object_t) -> Void,
-    ) {
+    ) -> UInt64 {
         guard let channel, !isReloading else {
             if wantsReply {
                 completion(XPCMessage.reply(.operationFailed, message: "The terminal helper is restarting. Try again."))
             }
-            return
+            return 0
         }
         if xpc_dictionary_get_uint64(message, iGhostVTWireKey.operation) == iGhostVTOperation.shutdown.rawValue {
             shutdownRequested = true
@@ -274,7 +293,9 @@ final class IOSupervisor {
         if !channel.send(.request, peer: peer.peerID, tag: tag, object: message), wantsReply {
             pending.removeValue(forKey: tag)
             completion(XPCMessage.reply(.invalidRequest, message: "Unable to reach the terminal helper. Try again."))
+            return 0
         }
+        return tag
     }
 
     // MARK: - Flow control
