@@ -506,6 +506,89 @@
         }
       }
     },
+    "%@ is restarting iGhostVT." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعيد %@ تشغيل iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ startet iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is restarting iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ relance iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sta riavviando iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はiGhostVTを再起動しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) iGhostVT를 다시 시작하는 중입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ перезапускает iGhostVT."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đang khởi động lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新启动 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新啟動 iGhostVT。"
+          }
+        }
+      }
+    },
     "%@ is restarting iGhostVT. Its terminals ended; open new ones once it is back." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -834,6 +917,89 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 執行的是 iGhostVT %2$@。它會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新開啟 iGhostVT。%3$@ 上的所有終端機都會結束。"
+          }
+        }
+      }
+    },
+    "%@ stopped answering while it installed iGhostVT %@. It is most likely restarting iGhostVT." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توقف %1$@ عن الاستجابة أثناء تثبيت iGhostVT %2$@. على الأرجح يعيد تشغيل iGhostVT."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ antwortet nicht mehr, während es iGhostVT %2$@ installiert. Wahrscheinlich startet es iGhostVT neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped answering while it installed iGhostVT %@. It is most likely restarting iGhostVT."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ dejó de responder mientras instalaba iGhostVT %2$@. Lo más probable es que esté reiniciando iGhostVT."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ne répond plus pendant l’installation d’iGhostVT %2$@. Il relance probablement iGhostVT."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha smesso di rispondere durante l’installazione di iGhostVT %2$@. Probabilmente sta riavviando iGhostVT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はiGhostVT %2$@のインストール中に応答しなくなりました。iGhostVTを再起動している可能性が高いです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) iGhostVT %2$@을(를) 설치하는 동안 응답을 멈췄습니다. iGhostVT를 다시 시작하는 중일 가능성이 높습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ parou de responder enquanto instalava o iGhostVT %2$@. Provavelmente está reiniciando o iGhostVT."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ перестало отвечать во время установки iGhostVT %2$@. Скорее всего, iGhostVT перезапускается."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ngừng phản hồi khi đang cài iGhostVT %2$@. Nhiều khả năng thiết bị đang khởi động lại iGhostVT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安装 iGhostVT %2$@ 时停止了响应，很可能正在重新启动 iGhostVT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安裝 iGhostVT %2$@ 時停止了回應，很可能正在重新啟動 iGhostVT。"
           }
         }
       }

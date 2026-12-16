@@ -16,7 +16,7 @@ final class HostUpdateBatch: ObservableObject {
         case installing(version: String)
         case restarting(version: String)
         case updated(version: String)
-        case unconfirmed(version: String)
+        case unconfirmed(version: String, keepsSessions: Bool)
         case failed(message: String)
 
         var isBusy: Bool {
@@ -115,6 +115,8 @@ final class HostUpdateBatch: ObservableObject {
             return entry.value.isBusy
         }
     }
+
+    private var keepsSessions: [String: Bool] = [:]
 
     private struct Found {
         let hostID: String
@@ -253,6 +255,7 @@ final class HostUpdateBatch: ObservableObject {
         // Asked again since the check: leave it.
         guard isCurrent(hostID, item.run), phases[hostID] == .available(version: version) else { return }
         let run = item.run
+        keepsSessions[hostID] = item.keepsSessions
         phases[hostID] = .downloading(version: version, fraction: 0)
         Task {
             await finishInstall(hostID, run: run, version: version, from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true))
@@ -316,7 +319,7 @@ final class HostUpdateBatch: ObservableObject {
             try? await Task.sleep(nanoseconds: pollInterval)
         }
         guard isCurrent(hostID, run) else { return }
-        phases[hostID] = .unconfirmed(version: version)
+        phases[hostID] = .unconfirmed(version: version, keepsSessions: keepsSessions[hostID] ?? false)
     }
 
     private func follow(

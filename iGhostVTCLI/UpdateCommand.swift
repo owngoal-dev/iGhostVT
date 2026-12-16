@@ -119,7 +119,7 @@ enum UpdateCommand {
 
     private static func aftermath(keepsSessions: Bool) -> String {
         keepsSessions
-            ? "iGhostVT relaunches and its terminal helper takes the new version in place; every session on this Mac keeps running."
+            ? "iGhostVT relaunches and asks its terminal helper to take the new version in place; the sessions on this Mac keep running unless it cannot."
             : "iGhostVT relaunches and its terminal helper restarts, which ends every session on this Mac."
     }
 

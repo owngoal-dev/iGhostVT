@@ -117,6 +117,7 @@ final class HostUpdateFlow {
     private var alert: AlertViewController?
     private var content: AlertViewController.Content?
     private var isCancelled = false
+    private var keepsSessions = false
 
     static func run(
         endpoint: DaemonEndpoint,
@@ -182,6 +183,7 @@ final class HostUpdateFlow {
                 orUnsupported: true,
             )
         }
+        keepsSessions = status.keepsSessions
         switch status.state {
         case .unsupported:
             conclude(title: String(localized: "Updates Not Available"), message: status.message ?? "", orUnsupported: true)
@@ -258,7 +260,9 @@ final class HostUpdateFlow {
             // restarting, which is the end of a good install too.
             conclude(
                 title: String(localized: "Update Sent"),
-                message: String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
+                message: keepsSessions
+                    ? String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
+                    : String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
             )
         default:
             conclude(
@@ -286,7 +290,9 @@ final class HostUpdateFlow {
         }
         present(AlertViewController(
             title: "iGhostVT \(version) Installed",
-            message: "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
+            message: keepsSessions
+                ? "\(displayName) is restarting iGhostVT."
+                : "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
             actions: [AlertAction("Done", kind: .highlighted) { self.end() }],
         ))
     }

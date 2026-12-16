@@ -102,7 +102,7 @@ enum iGhostVTOperation: UInt64, Sendable {
     case uploadFile = 15
     /// Triggers/polls Mac self-update in `ighostvtd-io` (`MacUpdater`); `unsupported` on iOS or ad-hoc Mac builds.
     case hostUpdate = 16
-    /// Mac only: the helpers take the installed binaries in place, every session kept.
+    /// The helpers take the installed binaries in place, every session kept. Never remote: the app on a Mac, root on a device.
     case reloadHelpers = 17
 
     // Local management of `ighostvtd-remote` (proxy handles `setRemoteAccess`, forwards the rest; never network-reachable).

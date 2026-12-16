@@ -569,12 +569,14 @@ import SwiftUI
                         .foregroundColor(isSelected ? .white : .green)
                     Text("Updated to \(version)")
                 }
-            case let .unconfirmed(version):
+            case let .unconfirmed(version, keepsSessions):
                 explained(
                     Text("Update sent (status)"),
                     symbol: "info.circle",
                     title: String(localized: "Update Sent"),
-                    message: String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
+                    message: keepsSessions
+                        ? String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
+                        : String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
                 )
             case let .failed(message):
                 explained(
