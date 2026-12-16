@@ -185,6 +185,7 @@ final class IOSupervisor {
     func abandonReload() {
         guard isReloading, reloadCompletion == nil else { return }
         isReloading = false
+        executableIdentity = ProcessImage.Identity(path: executablePath)
         cutEveryPeer(reason: "io took the installed binary alone")
         armIdleTimer()
     }

@@ -60,35 +60,46 @@ enum UpdateCommand {
             guard geteuid() == 0 else {
                 throw CLIError.usage("update --keep-sessions is run as root, by the package that installed this version.")
             }
-            let client = DaemonClient()
-            try client.connect()
-            defer { client.cancel() }
-            let held = try DaemonClient.sessions(in: client.request(.listSessions)).count
+            let held = try heldSessionCount()
             guard held > 0 else {
                 throw CLIError.sessionsNotKept("The terminal helper holds no session, so there is none to keep.")
             }
-            client.requestTimeout = reloadTimeout
-            let isUnderWay = try xpc_dictionary_get_bool(client.request(.reloadHelpers), iGhostVTWireKey.reloading)
-            guard let kept = isUnderWay ? sessionCountOnceHelperAnswers(within: reloadTimeout) : held, kept > 0 else {
-                throw CLIError.sessionsNotKept("The terminal helper did not come back with its sessions.")
+            var hasReloaded = false
+            for _ in 0 ..< reloadRounds {
+                let isUnderWay = try DaemonClient.withConnection { client in
+                    client.requestTimeout = reloadTimeout
+                    return try xpc_dictionary_get_bool(client.request(.reloadHelpers), iGhostVTWireKey.reloading)
+                }
+                guard isUnderWay else {
+                    let kept = try heldSessionCount()
+                    guard kept > 0 else { break }
+                    print(
+                        "The terminal helper \(hasReloaded ? "took" : "already runs") the installed version; "
+                            + "\(kept) of \(held) session(s) keep running.",
+                    )
+                    return
+                }
+                hasReloaded = true
+                guard sessionCountOnceHelperAnswers(within: reloadTimeout) != nil else { break }
             }
-            print(
-                "The terminal helper \(isUnderWay ? "took" : "already runs") the installed version; "
-                    + "\(kept) of \(held) session(s) keep running.",
-            )
+            throw CLIError.sessionsNotKept("The terminal helper did not come back on the installed version with its sessions.")
         #endif
     }
 
     #if !os(macOS)
         private static let reloadTimeout: TimeInterval = 20
+        private static let reloadRounds = 3
+
+        private static func heldSessionCount() throws -> Int {
+            try DaemonClient.withConnection {
+                try DaemonClient.sessions(in: $0.request(.listSessions)).count
+            }
+        }
 
         private static func sessionCountOnceHelperAnswers(within seconds: TimeInterval) -> Int? {
             let deadline = Date().addingTimeInterval(seconds)
             while Date() < deadline {
-                let count = try? DaemonClient.withConnection {
-                    try DaemonClient.sessions(in: $0.request(.listSessions)).count
-                }
-                if let count { return count }
+                if let count = try? heldSessionCount() { return count }
                 usleep(250_000)
             }
             return nil

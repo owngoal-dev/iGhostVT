@@ -322,6 +322,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     enum HelperReload {
         case underWay
         case notNeeded
+        case busy
     }
 
     /// Nil when the helpers cannot reload.
@@ -331,8 +332,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             queueLabel: "wiki.qaq.ighostvt.client.reload",
             timeout: timeout,
             decode: { reply in
-                guard XPCWire.replyCode(of: reply) == .success else { return nil }
-                return xpc_dictionary_get_bool(reply, iGhostVTWireKey.reloading) ? HelperReload.underWay : .notNeeded
+                switch XPCWire.replyCode(of: reply) {
+                case .success:
+                    xpc_dictionary_get_bool(reply, iGhostVTWireKey.reloading) ? HelperReload.underWay : .notNeeded
+                case .sessionBusy:
+                    .busy
+                default:
+                    nil
+                }
             },
         )
     }
