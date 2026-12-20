@@ -110,6 +110,8 @@ struct RootView: View {
 
     private var terminalColumn: some View {
         panes
+            // The keyboard reports its final frame up front: resize the grid once, not at every height of the slide.
+            .animation(nil, value: keyboard.overlap)
             .overlay {
                 if isRegularWidth, let tab = tabManager.activeTab {
                     GeometryReader { proxy in
