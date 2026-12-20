@@ -6,8 +6,6 @@ struct BottomBar: View {
     @ObservedObject var tabManager: TabManager
     let onShowSettings: () -> Void
     let onShowSwitcher: () -> Void
-    /// True when no accessory bar sits underneath, so the bar settles 8 pt above the Home indicator.
-    var endsAboveHomeIndicator = false
     @State private var window: UIWindow?
     @StateObject private var newTabRows = NewTabMenuRows()
     @State private var gridTrailing: CGFloat = 0
@@ -41,11 +39,8 @@ struct BottomBar: View {
             .padding(.leading, DS.Padding.l + (layoutDirection == .rightToLeft ? gridTrailing : 0))
             .padding(.trailing, DS.Padding.l + (layoutDirection == .rightToLeft ? 0 : gridTrailing))
             .padding(.top, DS.Padding.s)
-            .bottomScreenMargin(
-                DS.Padding.xs,
-                minimum: DS.Padding.l,
-                aboveHomeIndicator: endsAboveHomeIndicator ? DS.Padding.s : nil,
-            )
+            // Same margin as the tab switcher's bar so the two pages' controls end at one height.
+            .bottomScreenMargin(DS.Padding.s, minimum: DS.Padding.l)
         }
         .overlayPreferenceValue(SwitcherButtonBounds.self) { anchor in
             GeometryReader { proxy in countBadge(proxy, anchor) }

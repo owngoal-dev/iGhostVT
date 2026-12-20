@@ -169,7 +169,6 @@ struct RootView: View {
                     tabManager: tabManager,
                     onShowSettings: { interface.showsSettingsSheet = true },
                     onShowSwitcher: { interface.openSwitcher() },
-                    endsAboveHomeIndicator: !keyboard.showsAccessoryBarOnly,
                 )
                 .opacity(keyboard.isVisible ? 0 : 1)
                 .allowsHitTesting(!keyboard.isVisible)

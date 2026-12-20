@@ -43,10 +43,7 @@ struct FindDock: View {
                 controls
                     .padding(.horizontal, DS.Padding.l)
                     .padding(.top, DS.Padding.s)
-                    .bottomScreenMargin(
-                        keyboardOverlap > 0 ? DS.Padding.s : DS.Padding.xs,
-                        minimum: keyboardOverlap > 0 ? 0 : DS.Padding.l,
-                    )
+                    .bottomScreenMargin(DS.Padding.s, minimum: keyboardOverlap > 0 ? 0 : DS.Padding.l)
                 Color.clear
                     .frame(height: keyboardOverlap)
             }
