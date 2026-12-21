@@ -343,29 +343,21 @@ final class UpdateCheck: ObservableObject {
     }
 
     #if !targetEnvironment(macCatalyst)
-        /// Detects rootless (`/var/jb`) vs roothide (`<jbroot>/Applications`) via canonical paths; nil on Simulator/dev installs.
+        /// Detects rootless (`/var/jb`), roothide (`<jbroot>/Applications`), or a root-owned
+        /// container copy matching `/var/jb/Applications/iGhostVT.app`; nil on Simulator/sideload installs.
         nonisolated static var packageArchitecture: String? {
             #if DEBUG
                 if let forced = UserDefaults.standard.string(forKey: "UpdateCheck.packageArchitecture") {
                     return forced
                 }
             #endif
-            guard let bundle = canonicalPath(Bundle.main.bundlePath) else { return nil }
-            if let bootstrap = canonicalPath("/var/jb"), bundle.hasPrefix(bootstrap + "/") {
-                return "iphoneos-arm64"
-            }
-            let folder = (bundle as NSString).deletingLastPathComponent
-            if (folder as NSString).lastPathComponent == "Applications", folder != "/Applications" {
-                return "iphoneos-arm64e"
-            }
-            return nil
+            return detectedPackageArchitecture
         }
 
-        private nonisolated static func canonicalPath(_ path: String) -> String? {
-            guard let resolved = realpath(path, nil) else { return nil }
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
+        private nonisolated static let detectedPackageArchitecture: String? = PackageArchitecture.detect(
+            bundlePath: Bundle.main.bundlePath,
+            rootlessPrefix: "/var/jb",
+        )
     #endif
 
     /// Downloads on the Mac, where the person looks for a download. A

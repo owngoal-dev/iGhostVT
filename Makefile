@@ -460,6 +460,21 @@ harness:
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		$$(find "$(ROOT_DIR)/iGhostVTDaemonShared/System" "$(ROOT_DIR)/iGhostVTDaemonShared/Logging" -name '*.swift' | sort) \
+		"$(ROOT_DIR)/iGhostVTDaemon/Server/BundleMirrorVerifier.swift" \
+		"$(ROOT_DIR)/iGhostVTDaemon/Server/PeerAuthenticator.swift" \
+		"$(ROOT_DIR)/Tests/ContainerMirror/main.swift" \
+		-o "$$harness_dir/container-mirror" && \
+	"$$harness_dir/container-mirror" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Update/PackageArchitecture.swift" \
+		"$(ROOT_DIR)/Tests/PackageArchitecture/main.swift" \
+		-o "$$harness_dir/package-architecture" && \
+	"$$harness_dir/package-architecture" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
