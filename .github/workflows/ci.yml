@@ -1,7 +1,10 @@
-# Pushes and pull requests: compile, package and verify every flavour, and
-# keep the packages for thirty days. Nothing is published from here — a tag
-# publishes, through `release.yml`, the packages of its commit's run, once
-# that run has passed.
+# Pushes to main and manual dispatches: compile, package and verify every
+# flavour, and keep the packages for thirty days. Nothing is published from
+# here — a tag publishes, through `release.yml`, the packages of its commit's
+# run, once that run has passed. Pull requests run the Linux `relay` job
+# (repository invariants, Go vet/tests, version check, and Docker image build
+# without pushing) and skip the four macOS packaging jobs, whose artifacts
+# `release.yml` never consumes (`select(.event != "pull_request")`).
 #
 # The package jobs share nothing: each is a machine recipe, and they run in
 # parallel so a roothide box, a rootless box, and a Mac box
@@ -117,7 +120,7 @@ concurrency:
 
 jobs:
   package-roothide:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'roothide'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'roothide')
     runs-on: ${{ github.event.inputs.runner_roothide || 'xcode-27' }}
     timeout-minutes: 60
 
@@ -191,7 +194,7 @@ jobs:
           retention-days: 1
 
   package-rootless:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'rootless'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'rootless')
     runs-on: ${{ github.event.inputs.runner_rootless || 'xcode-27' }}
     timeout-minutes: 60
 
@@ -255,7 +258,7 @@ jobs:
           retention-days: 1
 
   package-macos:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'macos'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'macos')
     runs-on: ${{ github.event.inputs.runner_macos || 'macos-26' }}
     timeout-minutes: 60
 
@@ -337,7 +340,7 @@ jobs:
           retention-days: 1
 
   package-ipa:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'ipa'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'ipa')
     runs-on: ${{ github.event.inputs.runner_ipa || 'xcode-27' }}
     timeout-minutes: 60
 
@@ -525,6 +528,7 @@ jobs:
   # artifacts is not a release. Tag pushes and pushes to main run all four,
   # then this, and its artifact is what `release.yml` downloads.
   packages:
+    if: github.event_name != 'pull_request'
     needs: [package-roothide, package-rootless, package-macos, package-ipa, relay]
     runs-on: ubuntu-latest
     timeout-minutes: 15
