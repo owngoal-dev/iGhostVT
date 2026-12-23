@@ -135,12 +135,17 @@ struct RootView: View {
                     bottomInset
                 }
             }
-            .padding(.bottom, isRegularWidth && keyboard.isUndocked ? keyboard.overlap : 0)
+            .padding(.bottom, isRegularWidth ? keyboard.overlap : 0)
             .padding(.bottom, trimsBottomSafeArea ? BottomEdgeInset.terminalMargin : 0)
             .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
-            // Compact and undocked-keyboard regular layouts avoid the keyboard manually; docked regular uses SwiftUI's avoidance.
-            .ignoresSafeArea(.keyboard, edges: isRegularWidth && !keyboard.isUndocked ? [] : .bottom)
+            .ignoresSafeArea(.keyboard, edges: leavesKeyboardToSwiftUI ? [] : .bottom)
             .catalystColumnBackground(WindowTranslucency.isEnabled ? .clear : theme.background(for: colorScheme))
+    }
+
+    /// SwiftUI can miss the accessory bar in a second window, so a measured overlap wins.
+    /// Without one it still finds the hardware keyboard's bar, which iOS 27 can announce without a position.
+    private var leavesKeyboardToSwiftUI: Bool {
+        isRegularWidth && keyboard.overlap == 0 && !keyboard.isUndocked
     }
 
     private var trimsBottomSafeArea: Bool {
