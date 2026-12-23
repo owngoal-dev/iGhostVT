@@ -29,10 +29,12 @@ final class RemoteSessionCatalog: ObservableObject {
         if outcomes[hostID]?.answered == true, reachable || isSettling {
             return .listed(sessions[hostID] ?? [])
         }
-        if asking[hostID] != nil || isSettling {
+        if isSettling {
             return .loading
         }
         guard reachable else { return .unreachable }
+        // Not `.loading` whenever it is asked again: a list on screen would
+        // change its mind about a device that is off at every poll.
         return outcomes[hostID] == nil ? .loading : .notResponding
     }
 
