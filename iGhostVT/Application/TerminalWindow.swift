@@ -52,6 +52,8 @@ final class WindowInterfaceState: ObservableObject {
     var focusActiveTerminal: (() -> UIResponder?)?
     var willShowSwitcher: (() -> Void)?
     var didHideSwitcher: (() -> Void)?
+    /// Noted before the overview takes the keyboard from the terminal, so closing it knows whether to raise it again.
+    var keyboardVisibleBeforeSwitcher = false
 
     weak var window: UIWindow?
     weak var tabManager: TabManager?

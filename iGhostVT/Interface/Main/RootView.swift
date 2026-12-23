@@ -16,8 +16,6 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focusedTabID: UUID?
-    /// Snapshot before the switcher cover resigns the terminal so dismissal knows whether to raise the keyboard.
-    @State private var keyboardVisibleBeforeSwitcher = false
     @State private var windowControls = WindowControlsInset()
     @State private var bottomEdge = BottomEdgeInset()
     @State private var window: UIWindow?
@@ -72,11 +70,11 @@ struct RootView: View {
         .onAppear {
             interface.focusActiveTerminal = focusActiveTerminalForKeyPress
             interface.willShowSwitcher = {
-                keyboardVisibleBeforeSwitcher = keyboard.isVisible
+                interface.keyboardVisibleBeforeSwitcher = keyboard.isVisible
                 tabManager.capturePreviews()
             }
             interface.didHideSwitcher = {
-                refocusAfterTabSwitch(softwareKeyboardWasVisible: keyboardVisibleBeforeSwitcher)
+                refocusAfterTabSwitch(softwareKeyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
             }
             refocus()
         }
@@ -214,7 +212,7 @@ struct RootView: View {
     }
 
     private var keyboardVisibleForTabSwitch: Bool {
-        interface.showsSwitcher ? keyboardVisibleBeforeSwitcher : keyboard.isVisible
+        interface.showsSwitcher ? interface.keyboardVisibleBeforeSwitcher : keyboard.isVisible
     }
 
     /// On iOS, raise the software keyboard on tab switch only if it was already up (or keyboard-locked); Catalyst always focuses.

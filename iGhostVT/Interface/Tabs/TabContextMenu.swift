@@ -111,7 +111,10 @@ struct TabContextMenu: View {
     }
 
     private func find() {
-        bringForward { tab.search.present() }
+        // Closing the overview gives the terminal its keyboard back, but only after Find has opened.
+        let interface = (window as? TerminalWindow)?.interface
+        let terminalHadFocus = interface.map { $0.isSwitcherShowing && $0.keyboardVisibleBeforeSwitcher } ?? false
+        bringForward { tab.search.present(terminalHadFocus: terminalHadFocus) }
     }
 
     private func clearScreen() {

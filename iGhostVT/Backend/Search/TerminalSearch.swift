@@ -74,10 +74,11 @@ final class TerminalSearch: ObservableObject {
 
     // MARK: - Presentation
 
-    func present(needle: String? = nil) {
+    /// Pass `terminalHadFocus` when the terminal is owed its focus but does not have it back yet.
+    func present(needle: String? = nil, terminalHadFocus: Bool = false) {
         guard isAvailable?() ?? true else { return }
         if !isPresented {
-            terminalHadFocus = terminal?.attachedPlatformView?.isFirstResponder ?? false
+            self.terminalHadFocus = terminalHadFocus || terminal?.attachedPlatformView?.isFirstResponder ?? false
             reselectsUntil = Self.now + Self.layoutSettleInterval
             isPresented = true
         }
