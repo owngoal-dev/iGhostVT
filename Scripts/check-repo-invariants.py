@@ -337,7 +337,7 @@ def check_08_ipad_and_catalyst_ui_invariants(repo: RepoCache, violations: list[s
     for rel in (
         'iGhostVT/Backend/Session/LockableTerminalView.swift',
         'iGhostVT/Interface/Find/FindField.swift',
-        'iGhostVT/Interface/Support/NewTabPicker.swift',
+        'iGhostVT/Interface/NewTab/NewTabPicker.swift',
     ):
         path = repo.root / rel
         if not path.is_file():
@@ -403,7 +403,7 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
                 violations.append(f'[{rule}] {ks_rel}:{line}: Escape must not be bound in `KeyShortcuts.all`')
 
     # 9c. TabContextMenu must observe TabAttributes, never TerminalTab
-    menu_rel = 'iGhostVT/Interface/Support/TabContextMenu.swift'
+    menu_rel = 'iGhostVT/Interface/Tabs/TabContextMenu.swift'
     menu_path = repo.root / menu_rel
     if not menu_path.is_file():
         violations.append(f'[{rule}] {menu_rel}: file is missing')
