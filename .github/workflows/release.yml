@@ -21,8 +21,7 @@
 # yet when this starts, and it is waited for. A commit that never reached
 # main has no run: dispatch CI on the tag (`gh workflow run ci.yml --ref
 # vX.Y.Z-N`), which is also the way back once the artifact is past its
-# thirty days, and re-run this. Publishing by hand, when the files arrived
-# some other way, is `Scripts/publish-release.sh`.
+# thirty days, and re-run this.
 #
 # The relay image is the same: CI pushed `ighostvt-relay:sha-<commit>`, and
 # the release only gives that digest its release tags — the release id
@@ -92,7 +91,7 @@ jobs:
           run=""
           for _ in $(seq 30); do
             run="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json databaseId,event \
-              --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty')"
+              --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty' || true)"
             [ -n "$run" ] && break
             sleep 20
           done
@@ -101,12 +100,20 @@ jobs:
             exit 1
           fi
           echo "CI run $run on $GITHUB_SHA"
-          gh run watch "$run" --interval 30 > /dev/null
-          conclusion="$(gh run view "$run" --json conclusion --jq .conclusion)"
-          if [ "$conclusion" != success ]; then
-            echo "::error::CI run $run ended $conclusion: nothing is published"
-            exit 1
-          fi
+          # Polled, not `gh run watch`, which one API error ends while the run
+          # goes on. Only the run's own conclusion decides.
+          while :; do
+            state="$(gh run view "$run" --json status,conclusion \
+              --jq '"\(.status) \(.conclusion)"' || true)"
+            case "$state" in
+              "completed success") break ;;
+              completed*)
+                echo "::error::CI run $run ended ${state#completed }: nothing is published"
+                exit 1
+                ;;
+            esac
+            sleep 90
+          done
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
       - name: Download the packages CI built
@@ -203,8 +210,7 @@ jobs:
                  "build/Packages/SHA256SUMS.macos")
           # Eleven assets, and the dSYM zips are not small: a 5xx from the
           # upload API must not end a release that already has a verified
-          # set of bytes in hand. `Scripts/publish-release.sh` retried for
-          # exactly this reason, and the retry comes across with it.
+          # set of bytes in hand.
           # `gh release view` decides create against upload on every round,
           # so a create that half-succeeded is finished as an upload.
           publish() {
