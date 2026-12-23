@@ -1,8 +1,8 @@
 import Foundation
 
-// The find bar's two pieces of pure logic (iGhostVT/Backend/Search): when a
-// typed query is searched (FindQueryPacer) and which queries are remembered
-// (FindHistoryList).
+// The find bar's three pieces of pure logic (iGhostVT/Backend/Search): when a
+// typed query is searched (FindQueryPacer), which queries are remembered
+// (FindHistoryList) and what typed or selected text is searched for (FindTerm).
 
 var failures: [String] = []
 
@@ -128,6 +128,21 @@ do {
         "a stored list over capacity is cut on load"
     )
 }
+
+print("term: taken from a selection")
+check(FindTerm.selected("    let x = 1;") == "let x = 1;", "a leading indent is left out")
+check(FindTerm.selected("foo bar   ") == "foo bar", "spaces at the end are left out")
+check(FindTerm.selected("  foo  bar ") == "foo  bar", "spaces inside it stay")
+check(FindTerm.selected("   ") == nil, "blanks alone are no term")
+check(FindTerm.selected(" \n\t\n ") == nil, "nor are blank lines")
+check(FindTerm.selected("") == nil, "nor is an empty selection")
+check(FindTerm.selected("\n  one  \n  two") == "one", "of several lines, the first that is not empty")
+
+print("term: typed")
+check(FindTerm.typed("  foo ") == "  foo ", "typed spaces stay")
+check(FindTerm.typed(" ") == " ", "a typed space is a term")
+check(FindTerm.typed("\none\ttwo\nthree") == "onetwo", "one line, without control characters")
+check(FindTerm.typed(String(repeating: "x", count: 600)).count == 512, "a long paste is cut")
 
 if failures.isEmpty {
     print("find-query: all passed")
