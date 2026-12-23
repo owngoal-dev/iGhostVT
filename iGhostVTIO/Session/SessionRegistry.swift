@@ -57,7 +57,7 @@ final class SessionRegistry {
                     } ?? "shell",
                     columns: $0.columns,
                     rows: $0.rows,
-                    isAttached: attachments[$0.id] != nil,
+                    isAttached: attachments[$0.id] != nil || holders[$0.id] != nil,
                     holder: holders[$0.id],
                     processName: $0.foregroundProcessName,
                     isForegroundShell: $0.isForegroundShell,
@@ -120,6 +120,7 @@ final class SessionRegistry {
         sessions.values.sorted { $0.id < $1.id }.map { session in
             var record = session.handoff
             record.isClosing = closing.contains(session.id) ? true : nil
+            record.holder = holders[session.id]
             return record
         }
     }
@@ -133,11 +134,28 @@ final class SessionRegistry {
             sessionIDs.skip(past: session.id)
             sessions[session.id] = session
             begin(session)
+            if let holder = record.holder {
+                keep(session, for: holder)
+            }
             if record.isClosing == true {
                 endAfterGrace(session)
             }
         }
         DaemonFileLog.log("resumed \(sessions.count) of \(handoff.count) session(s) from the build before")
+    }
+
+    /// As long as the remote helper, which a reload ends, keeps the sessions of a device it lost
+    /// (`RemoteAccess.reconnectGraceSeconds`).
+    private static let returnGracePeriod: DispatchTimeInterval = .seconds(30)
+
+    /// The session stays its device's, with no peer attached, until the device is back or the grace is over.
+    private func keep(_ session: PTYSession, for holder: String) {
+        let id = session.id
+        holders[id] = holder
+        queue.asyncAfter(deadline: .now() + Self.returnGracePeriod) { [weak self] in
+            guard let self, sessions[id] === session, attachments[id] == nil else { return }
+            release(id)
+        }
     }
 
     private func begin(_ session: PTYSession) {
@@ -178,6 +196,8 @@ final class SessionRegistry {
             guard takeover else { throw iGhostVTReplyCode.sessionBusy }
             existing.deliverTaken(sessionID: id, holder: holder)
             DaemonFileLog.log("session \(id) taken from peer \(existing.peerID) by peer \(peer.peerID)")
+        } else if attachments[id] == nil, let awaited = holders[id], awaited != holder, !takeover {
+            throw iGhostVTReplyCode.sessionBusy
         }
         attachments[id] = peer
         holders[id] = holder

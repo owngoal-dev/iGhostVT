@@ -408,10 +408,11 @@ final class PeerSession {
             DaemonFileLog.log("peer \(peerID) setSessionAttributes on session \(id) refused: malformed or over the limit")
             return .invalidRequest
         }
+        // Keys alone, and only as they change: a title is private, and a spinner in one turns every second.
+        if attributes.keys != session.attributes.keys {
+            DaemonFileLog.log("peer \(peerID) set session \(id) attributes \(attributes.keys.sorted())")
+        }
         session.attributes = attributes
-        DaemonFileLog.log(
-            "peer \(peerID) set session \(id) attributes \(attributes.keys.sorted().map { "\($0)=\(attributes[$0] ?? "")" })",
-        )
         return .success
     }
 

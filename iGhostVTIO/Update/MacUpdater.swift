@@ -194,8 +194,14 @@ final class MacUpdater: @unchecked Sendable {
 
         // MARK: - The installed copy
 
-        private static var bundlePath: String? {
-            guard let resolved = RuntimeEnvironment.currentExecutablePath() else { return nil }
+        /// The bundle this program was started from, whatever is there now: `currentExecutablePath` would
+        /// follow the old copy when another is installed over it by hand.
+        static var bundlePath: String? {
+            var size = UInt32(MAXPATHLEN)
+            var raw = [CChar](repeating: 0, count: Int(size))
+            guard _NSGetExecutablePath(&raw, &size) == 0,
+                  let resolved = RuntimeEnvironment.canonicalPath(String(cString: raw))
+            else { return nil }
             let bundle = URL(fileURLWithPath: resolved)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             return bundle.pathExtension == "app" ? bundle.path : nil
