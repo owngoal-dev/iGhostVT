@@ -99,16 +99,17 @@ final class WindowInterfaceState: ObservableObject {
         }
     }
 
-    func closeSwitcher() {
+    /// `action` runs once no overview is left over the tabs: a field behind one cannot keep the keyboard.
+    func closeSwitcher(then action: (() -> Void)? = nil) {
         switcherAttempt?.cancel()
         switcherAttempt = nil
-        guard let panel = switcherPanel else { return }
-        guard panel.presentingViewController != nil else {
+        guard let panel = switcherPanel, panel.presentingViewController != nil else {
             switcherPanel = nil
+            action?()
             return
         }
         guard !panel.isBeingDismissed else { return }
-        panel.dismiss(animated: true)
+        panel.dismiss(animated: true, completion: action)
     }
 
     private func switcherDidDisappear() {

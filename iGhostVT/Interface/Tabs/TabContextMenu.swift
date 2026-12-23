@@ -111,8 +111,7 @@ struct TabContextMenu: View {
     }
 
     private func find() {
-        tabManager.activate(tab)
-        tab.search.present()
+        bringForward { tab.search.present() }
     }
 
     private func clearScreen() {
@@ -120,8 +119,18 @@ struct TabContextMenu: View {
     }
 
     private func pasteDroppedFile(_ file: DroppedFile) {
+        bringForward {
+            Task { await tab.pasteDroppedFile(file) }
+        }
+    }
+
+    private func bringForward(then action: @escaping () -> Void) {
         tabManager.activate(tab)
-        Task { await tab.pasteDroppedFile(file) }
+        if let window = window as? TerminalWindow {
+            window.interface.closeSwitcher(then: action)
+        } else {
+            action()
+        }
     }
 
     @ViewBuilder
