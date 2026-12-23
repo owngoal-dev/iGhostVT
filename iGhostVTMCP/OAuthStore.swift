@@ -3,18 +3,6 @@ import Darwin
 import Foundation
 import Security
 
-/// Delegates consent to the daemon proxy so only the iGhostVT app (not the HTTP form) can approve clients.
-protocol ConsentAuthority: AnyObject {
-    /// Throws when no one can be asked: the app's settings page is closed.
-    func beginConsent(clientName: String, redirect: String) throws -> (id: UInt64, code: String)
-    func consentState(of id: UInt64) throws -> MCPConsentState
-    /// How many clients hold a token; told as the server starts and
-    /// whenever it changes, from a queue of the store's own.
-    func authorizedClientsChanged(to count: Int)
-}
-
-extension DaemonShellBackend: ConsentAuthority {}
-
 /// Minimalist OAuth 2.1 authorization server for MCP (RFC 9728, RFC 8414,
 /// RFC 7591 Dynamic Client Registration, Authorization Code + PKCE S256,
 /// and Refresh Tokens).
@@ -117,46 +105,6 @@ final class OAuthStore {
         return tokens.contains { record in
             record.expiresAt > now && Self.constantTimeEqual(record.accessToken, token)
         }
-    }
-
-    // `issuer` is the server as this request reached it (`MCPRouter`):
-    // the same server answers by more than one name.
-
-    func unauthorizedResponse(issuer: String) -> HTTPResponse {
-        let metadataURL = "\(issuer)/.well-known/oauth-protected-resource"
-        return HTTPResponse.json(
-            ["error": "invalid_token", "error_description": "Authorization required"],
-            status: 401,
-            extraHeaders: [
-                ("WWW-Authenticate", "Bearer realm=\"ighostvt-mcp\", resource_metadata=\"\(metadataURL)\""),
-            ],
-        )
-    }
-
-    // MARK: - Discovery Metadata
-
-    func protectedResourceMetadata(issuer: String) -> HTTPResponse {
-        HTTPResponse.json([
-            "resource": "\(issuer)/mcp",
-            "authorization_servers": [issuer],
-            "bearer_methods_supported": ["header"],
-            "scopes_supported": ["shell"],
-        ])
-    }
-
-    func authorizationServerMetadata(issuer: String) -> HTTPResponse {
-        HTTPResponse.json([
-            "issuer": issuer,
-            "authorization_endpoint": "\(issuer)/authorize",
-            "token_endpoint": "\(issuer)/token",
-            "registration_endpoint": "\(issuer)/register",
-            "revocation_endpoint": "\(issuer)/revoke",
-            "response_types_supported": ["code"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
-            "code_challenge_methods_supported": ["S256"],
-            "token_endpoint_auth_methods_supported": ["none"],
-            "scopes_supported": ["shell"],
-        ])
     }
 
     // MARK: - RFC 7591 Dynamic Client Registration
