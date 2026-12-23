@@ -87,7 +87,8 @@ enum PairedRemoteHostStore {
         hosts.first { $0.id == id }
     }
 
-    static func save(_ host: PairedRemoteHost) {
+    /// False when it could not be written: the pairing would not be there the next time.
+    static func save(_ host: PairedRemoteHost) -> Bool {
         modify { hosts in
             hosts.removeAll { $0.id == host.id }
             hosts.append(host)
@@ -167,7 +168,8 @@ enum PairedRemoteHostStore {
         #endif
     }
 
-    private static func modify(announce: Bool = true, _ change: (inout [PairedRemoteHost]) -> Bool) {
+    @discardableResult
+    private static func modify(announce: Bool = true, _ change: (inout [PairedRemoteHost]) -> Bool) -> Bool {
         let url = file.url
         let changed = file.modify(
             failed: {
@@ -178,6 +180,7 @@ enum PairedRemoteHostStore {
         if changed, announce {
             notify()
         }
+        return changed
     }
 
     private static func notify() {
