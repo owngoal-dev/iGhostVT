@@ -68,6 +68,7 @@ struct RootView: View {
             .environment(\.windowControlsLeading, isRegularWidth ? windowControls.leading : 0)
             .catalystIgnoresTitleBar()
         }
+        .acceptsTabsFromOtherWindows(tabManager)
         .onAppear {
             interface.focusActiveTerminal = focusActiveTerminalForKeyPress
             interface.willShowSwitcher = {

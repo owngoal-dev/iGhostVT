@@ -7,7 +7,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Live drag-to-reorder for sidebar rows and switcher cards (built on iOS 15 `onDrag`/`onDrop`).
+/// Tab drags between the slots of a tab list and between windows (built on iOS 15 `onDrag`/`onDrop`).
 enum TabReorder {
     /// Process-private type conforming to nothing (declared in Info.plist) so `TerminalDropDelegate` ignores tab drags.
     static let itemType = UTType(exportedAs: "wiki.qaq.ighostvt.tab")
@@ -30,15 +30,45 @@ enum TabReorder {
     }
 
     /// Reads the dragged tab from the provider's type identifiers (macOS `onDrag` closures can fire out of order).
-    static func tab(draggedIn info: DropInfo, from tabs: [TerminalTab]) -> TerminalTab? {
+    @MainActor
+    static func source(draggedIn info: DropInfo) -> TabWindowMove.Source? {
         let prefix = "\(itemType.identifier)."
         for provider in info.itemProviders(for: [itemType]) {
             for type in provider.registeredTypeIdentifiers where type.hasPrefix(prefix) {
                 guard let id = UUID(uuidString: String(type.dropFirst(prefix.count))) else { continue }
-                return tabs.first { $0.id == id }
+                return TabWindowMove.source(ofTab: id)
             }
         }
         return nil
+    }
+
+    static func isTab(_ info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [itemType])
+    }
+
+    @MainActor
+    static func outcome(of info: DropInfo, in tabManager: TabManager) -> TabDrop {
+        outcome(of: source(draggedIn: info), in: tabManager)
+    }
+
+    @MainActor
+    private static func outcome(of source: TabWindowMove.Source?, in tabManager: TabManager) -> TabDrop {
+        TabDrop(
+            from: source?.window,
+            to: tabManager,
+            canChangeWindows: source.map { TabWindowMove.canMerge($0.tab) } ?? false,
+        )
+    }
+
+    /// Into the slot of `neighbor`, or last.
+    @MainActor
+    static func drop(_ info: DropInfo, in tabManager: TabManager, onSlotOf neighbor: TerminalTab? = nil) -> Bool {
+        let source = source(draggedIn: info)
+        let outcome = outcome(of: source, in: tabManager)
+        if outcome == .join, let source {
+            TabWindowMove.merge(source, into: tabManager, inSlotOf: neighbor)
+        }
+        return outcome != .refuse
     }
 
     private static func identityType(for tab: TerminalTab) -> String {
@@ -92,10 +122,15 @@ extension View {
             .onDrag {
                 TabReorder.itemProvider(for: tab, in: tabManager)
             }
-            .onDrop(
-                of: [TabReorder.itemType] + TabDragHover.types,
-                delegate: TabReorderSlotDelegate(tab: tab, tabManager: tabManager, pacing: pacing),
-            )
+            .tabDropSlot(tab, in: tabManager, pacing: pacing)
+    }
+
+    /// A dragged tab takes this tab's slot; any other drag resting here brings the tab forward.
+    func tabDropSlot(_ tab: TerminalTab, in tabManager: TabManager, pacing: TabReorderPacing) -> some View {
+        onDrop(
+            of: [TabReorder.itemType] + TabDragHover.types,
+            delegate: TabReorderSlotDelegate(tab: tab, tabManager: tabManager, pacing: pacing),
+        )
     }
 
     /// Pairs context menu and drag in OS-required order: iOS 27 needs drag inside menu to lift,
@@ -123,8 +158,17 @@ extension View {
     }
 
     /// Accepts drops on container padding so the preview settles instead of springing back.
-    func tabReorderContainer() -> some View {
-        onDrop(of: [TabReorder.itemType], delegate: TabReorderEndDelegate())
+    func tabReorderContainer(_ tabManager: TabManager) -> some View {
+        onDrop(of: [TabReorder.itemType], delegate: TabReorderEndDelegate(tabManager: tabManager, settlesOwnTabs: true))
+    }
+
+    /// A tab of another window let go anywhere else in this one joins it, last: a narrow window shows no tab list to
+    /// aim at. This window's own springs back.
+    func acceptsTabsFromOtherWindows(_ tabManager: TabManager) -> some View {
+        onDrop(
+            of: [TabReorder.itemType],
+            delegate: TabReorderEndDelegate(tabManager: tabManager, settlesOwnTabs: false),
+        )
     }
 }
 
@@ -134,13 +178,19 @@ private struct TabReorderSlotDelegate: DropDelegate {
     let tabManager: TabManager
     let pacing: TabReorderPacing
 
+    func validateDrop(info: DropInfo) -> Bool {
+        !TabReorder.isTab(info) || TabReorder.outcome(of: info, in: tabManager) != .refuse
+    }
+
     func dropEntered(info: DropInfo) {
-        guard isReorder(info) else { return TabDragHover.enter(tab, in: tabManager) }
+        guard TabReorder.isTab(info) else { return TabDragHover.enter(tab, in: tabManager) }
         moveDraggedTabHere(info, force: true)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard isReorder(info) else { return DropProposal(operation: .cancel) }
+        guard TabReorder.isTab(info), TabReorder.outcome(of: info, in: tabManager) != .refuse else {
+            return DropProposal(operation: .cancel)
+        }
         // Catch slots that slid under a stationary pointer without firing dropEntered.
         moveDraggedTabHere(info, force: false)
         return DropProposal(operation: .move)
@@ -152,33 +202,37 @@ private struct TabReorderSlotDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         TabDragHover.leave(tab)
-        return isReorder(info)
-    }
-
-    private func isReorder(_ info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [TabReorder.itemType])
+        return TabReorder.drop(info, in: tabManager, onSlotOf: tab)
     }
 
     private func moveDraggedTabHere(_ info: DropInfo, force: Bool) {
-        guard let moving = TabReorder.tab(draggedIn: info, from: tabManager.tabs), moving.id != tab.id else { return }
+        guard let source = TabReorder.source(draggedIn: info), source.window === tabManager, source.tab.id != tab.id
+        else { return }
         let now = Date()
         // Pace dropUpdated moves so mid-animation slot boundaries don't oscillate.
         guard force || now.timeIntervalSince(pacing.lastSlotChange) > 0.25 else { return }
         pacing.lastSlotChange = now
-        tabManager.moveTab(moving, toSlotOf: tab)
+        tabManager.moveTab(source.tab, toSlotOf: tab)
     }
 }
 
 private struct TabReorderEndDelegate: DropDelegate {
+    let tabManager: TabManager
+    let settlesOwnTabs: Bool
+
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [TabReorder.itemType])
+        switch TabReorder.outcome(of: info, in: tabManager) {
+        case .reorder: settlesOwnTabs
+        case .join: true
+        case .refuse: false
+        }
     }
 
-    func dropUpdated(info _: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: validateDrop(info: info) ? .move : .cancel)
     }
 
-    func performDrop(info _: DropInfo) -> Bool {
-        true
+    func performDrop(info: DropInfo) -> Bool {
+        validateDrop(info: info) && TabReorder.drop(info, in: tabManager)
     }
 }

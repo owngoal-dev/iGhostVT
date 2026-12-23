@@ -108,14 +108,15 @@ enum TabWindowMove {
             .filter { $0 !== excluded && $0.windowScene != nil }
     }
 
-    static func merge(_ source: Source, into destination: TabManager) {
+    /// Into the slot of `neighbor`, or last.
+    static func merge(_ source: Source, into destination: TabManager, inSlotOf neighbor: TerminalTab? = nil) {
         // A window closed under the drag would keep the session where nobody can see it.
         guard source.window !== destination, canMerge(source.tab), let scene = destination.windowScene else { return }
         AppLog.info(
             .tabs,
             "tab \(source.tab.id) joins another window, session \(TabManager.describeSession(of: source.tab))"
         )
-        destination.take(source)
+        destination.take(source, inSlotOf: neighbor)
         UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil)
         closeIfEmpty(source.window)
     }

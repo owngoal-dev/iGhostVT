@@ -416,6 +416,12 @@ harness:
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabDrop.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabGrouping.swift" \
+		"$(ROOT_DIR)/Tests/TabDrop/main.swift" \
+		-o "$$harness_dir/tab-drop" && \
+	"$$harness_dir/tab-drop" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
 		-o "$$harness_dir/link-doubt" && \

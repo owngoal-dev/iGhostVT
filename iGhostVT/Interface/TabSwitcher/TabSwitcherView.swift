@@ -81,12 +81,13 @@ struct TabSwitcherView: View {
                     newTabCard
                 }
                 .padding(DS.Padding.l)
-                .tabReorderContainer()
+                .tabReorderContainer(tabManager)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
         }
+        .acceptsTabsFromOtherWindows(tabManager)
         // Present Settings over the switcher to avoid racing a switcher dismissal animation.
         .settingsPresentation(isPresented: $showsSettings)
         .background(WindowReader(window: $window))

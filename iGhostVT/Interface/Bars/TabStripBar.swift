@@ -19,6 +19,7 @@ struct TabStripBar: View {
     @Binding var showsSidebar: Bool
     @State private var window: UIWindow?
     @StateObject private var newTabRows = NewTabMenuRows()
+    @StateObject private var reorderPacing = TabReorderPacing()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var stripWidth: CGFloat = 0
@@ -124,7 +125,7 @@ struct TabStripBar: View {
                             )
                             .frame(width: width)
                             .onMiddleClick { tabManager.requestClose(tab, from: .middleClick) }
-                            .switchesOnDragHover(tab, in: tabManager)
+                            .tabDropSlot(tab, in: tabManager, pacing: reorderPacing)
                             #if targetEnvironment(macCatalyst)
                             // Touch screens reserve long-press for reorder; ⋯ exposes the same menu.
                             .contextMenu {

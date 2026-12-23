@@ -181,7 +181,7 @@ final class TabManager: ObservableObject {
     }
 
     /// Shows a tab of another window here instead. That window detaches first, so the session is never in two tabs.
-    func take(_ source: TabWindowMove.Source) {
+    func take(_ source: TabWindowMove.Source, inSlotOf neighbor: TerminalTab? = nil) {
         let tab = source.tab
         guard let sessionID = tab.sessionID else { return }
         // A session another device took stays there: moving its tab is not asking for it back.
@@ -193,7 +193,7 @@ final class TabManager: ObservableObject {
         )
         moved.store.takesOverOnFirstConnect = tab.isRemote && !isHeldElsewhere
         source.window.detach(tab, reason: "handing off")
-        adopt(moved)
+        adopt(moved, at: TabDrop.slot(of: neighbor?.id, in: tabs.map(\.id)))
     }
 
     /// Mirrors a session a device holds. The device may end it before this
@@ -303,9 +303,9 @@ final class TabManager: ObservableObject {
     }
 
     @discardableResult
-    private func adopt(_ tab: TerminalTab, afterActiveTab: Bool = false) -> TerminalTab {
+    private func adopt(_ tab: TerminalTab, at index: Int? = nil) -> TerminalTab {
         withAnimation(Self.tabTransition) {
-            insert([tab], afterActiveTab: afterActiveTab)
+            insert([tab], at: index)
             activeTabID = tab.id
         }
         if isSceneActive {
@@ -315,14 +315,14 @@ final class TabManager: ObservableObject {
         return tab
     }
 
-    private func insert(_ added: [TerminalTab], afterActiveTab: Bool = false) {
+    private func insert(_ added: [TerminalTab], at index: Int? = nil) {
         var updated = tabs
-        if afterActiveTab, let index = updated.firstIndex(where: { $0.id == activeTabID }) {
-            updated.insert(contentsOf: added, at: index + 1)
-        } else {
-            updated.append(contentsOf: added)
-        }
+        updated.insert(contentsOf: added, at: index ?? updated.count)
         tabs = arranged(updated)
+    }
+
+    private var indexAfterActiveTab: Int? {
+        tabs.firstIndex { $0.id == activeTabID }.map { $0 + 1 }
     }
 
     private func arranged(_ tabs: [TerminalTab]) -> [TerminalTab] {
@@ -375,7 +375,7 @@ final class TabManager: ObservableObject {
             } else {
                 makeTab(remoteHostID: hostID)
             }
-            return adopt(tab, afterActiveTab: besideActiveTab)
+            return adopt(tab, at: besideActiveTab ? indexAfterActiveTab : nil)
         }
         let tab = switch origin {
         case .activeTab:
@@ -393,7 +393,7 @@ final class TabManager: ObservableObject {
         case let .remote(hostID, directory):
             makeTab(startDirectory: directory?.path, remoteHostID: hostID)
         }
-        return adopt(tab, afterActiveTab: besideActiveTab)
+        return adopt(tab, at: besideActiveTab ? indexAfterActiveTab : nil)
     }
 
     private func makeTab(besideRemote tab: TerminalTab, onHostID hostID: String) -> TerminalTab {
