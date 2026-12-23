@@ -18,7 +18,6 @@ struct TabStripBar: View {
     @ObservedObject var tabManager: TabManager
     @Binding var showsSidebar: Bool
     @State private var window: UIWindow?
-    @StateObject private var newTabRows = NewTabMenuRows()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var stripWidth: CGFloat = 0
@@ -46,19 +45,23 @@ struct TabStripBar: View {
                 }
 
                 if tabManager.tabs.isEmpty {
-                    Spacer()
+                    // With the sidebar open nothing else is left to hold the bar's height.
+                    Color.clear
+                        .frame(height: Self.controlSize)
+                        .allowsHitTesting(false)
                 } else {
                     centerCapsule
-                }
 
-                Menu {
-                    TabOverflowMenuContent(tabManager: tabManager, window: window, newTabRows: newTabRows)
-                } label: {
-                    BarCircleGlyph("ellipsis", size: Self.controlSize)
+                    Menu {
+                        TabOverflowMenuContent(tabManager: tabManager, window: window)
+                    } label: {
+                        BarCircleGlyph("ellipsis", size: Self.controlSize)
+                    }
+                    .barGlass(in: Circle())
+                    .accessibilityLabel("Tab Menu")
+                    .glassMaterializes()
+                    .transition(.opacity)
                 }
-                .barGlass(in: Circle())
-                .takesNewTabRows(newTabRows, from: tabManager)
-                .accessibilityLabel("Tab Menu")
             }
             .padding(.horizontal, DS.Padding.s)
             .padding(.leading, windowControlsInset)

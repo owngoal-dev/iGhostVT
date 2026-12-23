@@ -241,25 +241,35 @@ private struct TabMoveButton: View {
     }
 }
 
+/// The ⋯ menu: what opens something new, then the active tab's own menu.
 struct TabOverflowMenuContent: View {
     @ObservedObject var tabManager: TabManager
     let window: UIWindow?
-    let newTabRows: NewTabMenuRows
+    /// Passed only by a bar that shows no + beside this menu.
+    var newTabRows: NewTabMenuRows?
+
+    private var opensWindows: Bool {
+        UIApplication.shared.supportsMultipleScenes
+    }
 
     var body: some View {
         #if DEBUG
             let _ = BodyTrace.note("TabOverflowMenuContent")
         #endif
-        NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
-            Label("New Tab", systemImage: "plus")
-        }
-        if UIApplication.shared.supportsMultipleScenes {
+        #if !targetEnvironment(macCatalyst)
+            if let newTabRows {
+                NewTabSubmenu(tabManager: tabManager, rows: newTabRows)
+            }
+        #endif
+        if opensWindows {
             Button(action: { TerminalWindow.requestNewWindow() }) {
                 Label("New Window", systemImage: "macwindow.badge.plus")
             }
         }
         if let tab = tabManager.activeTab {
-            Divider()
+            if newTabRows != nil || opensWindows {
+                Divider()
+            }
             TabContextMenu(tab: tab, tabManager: tabManager, window: window)
         }
     }
