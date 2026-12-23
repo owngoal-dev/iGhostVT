@@ -110,6 +110,8 @@ for (character, isWide) in wide {
     }
 }
 
+checkTitleGlyphs()
+
 if failures.isEmpty {
     print("one-line: all passed")
 } else {
