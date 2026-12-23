@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -178,7 +179,6 @@ private struct TabCard: View {
     let onClose: () -> Void
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var colorScheme
-    @State private var textPreview = ""
 
     static let previewHeight: CGFloat = 156
 
@@ -188,7 +188,7 @@ private struct TabCard: View {
         #endif
         VStack(spacing: 0) {
             header
-            TabCardPreview(tab: tab, textPreview: textPreview)
+            TabCardPreview(tab: tab)
         }
         .background(theme.background(for: colorScheme))
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous))
@@ -202,11 +202,6 @@ private struct TabCard: View {
         .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
         .contentShape(RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous))
         .onTapGesture(perform: onSelect)
-        .onAppear {
-            if tab.previewImage == nil {
-                textPreview = tab.snapshotPreview()
-            }
-        }
     }
 
     private var header: some View {
@@ -232,29 +227,77 @@ private struct TabCard: View {
 /// Observes `tab.previewImage` locally so `TabCard` stays non-observing.
 private struct TabCardPreview: View {
     @ObservedObject var tab: TerminalTab
-    let textPreview: String
 
     var body: some View {
-        if let image = tab.previewImage {
-            // Top-leading anchor keeps prompts and line starts visible when cropping wider surfaces.
-            Color.clear
-                .frame(height: TabCard.previewHeight)
-                .overlay(alignment: .topLeading) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                }
-                .clipped()
-                .accessibilityHidden(true)
-        } else {
-            Text(textPreview.isEmpty ? " " : textPreview)
-                .font(.system(size: 7, design: .monospaced))
-                .lineSpacing(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(DS.Padding.s)
-                .clipped()
-                .frame(height: TabCard.previewHeight)
-                .accessibilityHidden(true)
+        ZStack {
+            if let image = tab.previewImage {
+                // Top-leading anchor keeps prompts and line starts visible when cropping wider surfaces.
+                Color.clear
+                    .frame(height: TabCard.previewHeight)
+                    .overlay(alignment: .topLeading) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+            } else {
+                TabCardText(tab: tab)
+            }
         }
+        .animation(DS.Motion.smooth, value: tab.previewImage == nil)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The page as text, for a tab without a picture.
+private struct TabCardText: View {
+    @StateObject private var page: TabCardPage
+    @ObservedObject private var attributes: TabAttributes
+
+    init(tab: TerminalTab) {
+        _page = StateObject(wrappedValue: TabCardPage(tab: tab))
+        attributes = tab.attributes
+    }
+
+    var body: some View {
+        Text(page.text.isEmpty ? " " : page.text)
+            .font(.system(size: fontSize, design: .monospaced))
+            .lineSpacing(1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(DS.Padding.s)
+            .clipped()
+            .frame(height: TabCard.previewHeight)
+            .onAppear(perform: page.read)
+    }
+
+    /// Follows the tab's own size, so Text Size shows here as it would in a picture.
+    private var fontSize: CGFloat {
+        CGFloat(7 * TerminalFontSize.size(offset: attributes.fontOffset) / TerminalFontSize.preferred)
+    }
+}
+
+@MainActor
+private final class TabCardPage: ObservableObject {
+    @Published private(set) var text = ""
+    private let tab: TerminalTab
+    private var reads: AnyCancellable?
+
+    init(tab: TerminalTab) {
+        self.tab = tab
+        // The engine clears, reflows and parses on threads of its own, so a read comes a moment after each change,
+        // the first after the one that took the picture away.
+        reads = tab.store.pageChanged
+            .prepend(())
+            .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
+            .delay(for: .milliseconds(100), scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.read()
+            }
+    }
+
+    func read() {
+        let page = tab.snapshotPreview()
+        guard page != text else { return }
+        text = page
     }
 }

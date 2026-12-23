@@ -55,6 +55,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     private var sessionOtherAttributes: [String: String] = [:]
     private var fontOffsetObservation: AnyCancellable?
     private var titleSyncObservation: AnyCancellable?
+    private var previewObservation: AnyCancellable?
 
     private let endpoint: DaemonEndpoint
 
@@ -230,6 +231,9 @@ final class TerminalTab: ObservableObject, Identifiable {
             .sink { [weak self] offset in
                 self?.storeFontOffsetInSession(offset)
             }
+        previewObservation = terminal.$fontSize.sink { [weak self] _ in
+            self?.discardPreview()
+        }
         store.onSessionAttributes = { [weak self] attributes, isResumed in
             self?.adoptSessionAttributes(attributes, isResumed: isResumed)
         }
@@ -438,6 +442,20 @@ final class TerminalTab: ObservableObject, Identifiable {
               let image = terminal.attachedPlatformView?.snapshotImage()
         else { return }
         previewImage = image
+    }
+
+    /// A hidden surface draws nothing, so its picture cannot be taken again: a card then shows the page as text.
+    private func discardPreview() {
+        if previewImage != nil {
+            previewImage = nil
+        }
+        store.pageChanged.send()
+    }
+
+    func clearScreen() {
+        // False while a full-screen program is up, which the engine leaves alone.
+        guard terminal.performBindingAction("clear_screen") else { return }
+        discardPreview()
     }
 
     func pasteDroppedFile(_ file: DroppedFile) async {

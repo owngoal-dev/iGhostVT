@@ -45,7 +45,7 @@ struct TabContextMenu: View {
         }
         .disabled(tab.isCoveredByStatusAlert)
         textSizeMenu
-        Button(action: clearScreen) {
+        Button(action: tab.clearScreen) {
             Label("Clear Screen", systemImage: "clear")
         }
         // Comes and goes with the files, so it sits last and moves no other row of the group.
@@ -115,10 +115,6 @@ struct TabContextMenu: View {
         let interface = (window as? TerminalWindow)?.interface
         let terminalHadFocus = interface.map { $0.isSwitcherShowing && $0.keyboardVisibleBeforeSwitcher } ?? false
         bringForward { tab.search.present(terminalHadFocus: terminalHadFocus) }
-    }
-
-    private func clearScreen() {
-        _ = tab.terminal.performBindingAction("clear_screen")
     }
 
     private func pasteDroppedFile(_ file: DroppedFile) {
