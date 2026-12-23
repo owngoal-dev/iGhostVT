@@ -504,6 +504,131 @@ do {
     check(cutWriter.completed == nil, "and keeps nothing")
 }
 
+// How a download ends on screen: what the sender still writes is not drawn,
+// and what the shell prints after it is, wherever the chunks are cut.
+print("zmodem: the screen after a download ends")
+
+/// An engine in the middle of a download, and what it has drawn since.
+func engineMidDownload() -> (engine: ZmodemEngine, shown: Box<[UInt8]>, states: Box<[ZmodemTransferInfo?]>) {
+    let shown = Box<[UInt8]>([])
+    let states = Box<[ZmodemTransferInfo?]>([])
+    let engine = ZmodemEngine(
+        sink: { _ in },
+        passthrough: { bytes in shown.with { $0.append(contentsOf: bytes) } },
+        makeWriter: { MemoryWriter() },
+        requestSource: { $0(nil) },
+        onState: { info in states.with { $0.append(info) } },
+    )
+    engine.ingest(Data(ZmodemEncoder.hexHeader(.rqinit)))
+    engine.ingest(Data(
+        ZmodemEncoder.bin32Header(.file) + ZmodemEncoder.dataSubpacket32(Array("f.bin\0".utf8), end: .wait)
+            + ZmodemEncoder.bin32Header(.data) + block(),
+    ))
+    waitUntil { states.with { ($0.last??.transferred ?? 0) > 0 } }
+    // The chunk that gave the transfer away is drawn on purpose.
+    shown.with { $0 = [] }
+    return (engine, shown, states)
+}
+
+/// The engine works on its own queue, and a loaded machine is slow to it.
+func waitUntil(_ isDone: () -> Bool) {
+    for _ in 0 ..< 1000 where !isDone() {
+        usleep(10000)
+    }
+}
+
+/// A block of file data as `sz` writes it: only ZDLE and the flow-control
+/// bytes are escaped, the other control bytes are not.
+func block(end: ZSubpacketEnd = .go) -> [UInt8] {
+    let data = randomBytes(1024)
+    let bodyLength = data.reduce(0) { $0 + ($1 & 0x60 == 0 ? 2 : 1) }
+    let tail = ZmodemEncoder.dataSubpacket32(data, end: end).dropFirst(bodyLength)
+    var body: [UInt8] = []
+    for byte in data {
+        if [0x10, 0x11, 0x13, 0x18, 0x0D].contains(byte & 0x7F) {
+            body += [Zmodem.ZDLE, byte ^ 0x40]
+        } else {
+            body.append(byte)
+        }
+    }
+    return body + tail
+}
+
+let prompt = Array("\r\n$ ".utf8)
+let canRun = [UInt8](repeating: 0x18, count: 10) + [UInt8](repeating: 0x08, count: 10)
+/// The empty block a cancelled stock `sz` flushes after its CAN run, as captured.
+let unflushed: [UInt8] = [0x18, 0x68, 0xE7, 0x06, 0x6B, 0x18, 0xD1]
+
+do {
+    let (engine, shown, _) = engineMidDownload()
+    engine.ingest(Data(canRun + prompt))
+    waitUntil { shown.with { !$0.isEmpty } }
+    check(shown.with { $0 } == prompt, "the prompt in the chunk of the sender's own cancel is drawn")
+}
+
+for isSplit in [false, true] {
+    let (engine, shown, _) = engineMidDownload()
+    let fin = block(end: .end) + ZmodemEncoder.hexHeader(.fin)
+    if isSplit {
+        engine.ingest(Data(fin))
+        engine.ingest(Data(Array("OO".utf8) + prompt))
+    } else {
+        engine.ingest(Data(fin + Array("OO".utf8) + prompt))
+    }
+    waitUntil { shown.with { $0.suffix(prompt.count) == prompt[...] } }
+    check(
+        shown.with { $0 } == prompt,
+        "sz's OO after its ZFIN is not drawn, the prompt is (\(isSplit ? "another" : "the same") chunk)",
+    )
+}
+
+do {
+    // sz reads the cancel between two blocks and leaves without a word.
+    let (engine, shown, _) = engineMidDownload()
+    engine.cancel()
+    for _ in 0 ..< 20 {
+        engine.ingest(Data(block()))
+    }
+    engine.ingest(Data(block() + prompt))
+    waitUntil { shown.with { $0.suffix(prompt.count) == prompt[...] } }
+    check(
+        shown.with { $0 } == prompt,
+        "after a cancel the prompt is drawn and the file data before it is not (\(shown.with { $0.count }) bytes drawn)",
+    )
+    let typed = Array("ls\r\n".utf8)
+    engine.ingest(Data(typed))
+    waitUntil { shown.with { $0.suffix(typed.count) == typed[...] } }
+    check(shown.with { $0 } == prompt + typed, "and what is typed after it shows")
+}
+
+do {
+    // The link stalls inside a block for longer than the quiet second.
+    let (engine, shown, _) = engineMidDownload()
+    engine.cancel()
+    let cut = block()
+    engine.ingest(Data(cut[..<(cut.count / 2)]))
+    usleep(2_000_000)
+    engine.ingest(Data(cut[(cut.count / 2)...] + block()))
+    engine.ingest(Data(block() + canRun))
+    engine.ingest(Data(unflushed + prompt))
+    waitUntil { shown.with { $0.suffix(prompt.count) == prompt[...] } }
+    check(
+        shown.with { $0 } == prompt,
+        "file data that resumes after a stall is not drawn either (\(shown.with { $0.count }) bytes drawn)",
+    )
+}
+
+do {
+    // A script's next sz starts while the cancelled one is still heard out.
+    let (engine, _, states) = engineMidDownload()
+    engine.cancel()
+    engine.ingest(Data(block()))
+    engine.ingest(Data(Array("rz\r".utf8) + ZmodemEncoder.hexHeader(.rqinit)))
+    waitUntil { states.with { $0.last??.phase } == .active }
+    check(states.with { $0.last??.phase } == .active, "another download can start right after a cancel")
+    engine.reset()
+}
+
 // MARK: Result
 
 if failures.isEmpty {

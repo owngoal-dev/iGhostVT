@@ -42,6 +42,7 @@ struct RootView: View {
                         tabManager: tabManager,
                         interface: interface,
                         bottomGap: bottomEdge.contentGap,
+                        keyboardCover: keyboard.overlap > 0 ? keyboard.overlap + bottomEdge.unusedSafeArea : 0,
                         onShowSettings: { interface.showsSettingsSheet = true },
                     )
                     .frame(width: interface.sidebarWidth)
@@ -96,9 +97,10 @@ struct RootView: View {
                 )
             }
         }
-        .onReceive(KeyboardBarStore.shared.$entries) { _ in
+        // Published on willSet: apply what was sent, not what the store still holds.
+        .onReceive(KeyboardBarStore.shared.$entries) { entries in
             for tab in tabManager.tabs {
-                KeyboardBarStore.shared.apply(to: tab.terminal)
+                KeyboardBarStore.apply(entries, to: tab.terminal)
             }
         }
         .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)

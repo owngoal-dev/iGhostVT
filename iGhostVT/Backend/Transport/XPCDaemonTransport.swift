@@ -407,6 +407,9 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         endpoint.request(
             .closeSession,
             queueLabel: "wiki.qaq.ighostvt.client.kill",
+            // A slow relay takes longer than the default to its hello, and
+            // a close that never leaves keeps the shell running.
+            timeout: 30,
             configure: { xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, id) },
             decode: { _ in () },
             completion: { _ in },
@@ -615,6 +618,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         guard let connection = lock.withLock({ self.connection }) else { return }
         if let resumeSessionID = lock.withLock({ self.resumeSessionID }) {
             noteAsking(for: resumeSessionID)
+            noteAttachSent()
             let message = XPCWire.message(.attachSession, sessionID: resumeSessionID)
             if let held = outputPosition?.offset(in: resumeSessionID) {
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.outputOffset, held)
@@ -624,6 +628,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             }
             sendBehindHello(message, over: connection) { [weak self] reply in
                 guard let self else { return }
+                noteAttachAnswered(by: reply)
                 let code = XPCWire.replyCode(of: reply)
                 switch code {
                 case .success:
@@ -755,6 +760,23 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         strayAttachUntil = .now() + Self.strayAttachLimit
     }
 
+    /// An attach the host never answered may still reach it, whether this
+    /// transport sent it or one a reconnect replaced.
+    private func noteAttachSent() {
+        guard endpoint.isRemote, let earlier = outputPosition?.noteAttachSent(),
+              .now() < earlier + Self.strayAttachLimit
+        else { return }
+        strayAttachUntil = .now() + Self.strayAttachLimit
+        hasTakenBack = false
+    }
+
+    /// A lost link's empty reply is no answer.
+    private func noteAttachAnswered(by reply: xpc_object_t) {
+        if XPCWire.validReplyCode(of: reply) != nil {
+            outputPosition?.noteAttachAnswered()
+        }
+    }
+
     /// The session was taken or refused, and an attach of this tab's own may
     /// be what has it: asked for again, without taking over, once after each.
     /// The host lets a device have what another connection of its own holds,
@@ -764,6 +786,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// with, so the next is not refused for it.
     private func takesBackFromStrayAttach(isRefused: Bool) -> Bool {
         guard let strayAttachUntil, .now() < strayAttachUntil, isRefused || !hasTakenBack else { return false }
+        // Another window that opened it since is what has it.
+        if let sessionID = lock.withLock({ sessionID ?? resumeSessionID }), isAskedForByAnother(sessionID) {
+            return false
+        }
         hasTakenBack = true
         if isRefused {
             self.strayAttachUntil = .now()
@@ -1140,6 +1166,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     private func attachMoving(sessionID: UInt64, over link: DaemonLink) {
         moveGeneration &+= 1
         let generation = moveGeneration
+        noteAttachSent()
         let attach = XPCWire.message(.attachSession, sessionID: sessionID)
         let shown = outputPosition?.offset(in: sessionID)
         if let shown {
@@ -1148,6 +1175,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         move?.attachOffset = shown
         link.send(attach) { [weak self] reply in
             guard let self, generation == moveGeneration else { return }
+            noteAttachAnswered(by: reply)
             attachedMoving(reply, sessionID: sessionID)
         }
         let now = ProcessInfo.processInfo.systemUptime

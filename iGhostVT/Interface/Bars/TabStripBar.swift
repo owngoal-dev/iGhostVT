@@ -20,6 +20,7 @@ struct TabStripBar: View {
     @State private var window: UIWindow?
     @StateObject private var newTabRows = NewTabMenuRows()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var stripWidth: CGFloat = 0
     @State private var chipDrag: ChipDrag?
     #if targetEnvironment(macCatalyst)
@@ -154,7 +155,11 @@ struct TabStripBar: View {
                         .background(
                             ChipPressRecognizer(
                                 onLift: { x in
-                                    let index = Int((x - DS.Padding.xs) / (width + DS.Padding.xs))
+                                    let pitch = width + DS.Padding.xs
+                                    let fromLeading = layoutDirection == .rightToLeft
+                                        ? DS.Padding.xs + CGFloat(tabManager.tabs.count) * pitch - x
+                                        : x
+                                    let index = Int((fromLeading - DS.Padding.xs) / pitch)
                                     guard tabManager.tabs.indices.contains(index) else { return false }
                                     lift(tabManager.tabs[index])
                                     return true
@@ -260,7 +265,7 @@ struct TabStripBar: View {
     private func moveLiftedChip(_ tab: TerminalTab, by translation: CGSize, pitch: CGFloat, scroller: ScrollViewProxy) {
         guard let index = tabManager.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         chipDrag?.isMoving = true
-        chipDrag?.travel = translation.width
+        chipDrag?.travel = layoutDirection.leadingToTrailing(translation.width)
         let destination = destination(of: tab, pulledBy: translation.height)
         if chipDrag?.destination != destination {
             withAnimation(DS.Motion.snappy) { chipDrag?.destination = destination }
@@ -527,7 +532,7 @@ private struct ChipScroller<Content: View>: View {
     }
 }
 
-private extension UIView {
+extension UIView {
     /// Detaches `gesture` from `previous` and, while in a window, attaches it to the nearest ancestor `UIScrollView`.
     func attachScrollViewGesture(_ gesture: UIGestureRecognizer, replacing previous: UIScrollView?) -> UIScrollView? {
         previous?.removeGestureRecognizer(gesture)

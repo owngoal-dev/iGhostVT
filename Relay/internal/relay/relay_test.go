@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1108,4 +1109,40 @@ func (c addrConn) RemoteAddr() net.Addr { return c.addr }
 func fakeAddrConn(s string) net.Conn {
 	a, _ := net.ResolveTCPAddr("tcp", s)
 	return addrConn{addr: a}
+}
+
+// fullTableListener fails its first Accept as a process out of file
+// descriptors does.
+type fullTableListener struct {
+	net.Listener
+	hasFailed bool
+}
+
+func (l *fullTableListener) Accept() (net.Conn, error) {
+	if !l.hasFailed {
+		l.hasFailed = true
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+	}
+	return l.Listener.Accept()
+}
+
+// The process ends when Serve returns, and every splice with it.
+func TestServeOutlivesAFullDescriptorTable(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	s := &Server{}
+	served := make(chan error, 1)
+	go func() { served <- s.Serve(&fullTableListener{Listener: ln}) }()
+	select {
+	case err := <-served:
+		t.Fatalf("Serve returned %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	ln.Close()
+	if err := <-served; err != nil {
+		t.Fatalf("Serve returned %v once the listener closed", err)
+	}
 }

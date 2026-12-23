@@ -174,7 +174,7 @@ line) so it sees real addresses.
 **Firewalls.** Only the one TCP port has to be open inbound. The relay needs
 outbound HTTPS and DNS only for address detection.
 
-**Limits.** 64 hosts, 16 connections waiting per host, 512 connections being
+**Limits.** 64 hosts, 32 connections waiting per host, 512 connections being
 relayed, 64 connections that have not identified themselves yet. A host may
 keep 2 connections parked at the relay, so an app reaches it without waiting
 for it to dial back; the relay closes a parked one after 2 minutes and the

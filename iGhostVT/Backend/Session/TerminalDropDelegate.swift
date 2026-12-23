@@ -11,7 +11,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Resolves dropped items (and remote file pastes) into shell-escaped paths or raw text,
-/// using in-place paths on Catalyst and staged copies (converting non-PNG/JPEG images to PNG) on iOS.
+/// using in-place paths on Catalyst and staged copies on iOS, where an image tools may not read, such as a HEIC photo, becomes a PNG.
 @MainActor
 final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
     private weak var terminal: LockableTerminalView?
@@ -89,20 +89,12 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
         _ resolved: [Resolved],
         with upload: @MainActor ([URL]) async -> [String?],
     ) async -> [Resolved] {
-        var files: [URL] = []
-        for case let .path(path) in resolved {
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue {
-                files.append(URL(fileURLWithPath: path))
-            } else {
-                AppLog.info(.drop, "drop on a remote tab: \((path as NSString).lastPathComponent) is a folder, left out")
-            }
-        }
-        let remote = files.isEmpty ? [] : await upload(files)
+        let locals = resolved.compactMap(\.path)
+        let remote = locals.isEmpty ? [] : await upload(locals.map { URL(fileURLWithPath: $0) })
         var byLocal: [String: String] = [:]
-        for (file, path) in zip(files, remote) {
+        for (local, path) in zip(locals, remote) {
             if let path {
-                byLocal[file.path] = path
+                byLocal[local] = path
             }
         }
         return resolved.compactMap { item in
@@ -119,7 +111,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
         var pasted: String {
             switch self {
-            case let .path(path): TerminalDropDelegate.shellEscaped(path)
+            case let .path(path): DropContent.shellEscaped(path)
             case let .text(text): text
             }
         }
@@ -138,33 +130,24 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
     private struct Payload: @unchecked Sendable {
         let provider: NSItemProvider
-        let fileType: UTType?
-        let hasFileURL: Bool
-        let isText: Bool
-        let isLink: Bool
+        let content: DropContent
 
         init?(provider: NSItemProvider) {
             // Never accept our own tab-reorder drags.
-            guard !provider.hasItemConformingToTypeIdentifier(TabReorder.itemType.identifier) else { return nil }
-            let types = provider.registeredTypeIdentifiers.compactMap(UTType.init).filter { !$0.isDynamic }
-            guard !types.isEmpty else { return nil }
+            guard !provider.hasItemConformingToTypeIdentifier(TabReorder.itemType.identifier),
+                  let content = DropContent(
+                      typeIdentifiers: provider.registeredTypeIdentifiers,
+                      suggestedName: provider.suggestedName,
+                  )
+            else { return nil }
             self.provider = provider
-            hasFileURL = types.contains { $0.conforms(to: .fileURL) }
-            let named = !(provider.suggestedName ?? "").isEmpty
-            isText = types.contains { $0.conforms(to: .text) } && !named
-            isLink = types.contains { $0.conforms(to: .url) && !$0.conforms(to: .fileURL) }
-            fileType = types.first { $0.conforms(to: .image) }
-                ?? types.first { type in
-                    type.conforms(to: .item)
-                        && !type.conforms(to: .url)
-                        && (named || !type.conforms(to: .text))
-                }
-            guard hasFileURL || isText || isLink || fileType != nil else { return nil }
+            self.content = content
         }
 
         func resolve(stagingIn directory: URL) async -> Resolved? {
+            let fileType = content.fileType
             #if targetEnvironment(macCatalyst)
-                if hasFileURL || fileType != nil, let path = await inPlacePath() {
+                if content.hasFileURL || fileType != nil, let path = await inPlacePath() {
                     guard TerminalDropDelegate.containsControlCharacter(path) else {
                         return .path(path)
                     }
@@ -187,14 +170,14 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
                     return .path(path)
                 }
             }
-            if isLink, let url = await loadURL() {
+            if content.isLink, let url = await loadURL() {
                 // Drop synthetic percent-encoded URLs UIKit registers alongside dragged `word: ...` text.
-                if isText, let text = await loadText(), TerminalDropDelegate.isReading(of: text, url) {
+                if content.isText, let text = await loadText(), TerminalDropDelegate.isReading(of: text, url) {
                     return .text(text)
                 }
                 return .text(url.absoluteString)
             }
-            if isText || fileType == nil, let text = await loadText() {
+            if content.isText || fileType == nil, let text = await loadText() {
                 return .text(text)
             }
             return nil
@@ -203,7 +186,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
         // MARK: In place
 
         private func inPlacePath() async -> String? {
-            if let fileType, provider.hasItemConformingToTypeIdentifier(fileType.identifier) {
+            if let fileType = content.fileType, provider.hasItemConformingToTypeIdentifier(fileType.identifier) {
                 let inPlace: URL? = await withCheckedContinuation { continuation in
                     _ = provider.loadInPlaceFileRepresentation(
                         forTypeIdentifier: fileType.identifier,
@@ -218,7 +201,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
                     return inPlace.path
                 }
             }
-            guard hasFileURL else { return nil }
+            guard content.hasFileURL else { return nil }
             let url: URL? = await withCheckedContinuation { continuation in
                 _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
                     if let error {
@@ -272,6 +255,8 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
         }
 
         #if !targetEnvironment(macCatalyst)
+            private static let keptImageTypes: [UTType] = [.png, .jpeg, .gif, .webP]
+
             private func stagedImage(of type: UTType, in directory: URL) async -> String? {
                 let suggested = provider.suggestedName
                 return await withCheckedContinuation { continuation in
@@ -285,7 +270,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
                             return
                         }
                         let actual = Self.imageType(of: data) ?? type
-                        if actual.conforms(to: .png) || actual.conforms(to: .jpeg) {
+                        if Self.keptImageTypes.contains(where: actual.conforms) {
                             let name = Self.fileName(suggested: suggested, type: actual)
                             continuation.resume(returning: Self.store(name: name, in: directory) {
                                 try data.write(to: $0, options: .atomic)
@@ -422,22 +407,5 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
     nonisolated static func containsControlCharacter(_ path: String) -> Bool {
         path.unicodeScalars.contains { $0.value < 0x20 || (0x7F ... 0x9F).contains($0.value) }
-    }
-
-    /// Mirrors Ghostty's `Shell.escape` (internal in the library).
-    nonisolated static func shellEscaped(_ path: String) -> String {
-        let sensitive: Set<Character> = [
-            "\\", " ", "(", ")", "[", "]", "{", "}", "<", ">", "\"", "'", "`",
-            "!", "#", "$", "&", ";", "|", "*", "?", "\t",
-        ]
-        var result = ""
-        result.reserveCapacity(path.utf8.count)
-        for character in path {
-            if sensitive.contains(character) {
-                result.append("\\")
-            }
-            result.append(character)
-        }
-        return result
     }
 }

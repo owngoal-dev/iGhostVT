@@ -162,13 +162,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         fatalError("init(coder:) has not been implemented")
     }
 
-    #if targetEnvironment(macCatalyst)
-        override func becomeKey() {
-            super.becomeKey()
-            interface.didBecomeKey.send()
-        }
-    #endif
-
     static func requestNewWindow() {
         guard UIApplication.shared.supportsMultipleScenes else { return }
         UIApplication.shared.requestSceneSessionActivation(
