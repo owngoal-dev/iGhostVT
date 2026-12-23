@@ -346,7 +346,7 @@ final class MacLaunchAgent: ObservableObject {
             // Unauthenticated notify: confirm the bundle on disk actually changed before exiting.
             guard isInApplications, bundleOnDiskIsAnotherBuild else { return false }
             UpdateNotice.shared.isRelaunching = true
-            RemoteTabLedger.save(ShortcutBridge.tabManagers())
+            RemoteTabLedger.save()
             // Flush defaults before `exit(0)` bypasses normal shutdown.
             CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
             return true

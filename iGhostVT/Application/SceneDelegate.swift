@@ -228,6 +228,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_: UIScene) {
         guard !isDiscarded else { return }
-        RemoteTabLedger.save(ShortcutBridge.tabManagers())
+        RemoteTabLedger.save()
     }
 }

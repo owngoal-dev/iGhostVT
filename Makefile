@@ -422,6 +422,11 @@ harness:
 		-o "$$harness_dir/tab-drop" && \
 	"$$harness_dir/tab-drop" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Remote/RemoteTabRecord.swift" \
+		"$(ROOT_DIR)/Tests/RemoteTabRecord/main.swift" \
+		-o "$$harness_dir/remote-tab-record" && \
+	"$$harness_dir/remote-tab-record" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
 		-o "$$harness_dir/link-doubt" && \

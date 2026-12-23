@@ -29,10 +29,12 @@ final class RemoteSessionCatalog: ObservableObject {
         if outcomes[hostID]?.answered == true, reachable || isSettling {
             return .listed(sessions[hostID] ?? [])
         }
-        if asking[hostID] != nil || isSettling {
+        if isSettling {
             return .loading
         }
         guard reachable else { return .unreachable }
+        // Not `.loading` whenever it is asked again: a list on screen would
+        // change its mind about a device that is off at every poll.
         return outcomes[hostID] == nil ? .loading : .notResponding
     }
 
@@ -116,7 +118,25 @@ final class RemoteSessionCatalog: ObservableObject {
         ) { _ in
             MainActor.assumeIsolated { RemoteSessionCatalog.shared.pause() }
         })
+        observers.append(center.addObserver(
+            forName: NetworkPathWatcher.pathDidChange,
+            object: nil,
+            queue: .main,
+        ) { note in
+            guard note.userInfo?[NetworkPathWatcher.isSatisfiedKey] as? Bool ?? true else { return }
+            MainActor.assumeIsolated { RemoteSessionCatalog.shared.networkChanged() }
+        })
         resume()
+    }
+
+    /// Asked before there was a network, or over another one, a device would
+    /// stay out of reach until the next poll.
+    private func networkChanged() {
+        guard poll != nil else { return }
+        Task {
+            await RemoteHostDirectory.shared.refreshRelay(force: true)
+            await refresh()
+        }
     }
 
     private func resume() {

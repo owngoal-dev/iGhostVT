@@ -496,7 +496,9 @@ final class TerminalTab: ObservableObject, Identifiable {
         if attributes.sessionID != id {
             attributes.sessionID = id
         }
-        if !isRemote {
+        if isRemote {
+            RemoteTabLedger.noteChange()
+        } else {
             DaemonSessionDirectory.shared.refresh()
         }
     }
