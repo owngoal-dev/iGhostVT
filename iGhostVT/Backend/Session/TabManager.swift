@@ -98,12 +98,14 @@ final class TabManager: ObservableObject {
         owesRemoteTabs = claimed == nil
         guard let claimed, !claimed.entries.isEmpty else { return }
         AppLog.info(.tabs, "reopening \(claimed.entries.count) remote terminal(s) left open")
-        let restored = claimed.entries.map { entry in
-            let tab = makeTab(resume: entry.sessionID, remoteHostID: entry.hostID)
-            tab.store.takesOverOnFirstConnect = true
-            return tab
+        let restored = claimed.entries.map { makeTab(resume: $0.sessionID, remoteHostID: $0.hostID) }
+        let front = claimed.activeIndex.map { restored[$0] } ?? restored.last
+        // Only the terminal about to be looked at may be taken from another device. The host already gives this device
+        // back what its own last connection still holds (`RemoteClient.stamped`), so the others wait only on someone else.
+        if activeTabID == nil {
+            front?.store.takesOverOnFirstConnect = true
         }
-        adoptBatch(restored, activating: claimed.activeIndex.map { restored[$0] })
+        adoptBatch(restored, activating: front)
     }
 
     private var owedFreshTabIsUnasked: Bool?
