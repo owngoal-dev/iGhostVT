@@ -8,7 +8,7 @@ final class RemoteSessionCatalog: ObservableObject {
 
     @Published private(set) var sessions: [String: [XPCDaemonTransport.SessionSummary]] = [:]
     @Published private(set) var outcomes: [String: Outcome] = [:]
-    /// Brief grace window on foregrounding while Bonjour and relay discovery complete.
+    /// Brief grace window at launch, and on coming back after a while, while Bonjour and relay discovery complete.
     @Published private(set) var isSettling = true
 
     struct Outcome: Equatable {
@@ -69,6 +69,7 @@ final class RemoteSessionCatalog: ObservableObject {
     private static let settleDelay: UInt64 = 8_000_000_000
 
     private var poll: Task<Void, Never>?
+    private var pausedAt: Date?
     private var observers: [NSObjectProtocol] = []
     private var subscriptions: Set<AnyCancellable> = []
     private static let interval: UInt64 = 30_000_000_000
@@ -141,12 +142,10 @@ final class RemoteSessionCatalog: ObservableObject {
 
     private func resume() {
         guard poll == nil else { return }
-        isSettling = true
-        settleTimer?.cancel()
-        settleTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.settleDelay)
-            guard !Task.isCancelled else { return }
-            self?.isSettling = false
+        // Back within one poll, what is known of a device is as good as it was: one that is off stays Not Responding.
+        let away = pausedAt.map { Date().timeIntervalSince($0) } ?? 0
+        if isSettling || away > TimeInterval(Self.interval / NSEC_PER_SEC) {
+            settle()
         }
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -156,9 +155,20 @@ final class RemoteSessionCatalog: ObservableObject {
         }
     }
 
+    private func settle() {
+        isSettling = true
+        settleTimer?.cancel()
+        settleTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.settleDelay)
+            guard !Task.isCancelled else { return }
+            self?.isSettling = false
+        }
+    }
+
     private func pause() {
         poll?.cancel()
         poll = nil
+        pausedAt = Date()
     }
 
     /// Asks every paired device worth offering, all at once.
