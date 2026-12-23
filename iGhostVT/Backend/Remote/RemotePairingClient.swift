@@ -103,7 +103,7 @@ private final class PairingSession: @unchecked Sendable {
     private let frames: RemoteFrameConnection
     private var waiting: [UInt64: CheckedContinuation<xpc_object_t, Error>] = [:]
     private var nextTag: UInt64 = 1
-    private var closedReason: String?
+    private var isClosed = false
 
     init(endpoint: NWEndpoint, hostID: String) {
         let parameters = RemoteTLS.parameters(
@@ -116,9 +116,9 @@ private final class PairingSession: @unchecked Sendable {
             guard let self, header.kind == .reply else { return }
             waiting.removeValue(forKey: header.tag)?.resume(returning: object)
         }
-        frames.onClosed = { [weak self] reason in
+        frames.onClosed = { [weak self] _ in
             guard let self else { return }
-            closedReason = reason
+            isClosed = true
             let pending = waiting
             waiting.removeAll()
             for continuation in pending.values {
@@ -134,7 +134,7 @@ private final class PairingSession: @unchecked Sendable {
         let box = XPCBox(message)
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
-                guard closedReason == nil else {
+                guard !isClosed else {
                     continuation.resume(throwing: RemotePairingClient.Failure.unreachable)
                     return
                 }

@@ -30,10 +30,6 @@ final class RemoteSupervisor {
         logPrefix: "remote access",
     )
 
-    static var flagPath: String {
-        flag.path
-    }
-
     var isEnabled: Bool {
         Self.flag.isEnabled
     }

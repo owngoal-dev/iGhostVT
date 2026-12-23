@@ -3,7 +3,6 @@ import Dispatch
 
 /// Confined boolean switch backed by the presence of a file in a root/user-private directory.
 struct FlagFile {
-    let path: String
     private let directoryPath: String?
     private let name: String
     private let logPrefix: String
@@ -12,9 +11,9 @@ struct FlagFile {
         #if os(macOS)
             let log = iGhostVTProtocol.daemonLogPath
             let directory = String(log[..<(log.lastIndex(of: "/") ?? log.startIndex)])
-            path = "\(directory)/\(macName)"
+            let path = "\(directory)/\(macName)"
         #else
-            path = RuntimeEnvironment.resolve(RuntimeEnvironment.bootstrapPath(devicePath))
+            let path = RuntimeEnvironment.resolve(RuntimeEnvironment.bootstrapPath(devicePath))
         #endif
         let parts = ConfinedFile.split(path)
         directoryPath = parts?.directory

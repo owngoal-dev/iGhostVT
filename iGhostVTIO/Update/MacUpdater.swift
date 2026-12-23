@@ -255,12 +255,8 @@ final class MacUpdater: @unchecked Sendable {
         // MARK: - Check
 
         private func check() {
-            let team = Self.installedTeam()
-            guard case .success = team else {
-                if case let .failure(failure) = team {
-                    set(.unsupported, message: failure.message)
-                }
-                return
+            if case let .failure(failure) = Self.installedTeam() {
+                return set(.unsupported, message: failure.message)
             }
             let found: Release
             do {
@@ -465,7 +461,7 @@ final class MacUpdater: @unchecked Sendable {
             else {
                 throw Failure("The download is not iGhostVT \(version).")
             }
-            let developerID = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(team)\""
+            let developerID = developerIDRequirement(team: team)
             try validate(path, requirement: "\(developerID) and identifier \"\(bundleIdentifier)\" and notarized", team: team)
             for helper in helperExecutables {
                 let helperPath = path + "/Contents/MacOS/" + helper

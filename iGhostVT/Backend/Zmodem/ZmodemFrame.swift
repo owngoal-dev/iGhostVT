@@ -194,7 +194,6 @@ final class ZmodemParser {
         case gotZDLE
         case hexBody
         case binBody
-        case bin32Body
         case subpacket
         case subpacketCRC
     }
@@ -204,7 +203,6 @@ final class ZmodemParser {
 
     private var hexNibbles: [UInt8] = []
     private var headerBytes: [UInt8] = []
-    private var headerNeeded = 0
     private var headerCRC32 = false
 
     private var escaped = false
@@ -213,7 +211,6 @@ final class ZmodemParser {
     private var subpacketCRC32 = false
     private var subpacketEnd: ZSubpacketEnd = .end
     private var crcBytes: [UInt8] = []
-    private var crcNeeded = 0
 
     func feed(_ data: [UInt8]) {
         for byte in data {
@@ -236,7 +233,7 @@ final class ZmodemParser {
         // where a real one would have been escaped.
         if !escaped, byte == 0x11 || byte == 0x13 || byte == 0x91 || byte == 0x93 {
             switch state {
-            case .binBody, .bin32Body, .subpacket, .subpacketCRC:
+            case .binBody, .subpacket, .subpacketCRC:
                 return
             default:
                 break
@@ -251,7 +248,7 @@ final class ZmodemParser {
             consumeGotZDLE(byte)
         case .hexBody:
             consumeHex(byte)
-        case .binBody, .bin32Body:
+        case .binBody:
             consumeHeaderBody(byte)
         case .subpacket:
             consumeSubpacket(byte)
@@ -312,9 +309,8 @@ final class ZmodemParser {
     private func beginHeader(crc32: Bool) {
         headerCRC32 = crc32
         headerBytes.removeAll(keepingCapacity: true)
-        headerNeeded = 5 + (crc32 ? 4 : 2)
         escaped = false
-        state = crc32 ? .bin32Body : .binBody
+        state = .binBody
     }
 
     private func consumeHex(_ byte: UInt8) {
@@ -357,7 +353,7 @@ final class ZmodemParser {
             return
         }
         headerBytes.append(decoded.value)
-        if headerBytes.count == headerNeeded {
+        if headerBytes.count == 5 + (headerCRC32 ? 4 : 2) {
             finishBinaryHeader()
         }
     }
@@ -409,7 +405,6 @@ final class ZmodemParser {
         if let end = decoded.terminator {
             subpacketEnd = end
             crcBytes.removeAll(keepingCapacity: true)
-            crcNeeded = subpacketCRC32 ? 4 : 2
             escaped = false
             state = .subpacketCRC
             return
@@ -425,7 +420,7 @@ final class ZmodemParser {
             return
         }
         crcBytes.append(decoded.value)
-        guard crcBytes.count == crcNeeded else { return }
+        guard crcBytes.count == (subpacketCRC32 ? 4 : 2) else { return }
         let ok = Self.verifyCRC(subpacketData + [subpacketEnd.rawValue], against: crcBytes[...], crc32: subpacketCRC32)
         if ok {
             onEvent(.data(bytes: subpacketData, end: subpacketEnd))

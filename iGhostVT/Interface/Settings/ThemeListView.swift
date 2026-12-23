@@ -11,11 +11,7 @@ enum ThemeSlot {
     case light
     case dark
 
-    var title: LocalizedStringKey {
-        self == .light ? "Light Theme" : "Dark Theme"
-    }
-
-    var localizedTitle: String {
+    var title: String {
         self == .light ? String(localized: "Light Theme") : String(localized: "Dark Theme")
     }
 

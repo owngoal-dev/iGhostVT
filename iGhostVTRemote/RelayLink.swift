@@ -120,11 +120,7 @@ final class RelayLink: @unchecked Sendable {
         if let powerObserver {
             NotificationCenter.default.removeObserver(powerObserver)
         }
-        heartbeat?.cancel()
-        heartbeat = nil
-        control?.close()
-        control = nil
-        dropParkedLegs()
+        closeRegistration()
     }
 
     /// Registers again — the host's name changed and the relay's list
@@ -138,10 +134,7 @@ final class RelayLink: @unchecked Sendable {
     // MARK: - Registration
 
     private func connect() {
-        control?.close()
-        heartbeat?.cancel()
-        heartbeat = nil
-        dropParkedLegs()
+        closeRegistration()
         generation += 1
         let generation = generation
         state = .connecting
@@ -258,11 +251,7 @@ final class RelayLink: @unchecked Sendable {
 
     private func failed(_ error: RelayError) {
         guard !isStopped else { return }
-        control?.close()
-        control = nil
-        heartbeat?.cancel()
-        heartbeat = nil
-        dropParkedLegs()
+        closeRegistration()
         switch error {
         case let .version(relay):
             RemoteLog.log("relay speaks protocol \(relay), this host \(RelayControl.protocolVersion)")
@@ -299,13 +288,19 @@ final class RelayLink: @unchecked Sendable {
 
     private func stopRetrying(_ state: RelayState, _ message: String) {
         generation += 1
+        closeRegistration()
+        self.state = state
+        self.message = message
+    }
+
+    /// Closing a control connection still being opened answers its `start`
+    /// at once, so `generation` decides whether that comes back to `failed`.
+    private func closeRegistration() {
         control?.close()
         control = nil
         heartbeat?.cancel()
         heartbeat = nil
         dropParkedLegs()
-        self.state = state
-        self.message = message
     }
 
     /// Another network: the control connection most likely died with the

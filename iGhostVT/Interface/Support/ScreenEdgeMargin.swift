@@ -14,17 +14,6 @@ extension View {
     }
 }
 
-enum HomeIndicator {
-    /// Measured height of the iPhone Home indicator zone above the screen's bottom edge.
-    static let zone: CGFloat = 13
-
-    /// Negative offset into the bottom safe area to sit `gap` above the Home indicator on Face ID iPhones.
-    static func margin(gap: CGFloat, safeArea: CGFloat, isPhone: Bool) -> CGFloat? {
-        guard isPhone, safeArea > 0 else { return nil }
-        return zone + gap - safeArea
-    }
-}
-
 private struct BottomScreenMargin: ViewModifier {
     let padding: CGFloat
     let minimum: CGFloat
@@ -48,15 +37,13 @@ private struct BottomScreenMargin: ViewModifier {
     }
 
     #if !targetEnvironment(macCatalyst)
+        /// Measured height of the iPhone Home indicator zone above the screen's bottom edge.
+        private static let homeIndicatorZone: CGFloat = 13
+
         private var bottom: CGFloat {
-            if let aboveHomeIndicator,
-               let margin = HomeIndicator.margin(
-                   gap: aboveHomeIndicator,
-                   safeArea: safeArea,
-                   isPhone: UIDevice.current.userInterfaceIdiom == .phone,
-               )
-            {
-                return margin
+            // Negative offset into the bottom safe area to sit just above the Home indicator on Face ID iPhones.
+            if let aboveHomeIndicator, safeArea > 0, UIDevice.current.userInterfaceIdiom == .phone {
+                return Self.homeIndicatorZone + aboveHomeIndicator - safeArea
             }
             return max(padding, minimum - safeArea)
         }

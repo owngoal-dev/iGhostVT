@@ -34,12 +34,11 @@ final class HostUpdateBatch: ObservableObject {
     private var asking = 0
     /// Retained here because the alert queue only holds a weak reference while waiting for another alert.
     private var confirmation: AlertViewController?
-    private var observer: NSObjectProtocol?
 
     private init() {
         // A device forgotten mid-run takes its row away; its phase goes too,
         // so nothing stays busy for a row that is not there.
-        observer = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: PairedRemoteHostStore.didChange,
             object: nil,
             queue: .main,

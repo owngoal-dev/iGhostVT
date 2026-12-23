@@ -63,7 +63,6 @@ final class RemoteDaemonClient: DaemonRequester {
     private var relayStarted = false
     private var browseOver = false
     private var connectDone: DispatchSemaphore?
-    private var connectFailed = false
 
     private init(host: PairedRemoteHost) {
         self.host = host
@@ -95,7 +94,7 @@ final class RemoteDaemonClient: DaemonRequester {
         }
         let answered = done.wait(timeout: .now() + Self.connectTimeout) == .success
         let failures = queue.sync { () -> [String]? in
-            guard answered, !connectFailed, frames != nil else {
+            guard answered, frames != nil else {
                 connectDone = nil
                 stopTrying()
                 return self.failures
@@ -225,7 +224,6 @@ final class RemoteDaemonClient: DaemonRequester {
         guard frames == nil, let done = connectDone, attempts.isEmpty, browseOver,
               relay == nil || relayStarted
         else { return }
-        connectFailed = true
         connectDone = nil
         done.signal()
     }

@@ -231,7 +231,14 @@ struct TabStripBar: View {
 
     private func dropLiftedChip() {
         guard let chipDrag, let tab = liftedTab else { return }
-        drop(tab, at: chipDrag.destination)
+        switch chipDrag.destination {
+        case .strip:
+            return
+        case .newWindow:
+            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
+        case let .window(target):
+            TabWindowMove.merge(tab, from: tabManager, into: target)
+        }
     }
 
     #if targetEnvironment(macCatalyst)
@@ -288,17 +295,6 @@ struct TabStripBar: View {
             return .newWindow
         }
         return .strip
-    }
-
-    private func drop(_ tab: TerminalTab, at destination: ChipDestination) {
-        switch destination {
-        case .strip:
-            return
-        case .newWindow:
-            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
-        case let .window(target):
-            TabWindowMove.merge(tab, from: tabManager, into: target)
-        }
     }
 
     private func settleChipDrag(scroller: ScrollViewProxy) {

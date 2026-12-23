@@ -10,13 +10,12 @@ final class DropConnection {
 
     /// What the relay said about itself when it admitted this session.
     struct Welcome {
-        var ttl: TimeInterval
         var fileByteLimit: Int64
         var totalByteLimit: Int64
     }
 
     private let fd: Int32
-    private(set) var welcome = Welcome(ttl: 0, fileByteLimit: 0, totalByteLimit: 0)
+    private(set) var welcome = Welcome(fileByteLimit: 0, totalByteLimit: 0)
 
     private init(fd: Int32) {
         self.fd = fd
@@ -59,7 +58,6 @@ final class DropConnection {
             }
         }
         connection.welcome = Welcome(
-            ttl: TimeInterval(answer["ttl"] as? Int ?? 0),
             fileByteLimit: (answer["fileBytes"] as? NSNumber)?.int64Value ?? 0,
             totalByteLimit: (answer["totalBytes"] as? NSNumber)?.int64Value ?? 0,
         )

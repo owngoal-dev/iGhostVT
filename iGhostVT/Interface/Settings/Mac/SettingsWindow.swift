@@ -52,7 +52,6 @@ import UIKit
     @objc(SettingsSceneDelegate)
     final class SettingsSceneDelegate: UIResponder, UIWindowSceneDelegate, NSToolbarDelegate {
         var window: UIWindow?
-        private weak var windowScene: UIWindowScene?
         private let container = SettingsContainerController()
         private var pane: MacSettingsPane = .general
 
@@ -75,7 +74,6 @@ import UIKit
                 }
                 return
             }
-            self.windowScene = windowScene
             if let stored = UserDefaults.standard.string(forKey: Self.selectedPaneKey),
                let pane = MacSettingsPane(rawValue: stored)
             {
@@ -124,8 +122,8 @@ import UIKit
         fileprivate func show(_ pane: MacSettingsPane) {
             self.pane = pane
             UserDefaults.standard.set(pane.rawValue, forKey: Self.selectedPaneKey)
-            windowScene?.title = pane.title
-            windowScene?.titlebar?.toolbar?.selectedItemIdentifier = Self.identifier(of: pane)
+            window?.windowScene?.title = pane.title
+            window?.windowScene?.titlebar?.toolbar?.selectedItemIdentifier = Self.identifier(of: pane)
             container.show(pane)
         }
 
@@ -146,7 +144,7 @@ import UIKit
 
         private func applyFit() {
             guard let window,
-                  let restrictions = windowScene?.sizeRestrictions,
+                  let restrictions = window.windowScene?.sizeRestrictions,
                   let height = container.paneHeight
             else { return }
             let size = CGSize(

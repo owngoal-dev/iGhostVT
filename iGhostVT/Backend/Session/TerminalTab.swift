@@ -56,7 +56,11 @@ final class TerminalTab: ObservableObject, Identifiable {
     private var fontOffsetObservation: AnyCancellable?
     private var titleSyncObservation: AnyCancellable?
 
-    let remoteHostID: String?
+    private let endpoint: DaemonEndpoint
+
+    var remoteHostID: String? {
+        endpoint.remoteHostID
+    }
 
     var isRemote: Bool {
         remoteHostID != nil
@@ -89,8 +93,8 @@ final class TerminalTab: ObservableObject, Identifiable {
         let daemonSession = DaemonSessionBox(id: resumeDaemonSessionID, closesIfGone: closesIfSessionIsGone)
         self.daemonSession = daemonSession
         let outputPosition = SessionOutputPosition()
-        self.remoteHostID = remoteHostID
         let endpoint: DaemonEndpoint = remoteHostID.map { .remote(hostID: $0) } ?? .local
+        self.endpoint = endpoint
         let customConfiguration = GhosttyAppConfiguration.customConfiguration
         self.customConfiguration = customConfiguration
         let state = TerminalViewState(
@@ -385,7 +389,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     }
 
     var remoteHostName: String? {
-        remoteHostID.flatMap { PairedRemoteHostStore.host(id: $0)?.displayName }
+        endpoint.remoteHostName
     }
 
     var reportedTitle: String {
@@ -456,7 +460,6 @@ final class TerminalTab: ObservableObject, Identifiable {
 
     func close() {
         let transport = store.activeTransport as? XPCDaemonTransport
-        let endpoint: DaemonEndpoint = remoteHostID.map { .remote(hostID: $0) } ?? .local
         if let transport {
             transport.closeSession()
         } else if let id = daemonSession.id {

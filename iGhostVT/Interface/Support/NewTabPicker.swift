@@ -11,7 +11,7 @@
     struct NewTabPicker: View {
         @ObservedObject var tabManager: TabManager
         let dismiss: () -> Void
-        var onOpen: () -> Void = {}
+        let onOpen: () -> Void
 
         @ObservedObject private var recents = RecentDirectoryStore.shared
         @ObservedObject private var remoteHosts = RemoteHostDirectory.shared
@@ -30,9 +30,9 @@
 
         init(
             tabManager: TabManager,
-            scope: NewTabPickerContent.Scope = .all,
+            scope: NewTabPickerContent.Scope,
             dismiss: @escaping () -> Void,
-            onOpen: @escaping () -> Void = {},
+            onOpen: @escaping () -> Void,
         ) {
             self.tabManager = tabManager
             self.dismiss = dismiss
@@ -43,6 +43,9 @@
         private static let scopeColumnWidth: CGFloat = 240
         private static let resultColumnWidth: CGFloat = 420
         private static let listHeights: ClosedRange<CGFloat> = 120 ... 400
+        private static let searchRowHeight: CGFloat = 44
+        fileprivate static let rowHeight: CGFloat = 32
+        fileprivate static let rowSpacing: CGFloat = 2
 
         var body: some View {
             let choices = NewTabDirectoryChoices(tabManager: tabManager)
@@ -74,7 +77,7 @@
                     )
                 }
                 .padding(.horizontal, DS.Padding.l)
-                .frame(height: 44)
+                .frame(height: Self.searchRowHeight)
 
                 Divider()
 
@@ -89,7 +92,11 @@
                 }
             }
             // Keep height stable from resting content so switching scopes or filtering never resizes the popover.
-            .frame(height: 45 + min(max(content.restingListHeight, Self.listHeights.lowerBound), Self.listHeights.upperBound))
+            // The 1 is the divider under the search row.
+            .frame(
+                height: Self.searchRowHeight + 1
+                    + min(max(content.restingListHeight, Self.listHeights.lowerBound), Self.listHeights.upperBound),
+            )
             .onAppear { NewTabMenuElements.askRemoteDevices() }
         }
 
@@ -98,7 +105,7 @@
         private func scopeColumn(_ scopes: [NewTabPickerContent.ScopeItem], selected: NewTabPickerContent.Scope) -> some View {
             // Hide indicators so permanent mouse scrollbars don't overlap trailing session counts.
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
                     ForEach(scopes) { item in
                         if item.startsDevices {
                             NewTabPickerHeader(title: String(localized: "Other Devices"))
@@ -120,7 +127,7 @@
         private func resultColumn(_ pane: NewTabPickerContent.Pane, highlighted: NewTabPickerContent.Row?) -> some View {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Self.rowSpacing) {
                         ForEach(pane.sections) { section in
                             if let title = section.title {
                                 NewTabPickerHeader(title: title)
@@ -257,7 +264,7 @@
         }
 
         var restingListHeight: CGFloat {
-            let row: CGFloat = 34
+            let row = NewTabPicker.rowHeight + NewTabPicker.rowSpacing
             let header: CGFloat = 36
             let padding = DS.Padding.s * 2
             let scopes = scopes
@@ -687,7 +694,17 @@
                     dismiss: { isPresented.wrappedValue = false },
                     onOpen: onOpen,
                 )
-                .keepsNewTabPopover()
+                .keepsPopover()
+            }
+        }
+
+        /// Keeps a popover a popover: a narrow window or sheet reads as compact, and a compact popover becomes a sheet.
+        @ViewBuilder
+        func keepsPopover() -> some View {
+            if #available(macCatalyst 16.4, *) {
+                presentationCompactAdaptation(.popover)
+            } else {
+                self
             }
         }
     }
@@ -696,19 +713,9 @@
         func pickerRowChrome(isSelected: Bool) -> some View {
             let shape = RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
             return padding(.horizontal, DS.Padding.m)
-                .frame(height: 32)
+                .frame(height: NewTabPicker.rowHeight)
                 .background(shape.fill(isSelected ? Color.primary.opacity(0.12) : Color.clear))
                 .contentShape(shape)
-        }
-
-        // Prevent narrow Catalyst windows from collapsing the popover into a sheet.
-        @ViewBuilder
-        func keepsNewTabPopover() -> some View {
-            if #available(macCatalyst 16.4, *) {
-                presentationCompactAdaptation(.popover)
-            } else {
-                self
-            }
         }
     }
 #endif

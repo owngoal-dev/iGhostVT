@@ -24,7 +24,7 @@ enum CLIError: Error {
     case remoteAccessOff
     case remoteAccessStuck(String?)
     case pairingClosed
-    case relayStoreFailed(String)
+    case storeFailed(String)
     case relayUnsupported
     case remoteAsRoot
     case noPairedHosts
@@ -35,7 +35,6 @@ enum CLIError: Error {
     case hostTimedOut(String)
     case hostLost(String)
     case hostVersion(String, String)
-    case hostStoreFailed(String)
     case pairingFailed(String)
     /// The drop zone cannot be used: no relay, an older one, a refusal.
     case dropUnavailable(String)
@@ -49,8 +48,8 @@ enum CLIError: Error {
         case .hostUnreachable, .hostTimedOut, .hostLost, .hostVersion: 69
         case .runAsRoot, .remoteAsRoot: 77
         case .noPairedHosts, .hostNotPaired, .hostAmbiguous, .hostNotFound: 64
-        case .refused, .sessionLingered, .remoteAccessOff, .remoteAccessStuck, .pairingClosed, .relayStoreFailed: 1
-        case .hostStoreFailed, .pairingFailed, .dropFailed, .sessionsNotKept: 1
+        case .refused, .sessionLingered, .remoteAccessOff, .remoteAccessStuck, .pairingClosed, .storeFailed: 1
+        case .pairingFailed, .dropFailed, .sessionsNotKept: 1
         case .dropUnavailable: 69
         }
     }
@@ -94,7 +93,7 @@ enum CLIError: Error {
             return "Remote access did not start in time. Try again."
         case .pairingClosed:
             return "The pairing window closed before a device paired."
-        case let .relayStoreFailed(path):
+        case let .storeFailed(path):
             return "Unable to write \(path)."
         case .relayUnsupported:
             return "On this device, import the relay file in iGhostVT Settings ▸ Remote Access."
@@ -121,8 +120,6 @@ enum CLIError: Error {
         case let .hostVersion(name, theirs):
             let line = theirs.isEmpty ? "an older iGhostVT" : "iGhostVT \(RemoteAccess.lineDescription(theirs))"
             return "\(name) runs \(line), and this device runs \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both to the same version."
-        case let .hostStoreFailed(path):
-            return "Unable to write \(path)."
         case let .pairingFailed(message), let .dropUnavailable(message), let .dropFailed(message),
              let .sessionsNotKept(message):
             return message

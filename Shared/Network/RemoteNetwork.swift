@@ -27,13 +27,17 @@ enum RemoteNetwork {
         case let .ipv4(address):
             return "\(address)"
         case let .ipv6(address):
-            let bytes = [UInt8](address.rawValue)
-            guard bytes.count == 16, bytes[0 ..< 10].allSatisfy({ $0 == 0 }), bytes[10] == 0xFF, bytes[11] == 0xFF
-            else { return nil }
-            return bytes[12 ..< 16].map(String.init).joined(separator: ".")
+            return mappedIPv4([UInt8](address.rawValue))?.map(String.init).joined(separator: ".")
         default:
             return nil
         }
+    }
+
+    /// The IPv4 address inside an IPv4-mapped IPv6 one (`::ffff:a.b.c.d`);
+    /// nil for any other.
+    private static func mappedIPv4(_ bytes: [UInt8]) -> [UInt8]? {
+        guard bytes[0 ..< 10].allSatisfy({ $0 == 0 }), bytes[10] == 0xFF, bytes[11] == 0xFF else { return nil }
+        return Array(bytes[12 ..< 16])
     }
 
     /// Prohibits cellular and VPN/proxy tunnels (`.other`) for Bonjour or local-network endpoints so LAN traffic stays direct; leaves relays unrestricted.
@@ -57,9 +61,8 @@ enum RemoteNetwork {
             return isLocal(ipv4: [UInt8](address.rawValue))
         case let .ipv6(address):
             let bytes = [UInt8](address.rawValue)
-            guard bytes.count == 16 else { return false }
-            if bytes[0 ..< 10].allSatisfy({ $0 == 0 }), bytes[10] == 0xFF, bytes[11] == 0xFF {
-                return isLocal(ipv4: Array(bytes[12 ..< 16]))
+            if let ipv4 = mappedIPv4(bytes) {
+                return isLocal(ipv4: ipv4)
             }
             if bytes[0 ..< 15].allSatisfy({ $0 == 0 }), bytes[15] == 1 {
                 return true
@@ -118,9 +121,7 @@ enum RemoteNetwork {
             }
             // A link-local entry's prefix matches every link-local peer;
             // those were decided already, and it says nothing of a global one.
-            guard own.count == 16, mask.count == 16, !(own[0] == 0xFE && own[1] & 0xC0 == 0x80),
-                  mask.contains(where: { $0 != 0 })
-            else { continue }
+            guard !(own[0] == 0xFE && own[1] & 0xC0 == 0x80), mask.contains(where: { $0 != 0 }) else { continue }
             if (0 ..< 16).allSatisfy({ own[$0] & mask[$0] == bytes[$0] & mask[$0] }) {
                 return true
             }
@@ -129,7 +130,6 @@ enum RemoteNetwork {
     }
 
     private static func isLocal(ipv4 bytes: [UInt8]) -> Bool {
-        guard bytes.count == 4 else { return false }
         switch (bytes[0], bytes[1]) {
         case (10, _), (127, _), (192, 168), (169, 254): return true
         case (172, 16 ... 31): return true

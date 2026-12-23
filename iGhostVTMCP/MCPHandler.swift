@@ -89,7 +89,7 @@ final class MCPHandler {
             switch name {
             case "shell_exec":
                 guard let command = args["command"] as? String, !command.isEmpty else {
-                    throw MCPBackendError.invalidArgument("command is required")
+                    throw MCPBackendError.refused("command is required")
                 }
                 let result = try backend.execCommand(
                     command: command,
@@ -136,7 +136,7 @@ final class MCPHandler {
 
             case "session_send":
                 guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.invalidArgument("session_id is required")
+                    throw MCPBackendError.refused("session_id is required")
                 }
                 try backend.sendInput(
                     sessionID: sid,
@@ -148,14 +148,14 @@ final class MCPHandler {
 
             case "session_read":
                 guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.invalidArgument("session_id is required")
+                    throw MCPBackendError.refused("session_id is required")
                 }
                 let full = (args["full"] as? Bool) ?? false
                 text = try backend.readSession(sessionID: sid, full: full, allowAll: allowAllSessions)
 
             case "session_close":
                 guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.invalidArgument("session_id is required")
+                    throw MCPBackendError.refused("session_id is required")
                 }
                 try backend.closeSession(sessionID: sid, allowAll: allowAllSessions)
                 text = Self.prettyJSON(["closed": true, "session_id": sid])

@@ -152,7 +152,7 @@ func (s *Server) applyEndpointLocked(endpoint, how string) error {
 	}
 
 	config, err := dir.LoadConfig()
-	matched := err == nil && config != nil && store.Matches(config, relay)
+	matched := store.Matches(config, relay)
 	var endpointWarning string
 	if matched && (config.Endpoint != endpoint || config.Name != name) {
 		if config.Endpoint != endpoint {

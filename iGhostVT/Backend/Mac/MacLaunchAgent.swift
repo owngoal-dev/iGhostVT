@@ -231,7 +231,7 @@ final class MacLaunchAgent: ObservableObject {
                     return true
                 case .underWay:
                     hasReloaded = true
-                    guard await heldSessionCountOnceHelperAnswers(within: 10) != nil else {
+                    guard await helperAnswers(within: 10) else {
                         AppLog.warning(.app, "launch agent: the helper did not answer after taking the installed binaries")
                         return false
                     }
@@ -253,15 +253,15 @@ final class MacLaunchAgent: ObservableObject {
             }
         }
 
-        private static func heldSessionCountOnceHelperAnswers(within seconds: TimeInterval) async -> Int? {
+        private static func helperAnswers(within seconds: TimeInterval) async -> Bool {
             let deadline = Date().addingTimeInterval(seconds)
             while Date() < deadline {
-                if let count = await heldSessionCount(timeout: 3) {
-                    return count
+                if await heldSessionCount(timeout: 3) != nil {
+                    return true
                 }
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            return nil
+            return false
         }
 
         private static var registrationFailure: String {

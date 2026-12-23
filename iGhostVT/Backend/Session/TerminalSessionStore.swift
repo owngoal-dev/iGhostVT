@@ -418,9 +418,7 @@ final class TerminalSessionStore: ObservableObject {
                     paths.append(nil)
                 } catch {
                     AppLog.error(.drop, "upload of \(file.lastPathComponent) failed: \(error)")
-                    await MainActor.run { [weak self] in
-                        self?.finishUpload(.failed(error.localizedDescription))
-                    }
+                    self?.finishUpload(.failed(error.localizedDescription))
                     return paths + Array(repeating: nil, count: files.count - paths.count)
                 }
                 base += size

@@ -66,7 +66,6 @@ struct RelayHostEntry: Equatable, Sendable {
 final class RelayControlConnection: @unchecked Sendable {
     let connection: NWConnection
     let queue: DispatchQueue
-    private var isStarted = false
     private var isClosed = false
     private var onReady: (@Sendable (Result<Void, RelayError>) -> Void)?
     /// How many legs the relay lets one host park, from its hello: 0 until
@@ -81,8 +80,6 @@ final class RelayControlConnection: @unchecked Sendable {
     /// Connects and writes the magic and version; `ready` once that is
     /// queued, or with why the relay could not be reached.
     func start(_ ready: @escaping @Sendable (Result<Void, RelayError>) -> Void) {
-        guard !isStarted else { return }
-        isStarted = true
         onReady = ready
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }

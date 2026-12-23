@@ -373,15 +373,8 @@ final class ZmodemEngine: @unchecked Sendable {
             teardown(notify: true)
             return
         }
-        let confirmation = info.map {
-            ZmodemTransferInfo(
-                direction: $0.direction,
-                name: $0.name,
-                transferred: $0.transferred,
-                total: $0.total,
-                phase: ok ? .done : .cancelled,
-            )
-        }
+        var confirmation = info
+        confirmation?.phase = ok ? .done : .cancelled
         teardown(notify: false)
         guard let confirmation else {
             self.onState(nil)

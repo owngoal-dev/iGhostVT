@@ -201,14 +201,9 @@ final class TerminalSearch: ObservableObject {
         pacer.searched(query)
         needle = query
         FindHistory.shared.add(needle)
-        guard !needle.isEmpty else {
+        if needle.isEmpty {
             clearResults()
-            if isSurfaceActive {
-                startSearch()
-            }
-            return
-        }
-        if let direction {
+        } else if let direction {
             awaitSelection(direction)
         } else {
             pendingSelection = nil

@@ -92,23 +92,19 @@ func isPublic(a netip.Addr) bool {
 // Default is the production pair, Cloudflare first.
 func Default() []Source {
 	return []Source{
-		Cloudflare("https://1.1.1.1/cdn-cgi/trace", nil),
+		Cloudflare("https://1.1.1.1/cdn-cgi/trace"),
 		Google("ns1.google.com", "o-o.myaddr.l.google.com", nil),
 	}
 }
 
-// Cloudflare reads the `ip=` line of a `/cdn-cgi/trace` page. client nil
-// means a plain client; tests pass their own.
-func Cloudflare(url string, client *http.Client) Source {
-	if client == nil {
-		client = &http.Client{}
-	}
+// Cloudflare reads the `ip=` line of a `/cdn-cgi/trace` page.
+func Cloudflare(url string) Source {
 	return Source{Name: "Cloudflare", Lookup: func(ctx context.Context) (netip.Addr, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return netip.Addr{}, err
 		}
-		resp, err := client.Do(req)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return netip.Addr{}, err
 		}

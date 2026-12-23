@@ -1352,10 +1352,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     private func dropReplacement() {
         guard let replacement else { return }
-        self.replacement = nil
-        isReplacementReady = false
-        isReplacementAnUpgrade = false
-        replacement.standbyObserver = nil
+        _ = takeReplacement()
         replacement.finish(lost: false)
     }
 

@@ -22,6 +22,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     #endif
     private var isDiscarded = false
 
+    var isOnlyWindow: Bool {
+        ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
+    }
+
     func scene(
         _ scene: UIScene,
         willConnectTo session: UISceneSession,
@@ -52,7 +56,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let movedSessionID {
             TabWindowMove.releaseSource(of: movedSessionID, into: tabManager)
         }
-        let isOnlyWindow = ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
         tabManager.populate(movingSession: movedSessionID, isOnlyWindow: isOnlyWindow)
         #if targetEnvironment(macCatalyst)
             if movedSessionID != nil {

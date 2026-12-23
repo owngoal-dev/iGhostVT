@@ -227,15 +227,15 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         throw ShortcutError.sessionLingered
     }
 
-    func waitForPrompt(_ id: UInt64, timeout: TimeInterval) async throws -> ShortcutSession? {
+    func waitForPrompt(_ id: UInt64, timeout: TimeInterval) async throws -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let session = try await session(id)
             if session.foregroundIsShell == true {
-                return session
+                return true
             }
             if !(Date() < deadline) {
-                return nil
+                return false
             }
             try await Task.sleep(nanoseconds: 200_000_000)
         }

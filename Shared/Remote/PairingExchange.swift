@@ -25,7 +25,6 @@ final class PairingExchange {
     private static let sessionKeyByteCount = 16
 
     private let curve = ccspake_cp_256()
-    private let mac = ccspake_mac_hkdf_hmac_sha256()
     private let context: UnsafeMutableRawPointer
     private let contextByteCount: Int
 
@@ -33,13 +32,14 @@ final class PairingExchange {
         contextByteCount = ccspake_sizeof_ctx(curve)
         context = UnsafeMutableRawPointer.allocate(byteCount: contextByteCount, alignment: 16)
         context.initializeMemory(as: UInt8.self, repeating: 0, count: contextByteCount)
+        let mac = ccspake_mac_hkdf_hmac_sha256()
         let wordByteCount = ccspake_sizeof_w(curve)
-        let (w0, w1) = Self.scalars(code: code, wordByteCount: wordByteCount)
+        let (w0, w1, w1Point) = Self.scalars(code: code, wordByteCount: wordByteCount)
         guard let rng = ccrng(nil) else { throw Failure.setup(-1) }
         let status: Int32 = switch role {
         case .prover:
-            w0.scalar.withUnsafeBytes { w0Bytes in
-                w1.scalar.withUnsafeBytes { w1Bytes in
+            w0.withUnsafeBytes { w0Bytes in
+                w1.withUnsafeBytes { w1Bytes in
                     ccspake_prover_init(
                         OpaquePointer(context), curve, mac, rng,
                         Self.context.count, Self.context,
@@ -50,8 +50,8 @@ final class PairingExchange {
                 }
             }
         case .verifier:
-            w0.scalar.withUnsafeBytes { w0Bytes in
-                w1.point.withUnsafeBytes { pointBytes in
+            w0.withUnsafeBytes { w0Bytes in
+                w1Point.withUnsafeBytes { pointBytes in
                     ccspake_verifier_init(
                         OpaquePointer(context), curve, mac, rng,
                         Self.context.count, Self.context,
@@ -63,20 +63,13 @@ final class PairingExchange {
                 }
             }
         }
-        guard status == 0 else {
-            Self.release(context, contextByteCount)
-            throw Failure.setup(status)
-        }
+        guard status == 0 else { throw Failure.setup(status) }
     }
 
     deinit {
-        Self.release(context, contextByteCount)
-    }
-
-    private static func release(_ pointer: UnsafeMutableRawPointer, _ count: Int) {
         // The context holds the scalars; it does not outlive the exchange.
-        memset_s(pointer, count, 0, count)
-        pointer.deallocate()
+        memset_s(context, contextByteCount, 0, contextByteCount)
+        context.deallocate()
     }
 
     /// This side's public share.
@@ -134,11 +127,8 @@ final class PairingExchange {
 
     /// Derives corecrypto w0/w1: corecrypto computes `(w mod (n - 1)) + 1`, so pass zero-padded `t - 1`
     /// and let CryptoKit compute `L = t1 * G` to match corecrypto's point derivation.
-    private static func scalars(
-        code: String,
-        wordByteCount: Int,
-    ) -> (w0: (scalar: Data, point: Data), w1: (scalar: Data, point: Data)) {
-        func derive(_ label: String) -> (scalar: Data, point: Data) {
+    private static func scalars(code: String, wordByteCount: Int) -> (w0: Data, w1: Data, w1Point: Data) {
+        func derive(_ label: String) -> (scalar: Data, key: P256.KeyAgreement.PrivateKey) {
             for counter in 0 ..< 256 {
                 let candidate = HKDF<SHA256>.deriveKey(
                     inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
@@ -149,12 +139,13 @@ final class PairingExchange {
                 let raw = candidate.withUnsafeBytes { Data($0) }
                 guard let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) else { continue }
                 let padding = Data(count: max(0, wordByteCount - 32))
-                return (padding + minusOne(raw), key.publicKey.x963Representation)
+                return (padding + minusOne(raw), key)
             }
             // 256 rejections in a row is a 2^-8000 event.
             fatalError("no P-256 scalar for the pairing code")
         }
-        return (derive("w0"), derive("w1"))
+        let w1 = derive("w1")
+        return (derive("w0").scalar, w1.scalar, w1.key.publicKey.x963Representation)
     }
 
     /// Big-endian t − 1 for t ≥ 1.

@@ -223,7 +223,6 @@ enum DevicePeerPolicy {
             Client(identifier: "wiki.qaq.ighostvt-cli", executableName: "ighostvt-cli"),
         ]
 
-        private let isAdHocSigned: Bool
         private let admissions: [Admission]
         /// Read at startup: the bundle on disk may change later.
         private let team: String?
@@ -231,7 +230,6 @@ enum DevicePeerPolicy {
         private init() {
             let team = Self.ownTeamIdentifier()
             self.team = team
-            isAdHocSigned = team == nil
 
             var built: [Admission] = []
             for client in Self.clients {
@@ -283,7 +281,7 @@ enum DevicePeerPolicy {
                     lastStatus = status
                     continue
                 }
-                guard isAdHocSigned else { return nil }
+                guard team == nil else { return nil }
                 guard let siblingPath = admission.siblingPath else {
                     return "this daemon is ad-hoc signed and is not inside an app bundle"
                 }
@@ -379,12 +377,6 @@ enum DevicePeerPolicy {
             else { return "the kernel named no code for pid \(pid)" }
             let status = SecCodeCheckValidity(code, [], requirement)
             return status == errSecSuccess ? nil : "pid \(pid) does not run team \(team)'s code (OSStatus \(status))"
-        }
-
-        // Must stay in sync with `MacUpdater.verify`.
-        private static func developerIDRequirement(team: String) -> String {
-            "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
-                + "and certificate leaf[subject.OU] = \"\(team)\""
         }
 
         private static func ownTeamIdentifier() -> String? {

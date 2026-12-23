@@ -18,8 +18,8 @@ import (
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/store"
 )
 
-// Limits are PROTOCOL.md's numbers. Tests shorten the clocks; nothing else
-// changes them.
+// Limits are the relay's numbers. Tests shorten the clocks; the environment
+// sets a few.
 type Limits struct {
 	Hosts            int           // registered hosts
 	TicketsPerHost   int           // tickets waiting for one host's accept
@@ -124,11 +124,8 @@ type Server struct {
 }
 
 // New prepares a server: it loads (or makes) the relay's key and writes the
-// configuration, as PROTOCOL.md and the README describe. It does not listen.
+// configuration, as the README describes. It does not listen.
 func New(opts Options) (*Server, error) {
-	if opts.Logger == nil {
-		opts.Logger = log.New(io.Discard, "", 0)
-	}
 	if opts.Limits == (Limits{}) {
 		opts.Limits = DefaultLimits()
 	}

@@ -64,7 +64,6 @@ final class RemoteService: RelayLinkHost {
         var failures: [(address: String, time: Date)] = []
         /// The client mid-exchange; one at a time.
         var activeClient: ObjectIdentifier?
-        var activeClientViaRelay = false
         /// Whether a pairing may come in through the relay. Its attempts
         /// are counted apart: spending them shuts the relay out of this
         /// window and leaves the local network's attempts alone.
@@ -434,7 +433,7 @@ final class RemoteService: RelayLinkHost {
         handshakeEnded()
         if pairing?.activeClient == ObjectIdentifier(client) {
             // Started and never finished: a guess was spent all the same.
-            recordPairingFailure(address: client.address, reason: "abandoned")
+            recordPairingFailure(of: client, reason: "abandoned")
         }
     }
 
@@ -476,7 +475,6 @@ final class RemoteService: RelayLinkHost {
             window.attemptsUsed += 1
         }
         window.activeClient = ObjectIdentifier(client)
-        window.activeClientViaRelay = client.viaRelay
         pairing = window
         do {
             let exchange = try PairingExchange(role: .verifier, code: window.code)
@@ -489,7 +487,7 @@ final class RemoteService: RelayLinkHost {
             RemoteLog.log("pairing attempt \(window.attemptsUsed) from \(client.address)")
             return .success((exchange, reply))
         } catch {
-            recordPairingFailure(address: client.address, reason: "bad share")
+            recordPairingFailure(of: client, reason: "bad share")
             return .failure(.mismatch)
         }
     }
@@ -505,7 +503,7 @@ final class RemoteService: RelayLinkHost {
     ) -> Bool {
         guard pairing?.activeClient == ObjectIdentifier(client) else { return false }
         guard let sessionKey = try? exchange.verifyConfirmation(confirmation) else {
-            recordPairingFailure(address: client.address, reason: "wrong code")
+            recordPairingFailure(of: client, reason: "wrong code")
             return false
         }
         let key = PairingExchange.deviceKey(sessionKey: sessionKey, hostID: store.hostID, deviceID: deviceID)
@@ -518,14 +516,12 @@ final class RemoteService: RelayLinkHost {
         return true
     }
 
-    private func recordPairingFailure(address: String, reason: String) {
+    private func recordPairingFailure(of client: RemoteClient, reason: String) {
         guard var window = pairing else { return }
-        let wasRelayed = window.activeClientViaRelay
         window.activeClient = nil
-        window.activeClientViaRelay = false
-        window.failures.append((address, Date()))
-        RemoteLog.log("pairing attempt from \(address) failed: \(reason)")
-        if wasRelayed {
+        window.failures.append((client.address, Date()))
+        RemoteLog.log("pairing attempt from \(client.address) failed: \(reason)")
+        if client.viaRelay {
             // The relay's attempts are its own: spent, they close the
             // window to the relay and nothing else.
             if window.relayAttemptsUsed >= RemoteAccess.pairingAttemptLimit, window.allowsRelay {
@@ -538,8 +534,8 @@ final class RemoteService: RelayLinkHost {
         if window.attemptsUsed >= RemoteAccess.pairingAttemptLimit {
             RemoteLog.log("pairing closed after \(window.attemptsUsed) attempts")
             pairing = nil
-            for client in clients.values where client.isPairing {
-                client.close(reason: "pairing closed")
+            for other in clients.values where other.isPairing {
+                other.close(reason: "pairing closed")
             }
             return
         }

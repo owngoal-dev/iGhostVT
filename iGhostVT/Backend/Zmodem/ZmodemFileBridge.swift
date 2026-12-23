@@ -87,14 +87,10 @@ private final class ZmodemReceiveWriter: ZmodemFileWriter, @unchecked Sendable {
             discardStaging()
             return
         }
-        try? handle?.close()
-        handle = nil
-        if let currentURL {
-            try? FileManager.default.removeItem(at: currentURL)
-            self.currentURL = nil
-        }
+        // Taken off the list first: `discardStaging` deletes what is on it.
         let urls = received
         received = []
+        discardStaging()
         let onSaved = onSaved
         let firstName = urls.first?.lastPathComponent ?? ""
         let count = urls.count

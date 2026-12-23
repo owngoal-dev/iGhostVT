@@ -242,34 +242,30 @@ final class HostUpdateFlow {
         // link or a fresh helper that knows of no update (`idle`) — a fast
         // download gets there between two asks. What the host runs now
         // decides.
-        if status?.state != .installed, status.map({ $0.state == .idle }) ?? true {
+        if (status?.state ?? .idle) == .idle {
             showProgress(String(localized: "Installing iGhostVT \(version)"), progress: .indeterminate, cancellable: false)
             if let settled = await settledVersion(version) {
                 status = settled
             }
         }
         guard !isCancelled else { return end() }
-        if let status, status.state != .installed, status.installedVersion == version {
+        if status?.state == .installed || status?.installedVersion == version {
             return closeProgress { self.showInstalled(version: version) }
         }
-        switch status?.state {
-        case .installed:
-            closeProgress { self.showInstalled(version: version) }
-        case nil:
+        guard let status else {
             // The host stopped answering after the swap: its helper is
             // restarting, which is the end of a good install too.
-            conclude(
+            return conclude(
                 title: String(localized: "Update Sent"),
                 message: keepsSessions
                     ? String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
                     : String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
             )
-        default:
-            conclude(
-                title: String(localized: "Unable to Install the Update"),
-                message: status?.message ?? String(localized: "Unable to complete this action. Try again."),
-            )
         }
+        conclude(
+            title: String(localized: "Unable to Install the Update"),
+            message: status.message ?? String(localized: "Unable to complete this action. Try again."),
+        )
     }
 
     private func showInstalled(version: String) {

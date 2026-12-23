@@ -74,7 +74,7 @@ enum HostCommands {
             hosts.append(record)
             return PairedHostFile.write(hosts, at: url) != nil
         }
-        guard saved == true else { throw CLIError.hostStoreFailed(url.path) }
+        guard saved == true else { throw CLIError.storeFailed(url.path) }
         print("Paired with \(paired.name) (\(paired.id)).")
     }
 

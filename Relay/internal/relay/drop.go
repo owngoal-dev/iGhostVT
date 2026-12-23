@@ -26,7 +26,7 @@ const dropManifest = "manifest.json"
 type dropFile struct {
 	entry   protocol.DropEntry
 	holders int       // connections that put or got it and are still open
-	expires time.Time // zero while held
+	expires time.Time // set when the last holder leaves; read only while holders is 0
 	writing bool      // a connection is uploading it now
 }
 
@@ -78,10 +78,6 @@ func newDropZone(dir string, limits Limits, logger *log.Logger) (*dropZone, erro
 // write to files that are gone; nothing reads them again.
 func (z *dropZone) close() {
 	z.mu.Lock()
-	if z.closed {
-		z.mu.Unlock()
-		return
-	}
 	z.closed = true
 	close(z.stop)
 	z.files = map[string]*dropFile{}
@@ -127,7 +123,7 @@ func (z *dropZone) expire(now time.Time) {
 	defer z.mu.Unlock()
 	changed := false
 	for id, f := range z.files {
-		if f.holders == 0 && !f.expires.IsZero() && !now.Before(f.expires) {
+		if f.holders == 0 && !now.Before(f.expires) {
 			z.removeLocked(id, f)
 			changed = true
 			z.log.Printf("drop: %s expired", id)
@@ -186,7 +182,7 @@ func (z *dropZone) entriesLocked() []protocol.DropEntry {
 	entries := make([]protocol.DropEntry, 0, len(z.files))
 	for _, f := range z.files {
 		e := f.entry
-		if f.holders == 0 && !f.expires.IsZero() {
+		if f.holders == 0 {
 			at := f.expires.Unix()
 			e.Expires = &at
 		}
@@ -355,7 +351,6 @@ func (d *dropSession) holdLocked(id string, f *dropFile) {
 	}
 	d.held[id] = true
 	f.holders++
-	f.expires = time.Time{}
 }
 
 func (d *dropSession) list() error {
@@ -501,15 +496,6 @@ func (d *dropSession) put(r protocol.DropRequest) error {
 			break
 		}
 		if reason := z.reserve(id, int64(n)); reason != "" {
-			if reason == protocol.ReasonSize {
-				// It can never be finished; nothing should wait for it.
-				z.mu.Lock()
-				if f := z.files[id]; f != nil {
-					z.removeLocked(id, f)
-					z.saveManifestOrLog()
-				}
-				z.mu.Unlock()
-			}
 			return d.fail(reason)
 		}
 		sink := &recordingWriter{w: file}
@@ -567,7 +553,8 @@ func (z *dropZone) hasRoom() bool {
 }
 
 // reserve counts n more bytes against the file and the zone before they
-// are written; the reason they would not fit, otherwise.
+// are written; the reason they would not fit, otherwise. A file they would
+// take past its own limit is removed.
 func (z *dropZone) reserve(id string, n int64) string {
 	if !z.hasRoom() {
 		return protocol.ReasonFull
@@ -579,6 +566,9 @@ func (z *dropZone) reserve(id string, n int64) string {
 	case f == nil:
 		return protocol.ReasonUnknown
 	case f.entry.Stored > z.limits.DropFileBytes-n:
+		// It can never be finished; nothing should wait for it.
+		z.removeLocked(id, f)
+		z.saveManifestOrLog()
 		return protocol.ReasonSize
 	case z.stored > z.limits.DropBytes-n:
 		return protocol.ReasonFull

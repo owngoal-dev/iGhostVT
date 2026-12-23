@@ -42,7 +42,7 @@ import UIKit
                           let nsWindow = hostWindow(for: scene)
                     else { return }
                     dress(nsWindow)
-                    if opensAlone(scene) {
+                    if (scene.delegate as? SceneDelegate)?.isOnlyWindow == true {
                         keepFrame(of: nsWindow)
                     }
                     // Visual-effect views may attach after the scene hook; run one extra pass.
@@ -153,12 +153,6 @@ import UIKit
         }
 
         private static let savedFrameName = "TerminalWindow"
-
-        @MainActor
-        private static func opensAlone(_ scene: UIScene) -> Bool {
-            let tabManager = (scene.delegate as? SceneDelegate)?.tabManager
-            return ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
-        }
 
         @MainActor
         private static func keepFrame(of nsWindow: NSObject) {

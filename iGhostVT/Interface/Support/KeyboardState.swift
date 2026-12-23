@@ -59,24 +59,32 @@ final class KeyboardState: ObservableObject {
         _ screenFrame: CGRect,
         isSettled: Bool,
     ) -> (isVisible: Bool, overlap: CGFloat, isUndocked: Bool) {
-        if isDocked(screenFrame) {
-            return (isSoftwareKeyboard(screenFrame), overlap(of: screenFrame), false)
+        guard let window, let screen = window.windowScene?.screen else { return (false, 0, false) }
+        if isDocked(screenFrame, on: screen) {
+            return (
+                isSoftwareKeyboard(screenFrame, on: screen),
+                overlap(of: screenFrame, in: window, on: screen),
+                false,
+            )
         }
-        guard let bar = dockedAccessoryBar(under: screenFrame, isSettled: isSettled) else {
+        guard let bar = dockedAccessoryBar(under: screenFrame, isSettled: isSettled, in: window, on: screen) else {
             return (false, 0, false)
         }
-        return (false, overlap(of: bar), true)
+        return (false, overlap(of: bar, in: window, on: screen), true)
     }
 
-    private func isDocked(_ screenFrame: CGRect) -> Bool {
-        guard let screen = window?.windowScene?.screen else { return false }
+    private func isDocked(_ screenFrame: CGRect, on screen: UIScreen) -> Bool {
         let onScreen = screenFrame.intersection(screen.bounds)
         return !onScreen.isEmpty && onScreen.maxY >= screen.bounds.maxY - 1
     }
 
     // Floating/split keyboards omit their docked accessory bar from the keyboard frame notification.
-    private func dockedAccessoryBar(under screenFrame: CGRect, isSettled: Bool) -> CGRect? {
-        guard let window, let screen = window.windowScene?.screen else { return nil }
+    private func dockedAccessoryBar(
+        under screenFrame: CGRect,
+        isSettled: Bool,
+        in window: UIWindow,
+        on screen: UIScreen,
+    ) -> CGRect? {
         let floats = !screenFrame.intersection(screen.bounds).isEmpty
         guard floats || (screenFrame.isEmpty && isSettled),
               let bar = window.firstResponderView?.inputAccessoryView, bar.window != nil
@@ -85,8 +93,7 @@ final class KeyboardState: ObservableObject {
         return frame.maxY >= screen.bounds.maxY - window.safeAreaInsets.bottom - 1 ? frame : nil
     }
 
-    private func overlap(of screenFrame: CGRect) -> CGFloat {
-        guard let window, let screen = window.windowScene?.screen else { return 0 }
+    private func overlap(of screenFrame: CGRect, in window: UIWindow, on screen: UIScreen) -> CGFloat {
         let frame = window.convert(screenFrame, from: screen.coordinateSpace)
         let covered = window.bounds.maxY - max(frame.minY, window.bounds.minY)
         guard frame.width > 0, frame.height > 0, covered > 0 else { return 0 }
@@ -100,10 +107,9 @@ final class KeyboardState: ObservableObject {
     }
 
     /// Clips against the window's screen (never `UIScreen.main`, which can differ on dual-display phones).
-    private func isSoftwareKeyboard(_ screenFrame: CGRect) -> Bool {
-        guard let screen = window?.windowScene?.screen else { return false }
+    private func isSoftwareKeyboard(_ screenFrame: CGRect, on screen: UIScreen) -> Bool {
         // Accessory bars stay well under 100 pt; real software keyboards are taller.
-        return screenFrame.intersection(screen.bounds).height > 100
+        screenFrame.intersection(screen.bounds).height > 100
     }
 }
 

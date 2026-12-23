@@ -33,29 +33,15 @@ enum KeyNames {
         return nil
     }
 
-    /// `C-c` is 0x03: the control form of a letter is its low five bits.
-    /// The handful of non-letters readline users reach for are spelled out.
+    /// The control form of a key is its low five bits (`C-c` is 0x03);
+    /// `C-?` is DEL.
     private static func controlBytes(for key: String) -> [UInt8]? {
-        if key.count == 1, let scalar = key.unicodeScalars.first {
-            let value = scalar.value
-            if value >= 97, value <= 122 {
-                return [UInt8(value - 96)]
-            } // a-z
-            if value >= 65, value <= 90 {
-                return [UInt8(value - 64)]
-            } // A-Z
-            switch scalar {
-            case "@", " ": return [0x00]
-            case "[": return [0x1B]
-            case "\\": return [0x1C]
-            case "]": return [0x1D]
-            case "^": return [0x1E]
-            case "_": return [0x1F]
-            case "?": return [0x7F]
-            default: return nil
-            }
+        guard key.count == 1, let scalar = key.unicodeScalars.first else { return nil }
+        switch scalar {
+        case " ", "@" ... "_", "a" ... "z": return [UInt8(scalar.value & 0x1F)]
+        case "?": return [0x7F]
+        default: return nil
         }
-        return nil
     }
 
     private static let simpleKeys: [String: String] = {

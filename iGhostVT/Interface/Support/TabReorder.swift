@@ -134,10 +134,6 @@ private struct TabReorderSlotDelegate: DropDelegate {
     let tabManager: TabManager
     let pacing: TabReorderPacing
 
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [TabReorder.itemType]) || TabDragHover.answers(info)
-    }
-
     func dropEntered(info: DropInfo) {
         guard isReorder(info) else { return TabDragHover.enter(tab, in: tabManager) }
         moveDraggedTabHere(info, force: true)

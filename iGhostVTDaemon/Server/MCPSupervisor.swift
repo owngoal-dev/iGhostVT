@@ -49,10 +49,6 @@ final class MCPSupervisor {
         logPrefix: "mcp",
     )
 
-    static var flagPath: String {
-        flag.path
-    }
-
     var isEnabled: Bool {
         Self.flag.isEnabled
     }
@@ -250,7 +246,17 @@ final class MCPSupervisor {
             forgetOnNextStart = true
             spawnOrRetry()
         } else {
-            _ = launch([executablePath, "revoke-all"])
+            let arguments = [executablePath, "revoke-all"]
+            guard let pid = ChildLauncher.spawn(executablePath: executablePath, arguments: arguments, logPrefix: "mcp") else {
+                return
+            }
+            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+            source.setEventHandler { [source] in
+                var status: Int32 = 0
+                _ = waitNoHang(pid, status: &status)
+                source.cancel()
+            }
+            source.activate()
         }
     }
 
@@ -265,7 +271,7 @@ final class MCPSupervisor {
         if forgetOnNextStart {
             arguments.append("--forget")
         }
-        guard let pid = launch(arguments) else {
+        guard let pid = ChildLauncher.spawn(executablePath: executablePath, arguments: arguments, logPrefix: "mcp") else {
             scheduleRespawn()
             return
         }
@@ -279,22 +285,6 @@ final class MCPSupervisor {
         self.exitSource = exitSource
         exitSource.activate()
         DaemonFileLog.log("mcp server spawned as pid \(pid)")
-    }
-
-    private func launch(_ arguments: [String]) -> pid_t? {
-        guard let pid = ChildLauncher.spawn(executablePath: executablePath, arguments: arguments, logPrefix: "mcp") else {
-            return nil
-        }
-        if arguments.count > 1, arguments[1] != "serve" {
-            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
-            source.setEventHandler { [source] in
-                var status: Int32 = 0
-                _ = waitNoHang(pid, status: &status)
-                source.cancel()
-            }
-            source.activate()
-        }
-        return pid
     }
 
     /// Polled: XNU posts `NOTE_EXIT` before the child is waitable.

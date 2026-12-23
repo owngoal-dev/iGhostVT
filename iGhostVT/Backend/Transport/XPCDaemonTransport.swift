@@ -299,13 +299,6 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         var title: String?
     }
 
-    static func listSessions(
-        timeout: TimeInterval = 6,
-        completion: @escaping @Sendable ([SessionSummary]?) -> Void,
-    ) {
-        listSessions(at: .local, timeout: timeout, completion: completion)
-    }
-
     static func listShells(
         timeout: TimeInterval = 6,
         completion: @escaping @Sendable ([String]?) -> Void,
@@ -345,7 +338,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     static func listSessions(
-        at endpoint: DaemonEndpoint,
+        at endpoint: DaemonEndpoint = .local,
         timeout: TimeInterval = 6,
         completion: @escaping @Sendable ([SessionSummary]?) -> Void,
     ) {
@@ -433,14 +426,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                 completion(Self.sessions(in: reply))
             }
         }
-        @Sendable func awaitGone(_ targets: Set<UInt64>, then: @escaping @Sendable ([SessionSummary]) -> Void) {
+        @Sendable func awaitGone(_ targets: Set<UInt64>) {
             list { rows in
                 guard let rows else { return finish() }
                 if !rows.contains(where: { targets.contains($0.id) }) || DispatchTime.now() >= deadline {
-                    return then(rows)
+                    return finish()
                 }
                 queue.asyncAfter(deadline: .now() + .milliseconds(100)) {
-                    awaitGone(targets, then: then)
+                    awaitGone(targets)
                 }
             }
         }
@@ -458,9 +451,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                     }
                 }
                 kills.notify(queue: queue) {
-                    awaitGone(targets) { _ in
-                        finish()
-                    }
+                    awaitGone(targets)
                 }
             }
         }

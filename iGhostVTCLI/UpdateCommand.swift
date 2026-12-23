@@ -80,7 +80,7 @@ enum UpdateCommand {
                     return
                 }
                 hasReloaded = true
-                guard sessionCountOnceHelperAnswers(within: reloadTimeout) != nil else { break }
+                guard helperAnswers(within: reloadTimeout) else { break }
             }
             throw CLIError.sessionsNotKept("The terminal helper did not come back on the installed version with its sessions.")
         #endif
@@ -96,13 +96,13 @@ enum UpdateCommand {
             }
         }
 
-        private static func sessionCountOnceHelperAnswers(within seconds: TimeInterval) -> Int? {
+        private static func helperAnswers(within seconds: TimeInterval) -> Bool {
             let deadline = Date().addingTimeInterval(seconds)
             while Date() < deadline {
-                if let count = try? heldSessionCount() { return count }
+                if (try? heldSessionCount()) != nil { return true }
                 usleep(250_000)
             }
-            return nil
+            return false
         }
     #endif
 

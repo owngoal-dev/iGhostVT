@@ -20,15 +20,11 @@ import (
 
 // hostConn is one registered host's control connection.
 type hostConn struct {
-	id         string // as the host spelled it
-	key        string // lower-case: what an SNI names
-	name       string
-	appVersion string
-	since      int64
-	from       string
-	pub        *ecdsa.PublicKey
-	conn       net.Conn
-	tickets    map[string]*splice // offered and not yet accepted
+	info    protocol.HostInfo // its row in a list answer; ID as the host spelled it
+	key     string            // lower-case: what an SNI names
+	pub     *ecdsa.PublicKey
+	conn    net.Conn
+	tickets map[string]*splice // offered and not yet accepted
 	// Its legs (park.go), all guarded by Server.mu: parked ones, how many
 	// are parked or being parked, and those joined to a client that the
 	// host has not answered on yet.
@@ -40,14 +36,15 @@ type hostConn struct {
 }
 
 // send writes one frame; frames to a host come from several goroutines.
-func (h *hostConn) send(m protocol.Message) error {
+func (s *Server) send(h *hostConn, m protocol.Message) error {
 	h.wmu.Lock()
 	defer h.wmu.Unlock()
-	return h.writeLocked(m)
+	return s.writeLocked(h, m)
 }
 
-func (h *hostConn) writeLocked(v any) error {
-	h.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+// writeLocked writes one frame; the caller holds h.wmu, not Server.mu.
+func (s *Server) writeLocked(h *hostConn, v any) error {
+	h.conn.SetWriteDeadline(time.Now().Add(s.limits.WriteTimeout))
 	return protocol.WriteFrame(h.conn, v)
 }
 
@@ -154,17 +151,19 @@ func (s *Server) register(conn net.Conn, relayID, nonce string, req protocol.Req
 	hostKey, _ := protocol.EncodePublicKey(hostPub) // canonical, whatever padding came in
 
 	key := strings.ToLower(req.HostID)
+	from := remoteIP(conn).String()
 	h := &hostConn{
-		id:         req.HostID,
-		key:        key,
-		name:       req.Name,
-		appVersion: req.AppVersion,
-		since:      time.Now().Unix(),
-		from:       remoteIP(conn).String(),
-		pub:        hostPub,
-		conn:       conn,
-		tickets:    map[string]*splice{},
-		joining:    map[*parkedLeg]struct{}{},
+		info: protocol.HostInfo{
+			ID:         req.HostID,
+			Name:       req.Name,
+			AppVersion: req.AppVersion,
+			Since:      time.Now().Unix(),
+		},
+		key:     key,
+		pub:     hostPub,
+		conn:    conn,
+		tickets: map[string]*splice{},
+		joining: map[*parkedLeg]struct{}{},
 	}
 	// Holding the new host's write lock across install and `ok` keeps an
 	// `incoming` from reaching it before its answer.
@@ -184,7 +183,7 @@ func (s *Server) register(conn net.Conn, relayID, nonce string, req protocol.Req
 		reason = protocol.ReasonFull
 	}
 	if reason == "" && !bound {
-		s.bindings[key] = store.Binding{HostKey: hostKey, BoundAt: h.since}
+		s.bindings[key] = store.Binding{HostKey: hostKey, BoundAt: h.info.Since}
 		if err := s.opts.Dir.SaveBindings(s.bindings); err != nil {
 			delete(s.bindings, key)
 			s.log.Printf("could not save the host bindings: %v", err)
@@ -200,14 +199,14 @@ func (s *Server) register(conn net.Conn, relayID, nonce string, req protocol.Req
 		refuse(conn, reason)
 		return
 	}
-	err = h.writeLocked(protocol.Answer{OK: true})
+	err = s.writeLocked(h, protocol.Answer{OK: true})
 	h.wmu.Unlock()
 	if old != nil {
-		old.send(protocol.Message{Type: "superseded"})
+		s.send(old, protocol.Message{Type: "superseded"})
 		s.dropHost(old)
-		s.log.Printf("host %s registered again from %s; the earlier connection was told it is superseded", key, h.from)
+		s.log.Printf("host %s registered again from %s; the earlier connection was told it is superseded", key, from)
 	} else {
-		s.log.Printf("host %s (%q, %s) registered from %s", key, h.name, h.appVersion, h.from)
+		s.log.Printf("host %s (%q, %s) registered from %s", key, h.info.Name, h.info.AppVersion, from)
 	}
 	if err != nil {
 		s.dropHost(h)
@@ -219,7 +218,6 @@ func (s *Server) register(conn net.Conn, relayID, nonce string, req protocol.Req
 // serveHost reads a registered host until it goes quiet or away.
 func (s *Server) serveHost(h *hostConn) {
 	defer s.dropHost(h)
-	h.conn.SetDeadline(time.Time{})
 	for {
 		h.conn.SetReadDeadline(time.Now().Add(s.limits.HostSilence))
 		body, err := protocol.ReadFrame(h.conn)
@@ -231,7 +229,7 @@ func (s *Server) serveHost(h *hostConn) {
 			continue
 		}
 		if m.Type == "ping" {
-			if h.send(protocol.Message{Type: "pong"}) != nil {
+			if s.send(h, protocol.Message{Type: "pong"}) != nil {
 				return
 			}
 		}
@@ -280,9 +278,6 @@ func (s *Server) accept(conn net.Conn, req protocol.Request) {
 	}
 	sp := s.claim(req.Ticket, req.HostSig)
 	if sp == nil || !sp.attach(conn) {
-		if sp != nil {
-			sp.finish()
-		}
 		refuse(conn, protocol.ReasonTicket)
 	}
 }
@@ -304,7 +299,7 @@ func (s *Server) onlineHosts() []protocol.HostInfo {
 	s.mu.Lock()
 	hosts := make([]protocol.HostInfo, 0, len(s.hosts))
 	for _, h := range s.hosts {
-		hosts = append(hosts, protocol.HostInfo{ID: h.id, Name: h.name, AppVersion: h.appVersion, Since: h.since})
+		hosts = append(hosts, h.info)
 	}
 	s.mu.Unlock()
 	sort.Slice(hosts, func(i, j int) bool {
