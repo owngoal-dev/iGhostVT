@@ -24,6 +24,7 @@ final class KeyboardState: ObservableObject {
     }
 
     private var lastScreenFrame: CGRect?
+    private var announcedOwnBar = false
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -61,6 +62,9 @@ final class KeyboardState: ObservableObject {
     ) -> (isVisible: Bool, overlap: CGFloat, isUndocked: Bool) {
         guard let window, let screen = window.windowScene?.screen else { return (false, 0, false) }
         if isDocked(screenFrame, on: screen) {
+            guard !ownBarWasTakenDown(screenFrame, isSettled: isSettled, in: window, on: screen) else {
+                return (false, 0, false)
+            }
             return (
                 isSoftwareKeyboard(screenFrame, on: screen),
                 overlap(of: includingAccessoryBar(screenFrame, in: window, on: screen), in: window, on: screen),
@@ -76,6 +80,21 @@ final class KeyboardState: ObservableObject {
     private func isDocked(_ screenFrame: CGRect, on screen: UIScreen) -> Bool {
         let onScreen = screenFrame.intersection(screen.bounds)
         return !onScreen.isEmpty && onScreen.maxY >= screen.bounds.maxY - 1
+    }
+
+    /// A dismissal first announces this window's bar alone, then takes it down with the focus and announces the same frame.
+    private func ownBarWasTakenDown(
+        _ screenFrame: CGRect,
+        isSettled: Bool,
+        in window: UIWindow,
+        on screen: UIScreen,
+    ) -> Bool {
+        let bar = accessoryBar(in: window, on: screen)
+        guard isSettled else {
+            announcedOwnBar = bar.map { abs($0.minY - screenFrame.minY) <= 1 } ?? false
+            return false
+        }
+        return announcedOwnBar && bar == nil && !isSoftwareKeyboard(screenFrame, on: screen)
     }
 
     /// A second window's keyboard can be announced without the accessory bar that stands on it.
