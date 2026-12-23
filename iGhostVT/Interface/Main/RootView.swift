@@ -318,7 +318,10 @@ private struct TerminalPane: View {
             .accessibilityHidden(!isActive)
             .onChange(of: attributes.lock) { lock in
                 announce(lock)
-                onLockChange()
+                // A tab behind can be locked from the sidebar, which must not raise the front tab's keyboard.
+                if isActive {
+                    onLockChange()
+                }
             }
             .onReceive(tab.lockedTouches) {
                 if isActive, let lock = attributes.lock {
