@@ -9,6 +9,7 @@ struct SidebarResizeHandle: View {
     @Binding var width: Double
     /// Anchors the drag start so dragging past a clamp edge and back stays aligned with the pointer.
     @State private var dragBaseWidth: Double?
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         Color.clear
@@ -24,7 +25,7 @@ struct SidebarResizeHandle: View {
                         #endif
                         let base = dragBaseWidth ?? width
                         dragBaseWidth = base
-                        width = SidebarState.clampWidth(base + value.translation.width)
+                        width = SidebarState.clampWidth(base + layoutDirection.leadingToTrailing(value.translation.width))
                     }
                     .onEnded { _ in
                         dragBaseWidth = nil
