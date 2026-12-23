@@ -135,17 +135,19 @@ struct RootView: View {
                     bottomInset
                 }
             }
-            .padding(.bottom, isRegularWidth ? keyboard.overlap : 0)
+            .padding(.bottom, isRegularWidth && keyboard.isUndocked ? keyboard.overlap : 0)
             .padding(.bottom, trimsBottomSafeArea ? BottomEdgeInset.terminalMargin : 0)
             .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
-            .ignoresSafeArea(.keyboard, edges: leavesKeyboardToSwiftUI ? [] : .bottom)
+            // Compact and undocked-keyboard regular layouts avoid the keyboard manually; docked regular uses SwiftUI's avoidance.
+            .ignoresSafeArea(.keyboard, edges: isRegularWidth && !keyboard.isUndocked ? [] : .bottom)
+            .modifier(MissedAccessoryBarPadding(coveredHeight: dockedKeyboardHeight))
             .catalystColumnBackground(WindowTranslucency.isEnabled ? .clear : theme.background(for: colorScheme))
     }
 
-    /// SwiftUI can miss the accessory bar in a second window, so a measured overlap wins.
-    /// Without one it still finds the hardware keyboard's bar, which iOS 27 can announce without a position.
-    private var leavesKeyboardToSwiftUI: Bool {
-        isRegularWidth && keyboard.overlap == 0 && !keyboard.isUndocked
+    /// How much of the window a docked software keyboard covers at regular width, down to the window's bottom edge.
+    private var dockedKeyboardHeight: CGFloat {
+        guard isRegularWidth, keyboard.isVisible, let window else { return 0 }
+        return keyboard.overlap + window.safeAreaInsets.bottom
     }
 
     private var trimsBottomSafeArea: Bool {
@@ -293,6 +295,24 @@ struct RootView: View {
         focusedTabID = tab.id
         // Imperatively hand over first responder because SwiftUI `FocusState` can reset before the bridge acts.
         tab.terminal.requestFocus()
+    }
+}
+
+/// SwiftUI can avoid a second window's keyboard without the accessory bar that stands on it.
+/// Adds only that bar, so the rest keeps the keyboard's own avoidance and animation.
+private struct MissedAccessoryBarPadding: ViewModifier {
+    let coveredHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            content.padding(.bottom, missedHeight(avoided: proxy.safeAreaInsets.bottom))
+        }
+    }
+
+    private func missedHeight(avoided: CGFloat) -> CGFloat {
+        let missed = coveredHeight - avoided
+        // Accessory bars stay well under 100 pt; a larger gap means SwiftUI heard first that the keyboard is leaving.
+        return missed > 0 && missed < 100 ? missed : 0
     }
 }
 
