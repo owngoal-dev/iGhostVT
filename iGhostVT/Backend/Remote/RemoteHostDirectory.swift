@@ -222,10 +222,11 @@ final class RemoteHostDirectory: ObservableObject {
                 }
             case let .failure(error):
                 AppLog.info(.transport, "relay list failed: \(error)")
-                relayProblem = error
-                if !relayHosts.isEmpty {
+                // One failure is as likely this device's network: the last answer stands until a second.
+                if relayProblem != nil, !relayHosts.isEmpty {
                     relayHosts = [:]
                 }
+                relayProblem = error
             }
             publish()
         }
