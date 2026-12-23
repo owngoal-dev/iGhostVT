@@ -215,10 +215,31 @@ final class ZmodemParser {
     private var crcBytes: [UInt8] = []
     private var crcNeeded = 0
 
-    func feed(_ data: [UInt8]) {
-        for byte in data {
-            consume(byte)
+    /// What came since the last frame, as it was sent. Once the sender is
+    /// gone this is the shell's, even when the parser took it for the start
+    /// of a block. Nil from the first ZDLE on, which the shell never prints.
+    private(set) var unframed: [UInt8]? = []
+
+    private var isStopped = false
+
+    /// Ends `feed` at the byte it is on: the conversation is over.
+    func stop() {
+        isStopped = true
+    }
+
+    /// Returns what follows the byte `stop` was called on.
+    @discardableResult
+    func feed(_ data: [UInt8]) -> ArraySlice<UInt8> {
+        for index in data.indices {
+            guard !isStopped else { return data[index...] }
+            if data[index] == Zmodem.ZDLE {
+                unframed = nil
+            } else {
+                unframed?.append(data[index])
+            }
+            consume(data[index])
         }
+        return []
     }
 
     func reset() {
@@ -373,6 +394,7 @@ final class ZmodemParser {
     }
 
     private func emitHeader(_ body: [UInt8], crc32: Bool) {
+        unframed = []
         guard let type = ZFrameType(rawValue: body[0]) else {
             state = .idle
             return
@@ -426,6 +448,7 @@ final class ZmodemParser {
         }
         crcBytes.append(decoded.value)
         guard crcBytes.count == crcNeeded else { return }
+        unframed = []
         let ok = Self.verifyCRC(subpacketData + [subpacketEnd.rawValue], against: crcBytes[...], crc32: subpacketCRC32)
         if ok {
             onEvent(.data(bytes: subpacketData, end: subpacketEnd))
