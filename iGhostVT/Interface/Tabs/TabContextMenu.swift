@@ -59,6 +59,8 @@ struct TabContextMenu: View {
         Button(role: .destructive, action: { tabManager.requestClose(tab, from: .contextMenu) }) {
             Label("Close Tab", systemImage: "trash")
         }
+        // iOS 26 draws a menu's icons in the accent color, a destructive one's too.
+        .tint(.red)
     }
 
     @ViewBuilder
