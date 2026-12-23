@@ -186,5 +186,64 @@ let file = PairedHostFile.read(at: url).hosts
 check(file.filter { $0.id.hasPrefix("race-") }.count == 60, "both sides' racing writes all land")
 check(Set(cache.hosts.map(\.id)) == Set(file.map(\.id)), "and the cache ends where the file is")
 
+// A file that is there and cannot be opened: what iOS gives an app it starts
+// between a restart and the first unlock.
+print("paired hosts file that cannot be read")
+let locked = directory.appendingPathComponent("locked/" + PairedHostFile.fileName)
+add(["kept-1", "kept-2"], at: locked)
+chmod(locked.path, 0)
+let unlocked = Counter()
+let lateCache = PairedHostCache(url: locked) { unlocked.increment() }
+check(lateCache.hosts.isEmpty && lateCache.knownHosts == nil, "is not the same as no paired device")
+check(PairedHostFile.reading(at: directory.appendingPathComponent("none.json")).hosts == [], "which no file is")
+var refused = 0
+let pairedWhileLocked = lateCache.modify(failed: { refused += 1 }) { hosts in
+    hosts.append(host("new"))
+    return true
+}
+check(!pairedWhileLocked && refused == 1, "a change to it fails, and says so")
+add(["cli-new"], at: locked)
+lateCache.recheck()
+check(unlocked.count == 0, "looking again while it is still closed announces nothing (\(unlocked.count))")
+chmod(locked.path, 0o600)
+check(
+    PairedHostFile.read(at: locked).hosts.map(\.id) == ["kept-1", "kept-2"],
+    "no write, from here or `ighostvt-cli`, has replaced it"
+)
+lateCache.recheck()
+check(unlocked.count == 1, "once it opens, that is announced (\(unlocked.count))")
+check(lateCache.knownHosts?.map(\.id) == ["kept-1", "kept-2"], "and the hosts are there")
+lateCache.recheck()
+settle()
+check(unlocked.count == 1, "once only (\(unlocked.count))")
+
+chmod(locked.path, 0)
+let askedAgain = Counter()
+let askedCache = PairedHostCache(url: locked) { askedAgain.increment() }
+_ = askedCache.hosts
+chmod(locked.path, 0o600)
+check(askedCache.hosts.count == 2 && askedAgain.count == 1, "whoever asks next reads it, and the rest hear of it")
+
+chmod(locked.path, 0)
+run(["rewrite", locked.path]).waitUntilExit()
+settle()
+check(askedCache.hosts.count == 2, "hosts already read stay while the file is closed")
+chmod(locked.path, 0o600)
+
+print("paired hosts file that is damaged")
+let damage = Data("[{".utf8)
+try! damage.write(to: locked)
+let damagedCache = PairedHostCache(url: locked) {}
+check(damagedCache.hosts.isEmpty && damagedCache.knownHosts == nil, "does not say nobody is paired")
+damagedCache.modify { hosts in
+    hosts.append(host("new"))
+    return true
+}
+check(PairedHostFile.read(at: locked).hosts.map(\.id) == ["new"], "a device can still be paired")
+check(
+    (try? Data(contentsOf: PairedHostFile.damagedURL(for: locked))) == damage,
+    "and the damaged file is kept beside the new one"
+)
+
 print(failures == 0 ? "paired hosts: all checks passed" : "paired hosts: \(failures) failed")
 exit(failures == 0 ? 0 : 1)
