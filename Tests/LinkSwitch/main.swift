@@ -827,6 +827,7 @@ do {
     host.stop()
 }
 
+runStrayAttachCases()
 runPathRaceCases()
 runSpareCases()
 

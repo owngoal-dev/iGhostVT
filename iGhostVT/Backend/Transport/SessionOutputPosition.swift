@@ -1,11 +1,13 @@
 import Foundation
 
 /// In-memory byte offset (`iGhostVTWireKey.outputOffset`) held by a tab's terminal across reconnects,
-/// allowing reattach to fetch only missed output instead of a full replay.
+/// allowing reattach to fetch only missed output instead of a full replay. Also whether an attach
+/// of the tab's is still unanswered, which outlives the transport that sent it.
 final class SessionOutputPosition: @unchecked Sendable {
     private let lock = NSLock()
     private var sessionID: UInt64?
     private var offset: UInt64 = 0
+    private var unansweredAttachSentAt: DispatchTime?
 
     func offset(in sessionID: UInt64?) -> UInt64? {
         lock.withLock {
@@ -31,5 +33,17 @@ final class SessionOutputPosition: @unchecked Sendable {
             guard self.sessionID == sessionID else { return }
             offset &+= UInt64(count)
         }
+    }
+
+    /// Returns when the attach before this one was sent, if the host never answered it.
+    func noteAttachSent() -> DispatchTime? {
+        lock.withLock {
+            defer { unansweredAttachSentAt = .now() }
+            return unansweredAttachSentAt
+        }
+    }
+
+    func noteAttachAnswered() {
+        lock.withLock { unansweredAttachSentAt = nil }
     }
 }
