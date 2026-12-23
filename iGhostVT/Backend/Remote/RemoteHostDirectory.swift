@@ -84,7 +84,15 @@ final class RemoteHostDirectory: ObservableObject {
             queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.relay = RelayConfigurationStore.current
+                guard let self else { return }
+                let relay = RelayConfigurationStore.current
+                // The last relay's hosts are not this one's, nor is the reason it could not be asked.
+                if relay?.fingerprint != self.relay?.fingerprint {
+                    self.relayProblem = nil
+                    self.relayHosts = [:]
+                    self.publish()
+                }
+                self.relay = relay
             }
         }
         NotificationCenter.default.addObserver(
@@ -222,8 +230,13 @@ final class RemoteHostDirectory: ObservableObject {
                 }
             case let .failure(error):
                 AppLog.info(.transport, "relay list failed: \(error)")
-                // One failure is as likely this device's network: the last answer stands until a second.
-                if relayProblem != nil, !relayHosts.isEmpty {
+                // Out of reach once is as likely this device's network: the last answer stands until a second time.
+                // A relay that answers with a refusal has none to stand by.
+                var isFirstMiss = false
+                if case .unreachable = error {
+                    isFirstMiss = relayProblem == nil
+                }
+                if !isFirstMiss, !relayHosts.isEmpty {
                     relayHosts = [:]
                 }
                 relayProblem = error
