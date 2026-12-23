@@ -407,7 +407,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     func clearScreen(_: Any?) {
-        activeTab?.clearScreen()
+        _ = activeTab?.terminal.performBindingAction("clear_screen")
     }
 
     // MARK: - Find

@@ -560,8 +560,6 @@ final class TerminalSessionStore: ObservableObject {
         )
     }
 
-    /// Sent once for all the output of a main-actor hop; a reader of the page throttles it further.
-    let pageChanged = PassthroughSubject<Void, Never>()
     private let outputSignal = OutputSignal()
     private var notedChunks = 0
 
@@ -742,7 +740,6 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     private func noteOutput() {
-        pageChanged.send()
         guard !hasReceivedOutput else { return }
         hasReceivedOutput = true
         clearFirstOutputWait()

@@ -55,7 +55,6 @@ final class TerminalTab: ObservableObject, Identifiable {
     private var sessionOtherAttributes: [String: String] = [:]
     private var fontOffsetObservation: AnyCancellable?
     private var titleSyncObservation: AnyCancellable?
-    private var previewObservation: AnyCancellable?
 
     private let endpoint: DaemonEndpoint
 
@@ -231,9 +230,6 @@ final class TerminalTab: ObservableObject, Identifiable {
             .sink { [weak self] offset in
                 self?.storeFontOffsetInSession(offset)
             }
-        previewObservation = terminal.$fontSize.sink { [weak self] _ in
-            self?.discardPreview()
-        }
         store.onSessionAttributes = { [weak self] attributes, isResumed in
             self?.adoptSessionAttributes(attributes, isResumed: isResumed)
         }
@@ -444,18 +440,14 @@ final class TerminalTab: ObservableObject, Identifiable {
         previewImage = image
     }
 
-    /// A hidden surface draws nothing, so its picture cannot be taken again: a card then shows the page as text.
-    private func discardPreview() {
-        if previewImage != nil {
+    func clearScreen() {
+        guard terminal.performBindingAction("clear_screen") else { return }
+        // An off-screen surface draws no new picture, so its card falls back to text. The engine clears on its own
+        // thread and reports nothing for such a surface: only a short wait gets the text after the clear.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, !terminal.isSurfaceVisible || terminal.attachedPlatformView?.window == nil else { return }
             previewImage = nil
         }
-        store.pageChanged.send()
-    }
-
-    func clearScreen() {
-        // False while a full-screen program is up, which the engine leaves alone.
-        guard terminal.performBindingAction("clear_screen") else { return }
-        discardPreview()
     }
 
     func pasteDroppedFile(_ file: DroppedFile) async {
