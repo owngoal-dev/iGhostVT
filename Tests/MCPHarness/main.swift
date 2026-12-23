@@ -492,6 +492,41 @@ expect(authority.reports(settlingOn: [0, 1, 0]) == [0, 1, 0], "revoking the last
 let parsed = DaemonShellBackend.extractMarker(from: "hello world\n__MARKER__:42\n", marker: "__MARKER__")
 expect(parsed?.output == "hello world" && parsed?.exitCode == 42, "marker extraction failed")
 
+/// The shell a command runs in prints the marker however the command ends.
+private func exec(_ command: String, shell: String) -> (output: String, exitCode: Int)? {
+    let marker = "__TEST_EXIT__"
+    let arguments = DaemonShellBackend.execArguments(shell: shell, command: command, marker: marker)
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: arguments[0])
+    process.arguments = Array(arguments.dropFirst())
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try! process.run()
+    let output = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return DaemonShellBackend.extractMarker(from: String(decoding: output, as: UTF8.self), marker: marker)
+}
+
+for shell in ["/bin/sh", "/bin/zsh"] {
+    for (command, exitCode) in [
+        ("echo hi", 0),
+        ("echo hi\nfalse", 1),
+        ("echo hi; exit 3", 3),
+        ("set -e; echo hi; false; echo no", 1),
+        ("echo hi; exec /usr/bin/false", 1),
+    ] {
+        let result = exec(command, shell: shell)
+        expect(
+            result?.output == "hi" && result?.exitCode == exitCode,
+            "\(shell) lost the end of '\(command)': \(String(describing: result))",
+        )
+    }
+    let unparsed = exec("echo hi; if", shell: shell)
+    expect(unparsed.map { $0.exitCode != 0 && !$0.output.isEmpty } == true, "\(shell) lost a syntax error")
+}
+
 // 8. End-to-end TCP loopback smoke test via LocalHTTPServer
 let liveServer = LocalHTTPServer(port: 0) { req in
     router.handle(req)
