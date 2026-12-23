@@ -75,7 +75,9 @@ enum RemotePairingClient {
             deviceKey: deviceKey,
             pairedAt: Date(),
             // Through the relay the remote endpoint is the relay's, not the host's.
-            lastAddress: host.viaRelay ? nil : PairedRemoteHostStore.rememberedAddress(of: session.connection, hostID: hostID),
+            lastAddress: host.viaRelay
+                ? nil
+                : PairedRemoteHostStore.rememberedAddress(of: session.connection, hostID: hostID),
             lastSeen: Date(),
         )
         PairedRemoteHostStore.save(paired)

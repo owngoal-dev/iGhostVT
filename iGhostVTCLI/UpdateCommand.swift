@@ -18,7 +18,8 @@ enum UpdateCommand {
         let keepsSessions = xpc_dictionary_get_bool(reply, iGhostVTWireKey.updateKeepsSessions)
         let end = Date().addingTimeInterval(deadline)
         while true {
-            let state = HostUpdateState(rawValue: DaemonClient.string(reply, iGhostVTWireKey.updateState) ?? "") ?? .failed
+            let state = HostUpdateState(rawValue: DaemonClient.string(reply, iGhostVTWireKey.updateState) ?? "")
+                ?? .failed
             let line = describe(state, reply)
             if line != shown {
                 print(line)
@@ -55,10 +56,14 @@ enum UpdateCommand {
     /// `ighostvt-cli update --keep-sessions`: a device's package runs it once it has installed a version.
     static func keepSessions() throws {
         #if os(macOS)
-            throw CLIError.usage("update --keep-sessions is for a device's package. A Mac update keeps its sessions by itself.")
+            throw CLIError.usage(
+                "update --keep-sessions is for a device's package. A Mac update keeps its sessions by itself."
+            )
         #else
             guard geteuid() == 0 else {
-                throw CLIError.usage("update --keep-sessions is run as root, by the package that installed this version.")
+                throw CLIError.usage(
+                    "update --keep-sessions is run as root, by the package that installed this version."
+                )
             }
             let held = try heldSessionCount()
             guard held > 0 else {
@@ -82,7 +87,9 @@ enum UpdateCommand {
                 hasReloaded = true
                 guard helperAnswers(within: reloadTimeout) else { break }
             }
-            throw CLIError.sessionsNotKept("The terminal helper did not come back on the installed version with its sessions.")
+            throw CLIError.sessionsNotKept(
+                "The terminal helper did not come back on the installed version with its sessions."
+            )
         #endif
     }
 
@@ -131,7 +138,8 @@ enum UpdateCommand {
         case .unsupported: return message ?? "This iGhostVT does not update itself."
         case .idle, .checking: return "Checking for updates…"
         case .upToDate: return "iGhostVT \(installed) is the latest version."
-        case .available: return "iGhostVT \(latest) is available (installed: \(installed)). Run `ighostvt-cli update` to install it."
+        case .available:
+            return "iGhostVT \(latest) is available (installed: \(installed)). Run `ighostvt-cli update` to install it."
         case .downloading:
             let permille = min(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.updateProgress), 1000)
             return "Downloading iGhostVT \(latest)… \(permille / 10)%"

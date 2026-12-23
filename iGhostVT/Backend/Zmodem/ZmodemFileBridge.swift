@@ -228,7 +228,9 @@ private enum ZmodemPickerPresenter {
         let scenes = UIApplication.shared.connectedScenes
         let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         guard let windowScene = active as? UIWindowScene else { return nil }
-        let window = windowScene.keyWindow ?? windowScene.windows.first(where: \.isKeyWindow) ?? windowScene.windows.first
+        let window = windowScene.keyWindow
+            ?? windowScene.windows.first(where: \.isKeyWindow)
+            ?? windowScene.windows.first
         guard var top = window?.rootViewController else { return nil }
         while let presented = top.presentedViewController {
             top = presented

@@ -61,7 +61,10 @@ private func attach(_ peerID: UInt64, to supervisor: IOSupervisor) -> HarnessPee
     return peer
 }
 
-private func reload(_ supervisor: IOSupervisor, keeping peerID: UInt64) -> (outcome: IOSupervisor.Reload?, seconds: Double) {
+private func reload(
+    _ supervisor: IOSupervisor,
+    keeping peerID: UInt64
+) -> (outcome: IOSupervisor.Reload?, seconds: Double) {
     let done = DispatchSemaphore(value: 0)
     var outcome: IOSupervisor.Reload?
     let began = Date()
@@ -416,7 +419,10 @@ private func runClosedLinkResumeTest(ioBinary: String) {
         kill(pid, SIGKILL)
         _ = waitpid(pid, &waitStatus, 0)
     }
-    check(exited && waitStatus != 0, "io exits non-zero instead of hanging as an orphan (exited=\(exited), status=\(waitStatus))")
+    check(
+        exited && waitStatus != 0,
+        "io exits non-zero instead of hanging as an orphan (exited=\(exited), status=\(waitStatus))"
+    )
 }
 
 func runReloadRaceTests() {

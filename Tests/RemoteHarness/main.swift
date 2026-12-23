@@ -85,7 +85,8 @@ listener.newConnectionHandler = { connection in
     frames.onReady = {
         serverExporter = RemoteTLS.exporterSecret(of: connection)
         if let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata {
-            negotiatedSuite = sec_protocol_metadata_get_negotiated_tls_ciphersuite(metadata.securityProtocolMetadata).rawValue
+            negotiatedSuite = sec_protocol_metadata_get_negotiated_tls_ciphersuite(metadata.securityProtocolMetadata)
+                .rawValue
         }
     }
     frames.onFrame = { header, object in
@@ -124,9 +125,15 @@ func connect(_ key: RemoteTLS.Key) -> (RemoteFrameConnection, () -> Bool, () -> 
 
 let device = connect(RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey))
 check(waitUntil { device.1() }, "a device key completes the TLS handshake")
-check(queue.sync { negotiatedSuite } == RemoteTLS.cipherSuite, "with ECDHE-PSK-CHACHA20-POLY1305 (0x\(String(queue.sync { negotiatedSuite }, radix: 16)))")
+check(
+    queue.sync { negotiatedSuite } == RemoteTLS.cipherSuite,
+    "with ECDHE-PSK-CHACHA20-POLY1305 (0x\(String(queue.sync { negotiatedSuite }, radix: 16)))"
+)
 let clientExporter = queue.sync { RemoteTLS.exporterSecret(of: device.0.connection) }
-check(clientExporter != nil && clientExporter == queue.sync { serverExporter }, "both ends read the same exporter secret")
+check(
+    clientExporter != nil && clientExporter == queue.sync { serverExporter },
+    "both ends read the same exporter secret"
+)
 if let clientExporter {
     let proof = RemoteDeviceProof.make(key: deviceKey, exporterSecret: clientExporter, deviceID: deviceID)
     check(
@@ -148,7 +155,10 @@ let payload = [UInt8](repeating: 0x41, count: 600_000)
 xpc_dictionary_set_data(big, "data", payload, payload.count)
 queue.sync { _ = device.0.send(.request, tag: 7, object: big) }
 check(waitUntil { device.2().count == 1 }, "a 600 KB frame goes over and its reply comes back")
-check(queue.sync { serverReceived.count == 1 && xpc_dictionary_get_count(serverReceived[0]) == 1 }, "the frame arrives whole")
+check(
+    queue.sync { serverReceived.count == 1 && xpc_dictionary_get_count(serverReceived[0]) == 1 },
+    "the frame arrives whole"
+)
 
 // The link window's arithmetic: both ends count the same frame stream, and
 // a receipt reports exactly what arrived — once per receipt interval.
@@ -164,7 +174,10 @@ if let server = queue.sync(execute: { serverSide }) {
     )
     let framesBefore = queue.sync { serverReceived.count }
     queue.sync { device.0.acknowledgeReceived() }
-    check(waitUntil { queue.sync { serverReceived.count == framesBefore + 1 } }, "past the receipt interval the device sends a receipt")
+    check(
+        waitUntil { queue.sync { serverReceived.count == framesBefore + 1 } },
+        "past the receipt interval the device sends a receipt"
+    )
     let receipt = queue.sync { serverReceived.last! }
     check(
         xpc_dictionary_get_uint64(receipt, iGhostVTWireKey.operation) == iGhostVTOperation.ping.rawValue
@@ -222,7 +235,10 @@ if let server = queue.sync(execute: { serverSide }) {
     let arrived = device.2().last!
     var count = 0
     let bytes = xpc_dictionary_get_data(arrived, "data", &count)
-    check(count == text.count && bytes.map { Array(UnsafeRawBufferPointer(start: $0, count: count)) == text } == true, "and unpacks to exactly what was sent")
+    check(
+        count == text.count && bytes.map { Array(UnsafeRawBufferPointer(start: $0, count: count)) == text } == true,
+        "and unpacks to exactly what was sent"
+    )
     let wire = queue.sync { device.0.receivedWireByteCount } - before.0
     check(wire < UInt64(text.count / 4), "in a fraction of the bytes (\(wire) B for \(text.count) B)")
     check(
@@ -230,21 +246,36 @@ if let server = queue.sync(execute: { serverSide }) {
         "and both ends count it for the link window as the plain frame it stands for",
     )
     check(
-        queue.sync { device.0.receivedByteCount } - queue.sync { device.0.receivedWireByteCount } > UInt64(text.count / 2),
+        queue.sync { device.0.receivedByteCount } - queue.sync { device.0.receivedWireByteCount }
+            > UInt64(text.count / 2),
         "so the window bounds terminal output, not wire bytes",
     )
     var plainFrame: [UInt8] = []
-    check(RemoteFrameCompression.frame(kind: .event, tag: 0, payload: [UInt8](repeating: 7, count: 0)) == nil, "an empty payload is not compressed")
+    check(
+        RemoteFrameCompression.frame(kind: .event, tag: 0, payload: [UInt8](repeating: 7, count: 0)) == nil,
+        "an empty payload is not compressed"
+    )
     let random = (0 ..< 64 * 1024).map { _ in UInt8.random(in: 0 ... 255) }
     check(RemoteFrameCompression.frame(kind: .event, tag: 0, payload: random) == nil, "nor one that does not shrink")
     if let frame = RemoteFrameCompression.frame(kind: .event, tag: 9, payload: text) {
         plainFrame = frame
         let body = frame.withUnsafeBytes { UnsafeRawBufferPointer(rebasing: $0[IOWire.headerByteCount...]) }
-        check(RemoteFrameCompression.decompress(body, limit: text.count) == text, "a body unpacks within its own length")
-        check(RemoteFrameCompression.decompress(body, limit: text.count - 1) == nil, "and one claiming more than the limit is refused before decoding")
+        check(
+            RemoteFrameCompression.decompress(body, limit: text.count) == text,
+            "a body unpacks within its own length"
+        )
+        check(
+            RemoteFrameCompression.decompress(body, limit: text.count - 1) == nil,
+            "and one claiming more than the limit is refused before decoding"
+        )
         var lying = Array(frame[IOWire.headerByteCount...])
-        lying.withUnsafeMutableBytes { $0.storeBytes(of: UInt32(text.count - 1).littleEndian, toByteOffset: 0, as: UInt32.self) }
-        check(lying.withUnsafeBytes { RemoteFrameCompression.decompress($0, limit: text.count) } == nil, "as is one that unpacks to more than it says")
+        lying.withUnsafeMutableBytes {
+            $0.storeBytes(of: UInt32(text.count - 1).littleEndian, toByteOffset: 0, as: UInt32.self)
+        }
+        check(
+            lying.withUnsafeBytes { RemoteFrameCompression.decompress($0, limit: text.count) } == nil,
+            "as is one that unpacks to more than it says"
+        )
         let cut = Array(frame[IOWire.headerByteCount ..< frame.count - 16])
         check(cut.withUnsafeBytes { RemoteFrameCompression.decompress($0, limit: text.count) } == nil, "or to less")
     }
@@ -264,7 +295,10 @@ if let server = queue.sync(execute: { serverSide }) {
             _ = server.send(.event, tag: 0, object: event)
         }
     }
-    check(waitUntil(10) { device.2().count == mixedStart + mixed.count }, "a mixed stream of \(mixed.count) frames arrives")
+    check(
+        waitUntil(10) { device.2().count == mixedStart + mixed.count },
+        "a mixed stream of \(mixed.count) frames arrives"
+    )
     let mixedArrived = Array(device.2()[mixedStart...])
     check(
         zip(mixedArrived, mixed).allSatisfy { object, bytes in
@@ -321,11 +355,13 @@ check(
     "nor a device too old to say its version",
 )
 check(
-    RemoteAccess.isCompatible("1.3.0", with: RemoteAccess.unknownVersion) && RemoteAccess.isCompatible(RemoteAccess.unknownVersion, with: "1.4.1"),
+    RemoteAccess.isCompatible("1.3.0", with: RemoteAccess.unknownVersion)
+        && RemoteAccess.isCompatible(RemoteAccess.unknownVersion, with: "1.4.1"),
     "a side that does not know its own version is not checked",
 )
 check(
-    RemoteAccess.wireSpelling(of: "1.4.1") == "1.4.0" && RemoteAccess.wireSpelling(of: RemoteAccess.unknownVersion) == RemoteAccess.unknownVersion,
+    RemoteAccess.wireSpelling(of: "1.4.1") == "1.4.0"
+        && RemoteAccess.wireSpelling(of: RemoteAccess.unknownVersion) == RemoteAccess.unknownVersion,
     "a patch release tells other devices its line with patch 0, which 1.4.0's whole-string check accepts",
 )
 check(RemoteAccess.lineDescription("1.4.1") == "1.4", "a mismatch names the release line")
@@ -343,7 +379,14 @@ for (rate, roundTrip) in [(1e6, 0.2), (20e6, 0.15), (20e6, 0.001)] {
 
 /// A path for a 1.7 device: receipts up to `jitter` seconds late, the
 /// device not reading for `stall` of every `stallEvery`, frames of any size.
-func path(_ rate: Double, _ roundTrip: Double, jitter: Double = 0, stall: Double = 0, every stallEvery: Double = 0, varied: Bool = false) -> OutputWindowPath {
+func path(
+    _ rate: Double,
+    _ roundTrip: Double,
+    jitter: Double = 0,
+    stall: Double = 0,
+    every stallEvery: Double = 0,
+    varied: Bool = false
+) -> OutputWindowPath {
     let path = OutputWindowPath(rate: rate, roundTrip: roundTrip)
     path.receiptJitter = UInt64(jitter * 1e9)
     path.stall = UInt64(stall * 1e9)
@@ -365,11 +408,20 @@ for (name, busy) in [
     ("8 MB/s, 50 ms, the device stalling 30 ms in 100", path(8e6, 0.05, stall: 0.03, every: 0.1, varied: true)),
     ("2 MB/s, 20 ms, the device stalling 1 s in 5", path(2e6, 0.02, stall: 1, every: 5)),
 ] {
-    check(busy.run(60).onlyLegacyBand, "a 1.7 device's link stays at 1.6's window where that keeps the path busy (\(name))")
+    check(
+        busy.run(60).onlyLegacyBand,
+        "a 1.7 device's link stays at 1.6's window where that keeps the path busy (\(name))"
+    )
 }
 
 /// 1.6's and a 1.7 device's link on the same path, after `settling` seconds.
-func compared(rate: Double, roundTrip: Double, varied: Bool = false, settling: Double = 5, seconds: Double = 40) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span) {
+func compared(
+    rate: Double,
+    roundTrip: Double,
+    varied: Bool = false,
+    settling: Double = 5,
+    seconds: Double = 40
+) -> (legacy: OutputWindowPath.Span, sized: OutputWindowPath.Span) {
     let legacy = OutputWindowPath(rate: rate, roundTrip: roundTrip, legacyDevice: true)
     let sized = path(rate, roundTrip, varied: varied)
     legacy.variedFrames = varied
@@ -433,7 +485,10 @@ let shorter = path(20e6, 0.15)
 shorter.run(10)
 shorter.roundTrip = 20_000_000
 shorter.run(10)
-check(shorter.run(10).largestWindow == RemoteAccess.linkWindowByteCount, "a path whose round trip shortens is back to 1.6's window within 10 s")
+check(
+    shorter.run(10).largestWindow == RemoteAccess.linkWindowByteCount,
+    "a path whose round trip shortens is back to 1.6's window within 10 s"
+)
 for slowerRate in [2e6, 150e3] {
     let slower = path(20e6, 0.15)
     slower.run(10)

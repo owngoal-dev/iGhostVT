@@ -41,8 +41,12 @@ final class PairingExchange {
             w0.withUnsafeBytes { w0Bytes in
                 w1.withUnsafeBytes { w1Bytes in
                     ccspake_prover_init(
-                        OpaquePointer(context), curve, mac, rng,
-                        Self.context.count, Self.context,
+                        OpaquePointer(context),
+                        curve,
+                        mac,
+                        rng,
+                        Self.context.count,
+                        Self.context,
                         wordByteCount,
                         w0Bytes.bindMemory(to: UInt8.self).baseAddress,
                         w1Bytes.bindMemory(to: UInt8.self).baseAddress,
@@ -53,8 +57,12 @@ final class PairingExchange {
             w0.withUnsafeBytes { w0Bytes in
                 w1Point.withUnsafeBytes { pointBytes in
                     ccspake_verifier_init(
-                        OpaquePointer(context), curve, mac, rng,
-                        Self.context.count, Self.context,
+                        OpaquePointer(context),
+                        curve,
+                        mac,
+                        rng,
+                        Self.context.count,
+                        Self.context,
                         wordByteCount,
                         w0Bytes.bindMemory(to: UInt8.self).baseAddress,
                         pointBytes.count,

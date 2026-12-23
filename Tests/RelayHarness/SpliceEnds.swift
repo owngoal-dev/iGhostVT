@@ -108,7 +108,10 @@ func checkSpliceEnds() {
     sendLast(lastBytes, on: late.relay)
     writeOutput(on: late.host)
     let heard = readToEnd(late.host)
-    check(heard.byteCount == lastBytes, "a host that was printing, and reads late, gets all a device sent before it left")
+    check(
+        heard.byteCount == lastBytes,
+        "a host that was printing, and reads late, gets all a device sent before it left"
+    )
     check(heard.isEnded && waitUntil { late.splice == nil }, "and the splice ends with it")
     close(late.host)
 
@@ -122,7 +125,10 @@ func checkSpliceEnds() {
     let left = Date()
     sendLast(lastBytes, on: stuck.relay)
     writeOutput(on: stuck.host)
-    check(waitUntil(RelaySplice.lastBytesLimit + 3) { stuck.splice == nil }, "a host that reads nothing does not keep the splice of a device that has left")
+    check(
+        waitUntil(RelaySplice.lastBytesLimit + 3) { stuck.splice == nil },
+        "a host that reads nothing does not keep the splice of a device that has left"
+    )
     let held = Date().timeIntervalSince(left)
     print("    \(String(format: "%.1f", held)) s")
     check(held >= RelaySplice.lastBytesLimit, "but gets its time to take the last bytes")

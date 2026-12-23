@@ -58,7 +58,13 @@ struct SidebarView: View {
                                     onClose: { tabManager.requestClose(tab, from: .closeButton) },
                                 )
                                 .onMiddleClick { tabManager.requestClose(tab, from: .middleClick) }
-                                .tabMenuAndReorder(tab, in: tabManager, pacing: reorderPacing, preview: .row, window: window)
+                                .tabMenuAndReorder(
+                                    tab,
+                                    in: tabManager,
+                                    pacing: reorderPacing,
+                                    preview: .row,
+                                    window: window
+                                )
                             }
                         }
                     }
@@ -235,7 +241,9 @@ private struct SidebarGroupHeader: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(
-                (isCollapsed ? Text("Collapsed") : Text("Expanded")) + Text(verbatim: ", ") + Text("\(tabs.count) Tabs"),
+                (isCollapsed ? Text("Collapsed") : Text("Expanded"))
+                    + Text(verbatim: ", ")
+                    + Text("\(tabs.count) Tabs"),
             )
 
             NewTabMenu(tabManager: tabManager, scope: .device(hostID: hostID), onOpen: onOpen) {

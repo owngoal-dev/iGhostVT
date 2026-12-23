@@ -69,7 +69,10 @@ final class Device: @unchecked Sendable {
 
     init() {
         let parameters = RemoteTLS.parameters(keys: [key], serverName: service.relayHostID)
-        frames = RemoteFrameConnection(connection: NWConnection(host: "127.0.0.1", port: listener.port!, using: parameters), queue: queue)
+        frames = RemoteFrameConnection(
+            connection: NWConnection(host: "127.0.0.1", port: listener.port!, using: parameters),
+            queue: queue
+        )
         frames.onReady = { [weak self] in self?.isReady = true }
         frames.onFrame = { [weak self] header, object in self?.answers[header.tag] = object }
         frames.start()
@@ -103,7 +106,9 @@ final class Device: @unchecked Sendable {
             xpc_dictionary_set_string(hello, iGhostVTWireKey.deviceID, device.id)
             xpc_dictionary_set_string(hello, iGhostVTWireKey.appVersion, RemoteAccess.wireVersion)
             let proof = RemoteDeviceProof.make(key: device.key, exporterSecret: exporter, deviceID: device.id)
-            proof.withUnsafeBytes { xpc_dictionary_set_data(hello, iGhostVTWireKey.confirmation, $0.baseAddress!, $0.count) }
+            proof.withUnsafeBytes {
+                xpc_dictionary_set_data(hello, iGhostVTWireKey.confirmation, $0.baseAddress!, $0.count)
+            }
             if asSpare {
                 xpc_dictionary_set_bool(hello, iGhostVTWireKey.spare, true)
             }
@@ -132,7 +137,10 @@ for (name, operation) in [
     let spare = Device()
     let before = seen()
     let answer = spare.hello(asSpare: true)
-    check(answer.map { xpc_dictionary_get_bool($0, iGhostVTWireKey.spare) } == true, "its hello is answered, by a host that takes spares")
+    check(
+        answer.map { xpc_dictionary_get_bool($0, iGhostVTWireKey.spare) } == true,
+        "its hello is answered, by a host that takes spares"
+    )
     check(seen() == before + 1, "and the device noted as seen")
     check(connected() == 0, "it is not a device connected")
     check(spare.ask(.ping) != nil && connected() == 0, "nor once it pings")

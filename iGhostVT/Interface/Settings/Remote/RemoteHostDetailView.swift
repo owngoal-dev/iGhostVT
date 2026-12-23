@@ -38,7 +38,10 @@ import SwiftUI
                             if let lastSeen = host.lastSeen {
                                 SettingsValueRow(
                                     title: "Last Connected",
-                                    value: RelativeDateTimeFormatter().localizedString(for: lastSeen, relativeTo: Date()),
+                                    value: RelativeDateTimeFormatter().localizedString(
+                                        for: lastSeen,
+                                        relativeTo: Date()
+                                    ),
                                 )
                             }
                             if let address = host.lastAddress {

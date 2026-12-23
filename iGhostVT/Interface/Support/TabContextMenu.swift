@@ -94,7 +94,10 @@ struct TabContextMenu: View {
     // Derived from observed storage + offset so the menu updates without reading the surface directly.
     private var fontSizeDescription: String {
         TerminalFontSize.formatted(
-            min(max(baseFontSize + attributes.fontOffset, TerminalFontSize.range.lowerBound), TerminalFontSize.range.upperBound),
+            min(
+                max(baseFontSize + attributes.fontOffset, TerminalFontSize.range.lowerBound),
+                TerminalFontSize.range.upperBound
+            ),
         )
     }
 
@@ -123,7 +126,13 @@ struct TabContextMenu: View {
 
     @ViewBuilder
     private var lockControls: some View {
-        lockControl($attributes.isLocked, lock: "Lock Tab", lockImage: "lock", unlock: "Unlock Tab", unlockImage: "lock.open")
+        lockControl(
+            $attributes.isLocked,
+            lock: "Lock Tab",
+            lockImage: "lock",
+            unlock: "Unlock Tab",
+            unlockImage: "lock.open"
+        )
         // Software keyboard lock is iOS-only (Catalyst has no software keyboard to lock).
         #if !targetEnvironment(macCatalyst)
             lockControl(

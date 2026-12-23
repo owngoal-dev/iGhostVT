@@ -192,7 +192,10 @@ struct SessionStatusOverlay: View {
         AlertCardView(
             title: holder.map {
                 String.localizedStringWithFormat(
-                    NSLocalizedString("In Use on “%@”", comment: "A terminal in use on another device; %@ is that device"),
+                    NSLocalizedString(
+                        "In Use on “%@”",
+                        comment: "A terminal in use on another device; %@ is that device"
+                    ),
                     $0,
                 )
             } ?? String(localized: "In Use in Another Window"),

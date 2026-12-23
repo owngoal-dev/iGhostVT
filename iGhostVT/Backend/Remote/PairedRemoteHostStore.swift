@@ -153,9 +153,12 @@ enum PairedRemoteHostStore {
 
     private static func modify(announce: Bool = true, _ change: (inout [PairedRemoteHost]) -> Bool) {
         let url = file.url
-        let changed = file.modify(failed: {
-            AppLog.error(.transport, "could not save paired hosts to \(url.path)")
-        }, change)
+        let changed = file.modify(
+            failed: {
+                AppLog.error(.transport, "could not save paired hosts to \(url.path)")
+            },
+            change
+        )
         if changed, announce {
             notify()
         }

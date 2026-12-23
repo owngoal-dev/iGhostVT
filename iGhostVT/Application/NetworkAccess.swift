@@ -13,8 +13,16 @@ enum NetworkAccess {
     private static let wifi = "kCTWiFiDataUsagePolicy"
     private static let alwaysAllow = "kCTCellularDataUsagePolicyAlwaysAllow"
 
-    private typealias Create = @convention(c) (CFAllocator?, UnsafeRawPointer?, UnsafeRawPointer?) -> Unmanaged<CFTypeRef>?
-    private typealias CopyPolicy = @convention(c) (CFTypeRef, CFString, UnsafeMutablePointer<Unmanaged<CFDictionary>?>) -> Int64
+    private typealias Create = @convention(c) (
+        CFAllocator?,
+        UnsafeRawPointer?,
+        UnsafeRawPointer?
+    ) -> Unmanaged<CFTypeRef>?
+    private typealias CopyPolicy = @convention(c) (
+        CFTypeRef,
+        CFString,
+        UnsafeMutablePointer<Unmanaged<CFDictionary>?>
+    ) -> Int64
     private typealias SetPolicy = @convention(c) (CFTypeRef, CFString, CFDictionary) -> Int64
 
     static func start() {

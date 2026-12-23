@@ -377,7 +377,9 @@ final class PTYSession {
         isForegroundShell = handoff.isForegroundShell
         reportedDirectory = handoff.directory
         output = SessionOutputLog(resuming: handoff.output) {
-            DaemonFileLog.log("session \(handoff.id): its terminal state did not read back; replays start from the kept output alone")
+            DaemonFileLog.log(
+                "session \(handoff.id): its terminal state did not read back; replays start from the kept output alone"
+            )
         }
         pendingInput = Array(handoff.unwrittenInput)
         _ = fcntl(master, F_SETFD, FD_CLOEXEC)

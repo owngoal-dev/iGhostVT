@@ -140,7 +140,12 @@ enum RemoteXPC {
     static func setData(_ data: Data, for key: String, in dictionary: xpc_object_t) {
         data.withUnsafeBytes { buffer in
             // Pass a non-null sentinel pointer when empty so `xpc_dictionary_set_data` records a 0-byte value.
-            xpc_dictionary_set_data(dictionary, key, buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, buffer.count)
+            xpc_dictionary_set_data(
+                dictionary,
+                key,
+                buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!,
+                buffer.count
+            )
         }
     }
 

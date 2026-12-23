@@ -107,7 +107,13 @@ struct ZmodemEncoder {
         raw(Self.hexDigits[Int(byte & 0x0F)])
     }
 
-    static func hexHeader(_ type: ZFrameType, _ p0: UInt8 = 0, _ p1: UInt8 = 0, _ p2: UInt8 = 0, _ p3: UInt8 = 0) -> [UInt8] {
+    static func hexHeader(
+        _ type: ZFrameType,
+        _ p0: UInt8 = 0,
+        _ p1: UInt8 = 0,
+        _ p2: UInt8 = 0,
+        _ p3: UInt8 = 0
+    ) -> [UInt8] {
         var enc = ZmodemEncoder()
         enc.raw(Zmodem.ZPAD)
         enc.raw(Zmodem.ZPAD)
@@ -128,7 +134,13 @@ struct ZmodemEncoder {
         return enc.out
     }
 
-    static func bin32Header(_ type: ZFrameType, _ p0: UInt8 = 0, _ p1: UInt8 = 0, _ p2: UInt8 = 0, _ p3: UInt8 = 0) -> [UInt8] {
+    static func bin32Header(
+        _ type: ZFrameType,
+        _ p0: UInt8 = 0,
+        _ p1: UInt8 = 0,
+        _ p2: UInt8 = 0,
+        _ p3: UInt8 = 0
+    ) -> [UInt8] {
         var enc = ZmodemEncoder()
         enc.raw(Zmodem.ZPAD)
         enc.raw(Zmodem.ZDLE)
@@ -434,7 +446,11 @@ final class ZmodemParser {
         }
     }
 
-    private static func verifyCRC(_ payload: some Sequence<UInt8>, against crc: ArraySlice<UInt8>, crc32: Bool) -> Bool {
+    private static func verifyCRC(
+        _ payload: some Sequence<UInt8>,
+        against crc: ArraySlice<UInt8>,
+        crc32: Bool
+    ) -> Bool {
         let base = crc.startIndex
         if crc32 {
             var received: UInt32 = 0

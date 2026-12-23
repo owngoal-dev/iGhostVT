@@ -72,7 +72,10 @@ struct RemotePairingCodeView: View {
                 .font(.system(size: isPopover ? 32 : 44, weight: .semibold, design: .monospaced))
                 .padding(.vertical, DS.Padding.m)
                 .frame(maxWidth: .infinity)
-                .background(Color(UIColor.secondarySystemBackground), in: RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous))
+                .background(
+                    Color(UIColor.secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous)
+                )
                 .accessibilityLabel(code.map(String.init).joined(separator: " "))
             Text(statusLine)
                 .font(DS.Font.detail)

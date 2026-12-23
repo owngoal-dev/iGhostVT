@@ -336,7 +336,10 @@ struct TerminalReplayState: Codable {
         state.charsetsTouched = state.charsetsTouched || later.charsetsTouched
         state.hyperlinkTouched = state.hyperlinkTouched || later.hyperlinkTouched
         state.alternateEverUsed = state.alternateEverUsed || later.alternateEverUsed
-        state.kittyTouched = [state.kittyTouched[0] || later.kittyTouched[0], state.kittyTouched[1] || later.kittyTouched[1]]
+        state.kittyTouched = [
+            state.kittyTouched[0] || later.kittyTouched[0],
+            state.kittyTouched[1] || later.kittyTouched[1]
+        ]
         return state
     }
 
@@ -444,7 +447,11 @@ struct TerminalReplayState: Codable {
             out += osc(Array("8;".utf8) + (hyperlink ?? Array(";".utf8)))
         }
         if let scrollRegion {
-            out += csi(scrollRegion.bottom == 0 ? "\(scrollRegion.top)r" : "\(scrollRegion.top);\(scrollRegion.bottom)r")
+            out += csi(
+                scrollRegion.bottom == 0
+                    ? "\(scrollRegion.top)r"
+                    : "\(scrollRegion.top);\(scrollRegion.bottom)r"
+            )
         }
         out += csi("H")
         return out

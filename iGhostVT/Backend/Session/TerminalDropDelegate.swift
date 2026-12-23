@@ -95,7 +95,10 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
             if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue {
                 files.append(URL(fileURLWithPath: path))
             } else {
-                AppLog.info(.drop, "drop on a remote tab: \((path as NSString).lastPathComponent) is a folder, left out")
+                AppLog.info(
+                    .drop,
+                    "drop on a remote tab: \((path as NSString).lastPathComponent) is a folder, left out"
+                )
             }
         }
         let remote = files.isEmpty ? [] : await upload(files)
@@ -244,7 +247,8 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
                         return
                     }
                     let actual = type.preferredFilenameExtension == nil
-                        ? (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType).flatMap { $0.conforms(to: type) ? $0 : nil }
+                        ? (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+                            .flatMap { $0.conforms(to: type) ? $0 : nil }
                         : nil
                     let name = Self.fileName(suggested: suggested ?? url.lastPathComponent, type: actual ?? type)
                     continuation.resume(returning: Self.store(name: name, in: directory) {
@@ -356,7 +360,9 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
             let fallback = type.conforms(to: .image) ? "image" : type.conforms(to: .directory) ? "folder" : "file"
             let raw = (suggested?.isEmpty == false ? suggested : nil) ?? fallback
             let safe = String(
-                raw.map { $0 == "/" || $0.isNewline || TerminalDropDelegate.containsControlCharacter(String($0)) ? "_" : $0 },
+                raw.map {
+                    $0 == "/" || $0.isNewline || TerminalDropDelegate.containsControlCharacter(String($0)) ? "_" : $0
+                },
             )
             guard !type.conforms(to: .directory),
                   !extensionMatches((safe as NSString).pathExtension, type),

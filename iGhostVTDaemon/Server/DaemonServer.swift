@@ -22,7 +22,8 @@ final class DaemonServer {
     )
     private lazy var remote = RemoteSupervisor(
         queue: controlQueue,
-        executablePath: RuntimeEnvironment.siblingPath(RemoteSupervisor.executableName) ?? RemoteSupervisor.executableName,
+        executablePath: RuntimeEnvironment.siblingPath(RemoteSupervisor.executableName)
+            ?? RemoteSupervisor.executableName,
     )
     private lazy var mcp = MCPSupervisor(
         queue: controlQueue,
@@ -56,7 +57,9 @@ final class DaemonServer {
                 do {
                     try supervisor.adopt(kept)
                 } catch {
-                    DaemonFileLog.log("io pid \(kept.pid) did not come along on descriptor \(kept.descriptor), starting a fresh one")
+                    DaemonFileLog.log(
+                        "io pid \(kept.pid) did not come along on descriptor \(kept.descriptor), starting a fresh one"
+                    )
                 }
             }
             if !supervisor.isRunning {

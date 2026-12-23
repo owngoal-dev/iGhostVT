@@ -378,7 +378,9 @@ final class RemoteService: RelayLinkHost {
             queue.asyncAfter(deadline: .now() + RemoteAccess.handshakeTimeoutSeconds) { [weak self] in
                 guard let self, let index = waiting.firstIndex(where: { $0.connection === connection }) else { return }
                 waiting.remove(at: index)
-                RemoteLog.log("refused \(address): waited \(Int(RemoteAccess.handshakeTimeoutSeconds)) s for a handshake slot")
+                RemoteLog.log(
+                    "refused \(address): waited \(Int(RemoteAccess.handshakeTimeoutSeconds)) s for a handshake slot"
+                )
                 connection.cancel()
             }
             return

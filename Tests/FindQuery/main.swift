@@ -123,7 +123,10 @@ do {
     check(!history.queries.contains("query-3"), "the oldest are dropped")
     history.removeAll()
     check(history.queries.isEmpty, "clearing empties it")
-    check(FindHistoryList(Array(repeating: "x", count: 30)).queries.count == FindHistoryList.capacity, "a stored list over capacity is cut on load")
+    check(
+        FindHistoryList(Array(repeating: "x", count: 30)).queries.count == FindHistoryList.capacity,
+        "a stored list over capacity is cut on load"
+    )
 }
 
 if failures.isEmpty {

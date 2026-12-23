@@ -133,7 +133,12 @@ enum ChildLauncher {
         let parentEnd = pair[0]
         let childEnd = pair[1]
         let arguments = [executablePath, IOWire.socketArgument, String(IOWire.socketDescriptor)] + extraArguments
-        let pid = spawn(executablePath: executablePath, arguments: arguments, childSocket: childEnd, logPrefix: logPrefix)
+        let pid = spawn(
+            executablePath: executablePath,
+            arguments: arguments,
+            childSocket: childEnd,
+            logPrefix: logPrefix
+        )
         close(childEnd)
         guard let pid else {
             close(parentEnd)

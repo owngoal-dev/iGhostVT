@@ -327,9 +327,12 @@ enum RemoteFrameCompression {
             }
             let written = payload.withUnsafeBufferPointer { source in
                 compression_encode_buffer(
-                    base + prefix, capacity,
-                    source.baseAddress!, source.count,
-                    usesScratch ? scratch : nil, COMPRESSION_LZFSE,
+                    base + prefix,
+                    capacity,
+                    source.baseAddress!,
+                    source.count,
+                    usesScratch ? scratch : nil,
+                    COMPRESSION_LZFSE,
                 )
             }
             guard written > 0 else { return }
@@ -362,9 +365,12 @@ enum RemoteFrameCompression {
         // it and is caught.
         let plain = [UInt8](unsafeUninitializedCapacity: length + 1) { destination, count in
             count = compression_decode_buffer(
-                destination.baseAddress!, destination.count,
-                source.baseAddress!.assumingMemoryBound(to: UInt8.self), source.count,
-                scratch, COMPRESSION_LZFSE,
+                destination.baseAddress!,
+                destination.count,
+                source.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                source.count,
+                scratch,
+                COMPRESSION_LZFSE,
             )
         }
         guard plain.count == length else { return nil }

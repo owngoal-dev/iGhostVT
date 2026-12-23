@@ -297,7 +297,10 @@ final class LockableTerminalView: TerminalView {
 
         private func installCursorAccessories() {
             guard #available(iOS 17.0, *), cursorAccessories == nil else { return }
-            let interaction = UITextSelectionDisplayInteraction(textInput: self, delegate: CursorAccessoryDelegate.shared)
+            let interaction = UITextSelectionDisplayInteraction(
+                textInput: self,
+                delegate: CursorAccessoryDelegate.shared
+            )
             interaction.cursorView = ClearTextCursorView()
             addInteraction(interaction)
             cursorAccessories = interaction

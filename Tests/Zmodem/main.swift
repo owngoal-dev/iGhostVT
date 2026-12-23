@@ -126,8 +126,10 @@ do {
     let result = detector.feed(input)
     check(result.trigger == .download, "ZRQINIT prefix is detected as a download")
     check(result.passthrough == input, "the whole detecting chunk is passed to the terminal in real time")
-    check(result.parserBytes == [0x2A, 0x2A, 0x18, 0x42, 0x30, 0x30, 0x41],
-          "the trigger and trailing bytes are handed to the parser")
+    check(
+        result.parserBytes == [0x2A, 0x2A, 0x18, 0x42, 0x30, 0x30, 0x41],
+        "the trigger and trailing bytes are handed to the parser"
+    )
 }
 
 do {
@@ -137,8 +139,10 @@ do {
     check(first.passthrough == [0x2A, 0x2A, 0x18], "partial-prefix bytes are rendered immediately, never withheld")
     let second = detector.feed([0x42, 0x30, 0x31])
     check(second.trigger == .upload, "the rest of a split trigger completes an upload detection")
-    check(second.parserBytes == [0x2A, 0x2A, 0x18, 0x42, 0x30, 0x31],
-          "a split trigger is reassembled across chunks for the parser")
+    check(
+        second.parserBytes == [0x2A, 0x2A, 0x18, 0x42, 0x30, 0x31],
+        "a split trigger is reassembled across chunks for the parser"
+    )
 }
 
 do {
@@ -287,8 +291,10 @@ do {
 
 do {
     let (writer, _) = loopback([("empty.bin", [])])
-    check(writer.files.first?.name == "empty.bin" && writer.files.first?.data.isEmpty == true,
-          "loopback handles an empty file")
+    check(
+        writer.files.first?.name == "empty.bin" && writer.files.first?.data.isEmpty == true,
+        "loopback handles an empty file"
+    )
 }
 
 do {
@@ -408,7 +414,10 @@ do {
     let transfer = szOutput(randomBytes(9000))
     let stripped = ZmodemStreamScanner.strip(before + transfer + after)
     check(stripped.removed, "a finished transfer in the replay is found")
-    check(stripped.bytes == before + after, "and taken out, the output on either side kept (\(stripped.bytes.count) bytes)")
+    check(
+        stripped.bytes == before + after,
+        "and taken out, the output on either side kept (\(stripped.bytes.count) bytes)"
+    )
     check(!stripped.bytes.contains(0x18), "no ZDLE is left to draw")
 
     let cancel = [UInt8](repeating: 0x18, count: 10) + [UInt8](repeating: 0x08, count: 10)

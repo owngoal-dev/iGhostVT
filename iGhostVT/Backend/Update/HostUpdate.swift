@@ -128,7 +128,12 @@ final class HostUpdateFlow {
         let key = Self.key(endpoint)
         guard !running.contains(key) else { return }
         running.insert(key)
-        let flow = HostUpdateFlow(endpoint: endpoint, hostName: endpoint.remoteHostName, window: window, unsupported: unsupported) {
+        let flow = HostUpdateFlow(
+            endpoint: endpoint,
+            hostName: endpoint.remoteHostName,
+            window: window,
+            unsupported: unsupported
+        ) {
             running.remove(key)
             finished()
         }
@@ -186,7 +191,11 @@ final class HostUpdateFlow {
         keepsSessions = status.keepsSessions
         switch status.state {
         case .unsupported:
-            conclude(title: String(localized: "Updates Not Available"), message: status.message ?? "", orUnsupported: true)
+            conclude(
+                title: String(localized: "Updates Not Available"),
+                message: status.message ?? "",
+                orUnsupported: true
+            )
         case .upToDate:
             conclude(
                 title: String(localized: "No Update Available"),
@@ -243,7 +252,11 @@ final class HostUpdateFlow {
         // download gets there between two asks. What the host runs now
         // decides.
         if (status?.state ?? .idle) == .idle {
-            showProgress(String(localized: "Installing iGhostVT \(version)"), progress: .indeterminate, cancellable: false)
+            showProgress(
+                String(localized: "Installing iGhostVT \(version)"),
+                progress: .indeterminate,
+                cancellable: false
+            )
             if let settled = await settledVersion(version) {
                 status = settled
             }

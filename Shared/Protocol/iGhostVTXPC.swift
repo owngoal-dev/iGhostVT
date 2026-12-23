@@ -46,6 +46,7 @@ enum iGhostVTXPC {
     }
 
     static func description(ofError error: xpc_object_t) -> String {
-        xpc_dictionary_get_string(error, ighostvt_xpc_error_key_description()).map { String(cString: $0) } ?? "unknown error"
+        xpc_dictionary_get_string(error, ighostvt_xpc_error_key_description())
+            .map { String(cString: $0) } ?? "unknown error"
     }
 }

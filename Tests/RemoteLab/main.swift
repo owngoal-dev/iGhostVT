@@ -384,7 +384,11 @@ func pair() {
     )
     try? FileManager.default.createDirectory(atPath: state, withIntermediateDirectories: true)
     let path = statePath(state)
-    FileManager.default.createFile(atPath: path, contents: try! JSONEncoder().encode(device), attributes: [.posixPermissions: 0o600])
+    FileManager.default.createFile(
+        atPath: path,
+        contents: try! JSONEncoder().encode(device),
+        attributes: [.posixPermissions: 0o600]
+    )
     print(deviceID)
 }
 
@@ -451,7 +455,9 @@ func receiveSZ() -> Int32 {
     guard let size = (try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? UInt64 else {
         fail("no file at \(file)")
     }
-    let expected = SHA256.hash(data: FileManager.default.contents(atPath: file)!).map { String(format: "%02x", $0) }.joined()
+    let expected = SHA256.hash(data: FileManager.default.contents(atPath: file)!)
+        .map { String(format: "%02x", $0) }
+        .joined()
 
     let link = connect(device)
     let lock = NSLock()
@@ -552,14 +558,22 @@ func receiveSZ() -> Int32 {
         let rate = Double(count - run.lastCount) / 1024
         run.lastCount = count
         let percent = size > 0 ? Double(count) * 100 / Double(size) : 0
-        say(String(format: "%6.1f%%  %llu B  %7.1f KiB/s  host heard %.1f s ago", percent, count, rate, Date().timeIntervalSince(link.lastHeard)))
+        say(String(
+            format: "%6.1f%%  %llu B  %7.1f KiB/s  host heard %.1f s ago",
+            percent,
+            count,
+            rate,
+            Date().timeIntervalSince(link.lastHeard)
+        ))
     }
     ticker.activate()
 
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
         _ = finished.wait(timeout: .now() + 1)
-        let done = lock.withLock { run.engineFinished || run.linkLost != nil || (run.exitCode != nil && run.engineState == nil) }
+        let done = lock.withLock {
+            run.engineFinished || run.linkLost != nil || (run.exitCode != nil && run.engineState == nil)
+        }
         if done {
             break
         }
@@ -573,7 +587,13 @@ func receiveSZ() -> Int32 {
     let good = writer.completed == true && writer.digest == expected && writer.received == size
     print("")
     print("RESULT \(good ? "ok" : "FAILED")")
-    print(String(format: "  received     %llu of %llu bytes in %.1f s (%.1f KiB/s)", writer.received, size, elapsed, Double(writer.received) / 1024 / max(elapsed, 0.001)))
+    print(String(
+        format: "  received     %llu of %llu bytes in %.1f s (%.1f KiB/s)",
+        writer.received,
+        size,
+        elapsed,
+        Double(writer.received) / 1024 / max(elapsed, 0.001)
+    ))
     print("  checksum     \(writer.digest == expected ? "matches" : (writer.digest == nil ? "none" : "MISMATCH"))")
     print("  engine       \(writer.completed.map { $0 ? "completed" : "cancelled" } ?? "never finished")")
     print("  sz exit      \(exit.map { "\($0)" } ?? "still running")")

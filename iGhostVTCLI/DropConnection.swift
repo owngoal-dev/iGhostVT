@@ -50,7 +50,9 @@ final class DropConnection {
         guard answer["ok"] as? Bool == true else {
             switch answer["reason"] as? String {
             case "auth":
-                throw CLIError.dropUnavailable("The relay did not accept this configuration's key. Import its current configuration.")
+                throw CLIError.dropUnavailable(
+                    "The relay did not accept this configuration's key. Import its current configuration."
+                )
             case "full":
                 throw CLIError.dropUnavailable("The relay's drop zone is busy. Try again in a moment.")
             default:
@@ -213,7 +215,9 @@ final class DropConnection {
         var list: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(host, String(port), &hints, &list)
         guard status == 0, let first = list else {
-            throw CLIError.dropUnavailable("Unable to find the relay \(host): \(String(cString: gai_strerror(status))).")
+            throw CLIError.dropUnavailable(
+                "Unable to find the relay \(host): \(String(cString: gai_strerror(status)))."
+            )
         }
         defer { freeaddrinfo(list) }
         var reasons: [String] = []

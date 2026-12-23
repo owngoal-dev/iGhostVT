@@ -59,7 +59,10 @@ enum HostCommands {
             throw CLIError.hostVersion(host.name, host.appVersion ?? "")
         }
         let code = try code ?? readCode(for: host.name)
-        guard code.count == RemoteAccess.pairingCodeLength, code.allSatisfy(\.isASCII), code.allSatisfy(\.isNumber) else {
+        guard code.count == RemoteAccess.pairingCodeLength,
+              code.allSatisfy(\.isASCII),
+              code.allSatisfy(\.isNumber)
+        else {
             throw CLIError.usage("A pairing code is \(RemoteAccess.pairingCodeLength) digits.")
         }
         let deviceID = AppFiles.deviceID()
@@ -106,7 +109,10 @@ enum HostDiscovery {
         var relayed: [Host] = []
         let parameters = NWParameters()
         parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
+        let browser = NWBrowser(
+            for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil),
+            using: parameters
+        )
         browser.browseResultsChangedHandler = { results, _ in
             bonjour = results.compactMap(host(from:))
         }

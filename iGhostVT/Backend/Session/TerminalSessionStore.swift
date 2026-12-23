@@ -193,7 +193,12 @@ final class TerminalSessionStore: ObservableObject {
             highWater: Self.outputBacklogHighWater,
             lowWater: Self.outputBacklogLowWater,
         ) { isBacklogged in
-            AppLog.info(.session, isBacklogged ? "output backlog past the mark: holding the transport" : "output backlog drained: taking output again")
+            AppLog.info(
+                .session,
+                isBacklogged
+                    ? "output backlog past the mark: holding the transport"
+                    : "output backlog drained: taking output again"
+            )
             relay.setReceivingPaused(isBacklogged)
         }
         relay.onFirstViewport = { [weak self] in
@@ -275,7 +280,10 @@ final class TerminalSessionStore: ObservableObject {
         if transferCutByLink.take() {
             engine?.discardInterruptedTransfer()
         }
-        AppLog.info(.zmodem, "connect: zmodem engine \(engine == nil ? "OFF" : "ON") (setting=\(ZmodemSetting.isEnabled))")
+        AppLog.info(
+            .zmodem,
+            "connect: zmodem engine \(engine == nil ? "OFF" : "ON") (setting=\(ZmodemSetting.isEnabled))"
+        )
         // Keep `relay` and `engine` weak so `transport.onEvent` cannot outlive teardown or retain-cycle through `relay`.
         transport.onEvent = { [weak self, weak relay, weak engine] event in
             // Feed received output straight into `session` on the transport queue to preserve order and avoid unbounded main-actor Tasks.
@@ -288,7 +296,10 @@ final class TerminalSessionStore: ObservableObject {
                     if replay {
                         let stripped = ZmodemStreamScanner.strip([UInt8](data))
                         if stripped.removed {
-                            AppLog.info(.zmodem, "replay: \(data.count - stripped.bytes.count) bytes of a transfer left out")
+                            AppLog.info(
+                                .zmodem,
+                                "replay: \(data.count - stripped.bytes.count) bytes of a transfer left out"
+                            )
                             data = Data(stripped.bytes)
                         }
                     }
@@ -304,7 +315,9 @@ final class TerminalSessionStore: ObservableObject {
                 case .abandoned:
                     transferCutByLink.set()
                     Task { @MainActor [weak self] in
-                        self?.finishUpload(.failed(String(localized: "The connection dropped, so the transfer was cancelled.")))
+                        self?.finishUpload(
+                            .failed(String(localized: "The connection dropped, so the transfer was cancelled."))
+                        )
                     }
                 case .idle, nil:
                     break
@@ -621,7 +634,10 @@ final class TerminalSessionStore: ObservableObject {
         if inPlace != nil {
             reattachingInPlaceSince = Date()
         }
-        AppLog.info(.session, "reconnect attempt \(reconnectAttempt) scheduled\(inPlace != nil ? " now, over the link's replacement" : "")")
+        AppLog.info(
+            .session,
+            "reconnect attempt \(reconnectAttempt) scheduled\(inPlace != nil ? " now, over the link's replacement" : "")"
+        )
         let delay: UInt64 = inPlace != nil
             ? 0
             : reconnectsPatiently ? Self.patientReconnectDelay(attempt: reconnectAttempt) : Self.reconnectDelay
@@ -886,7 +902,12 @@ private enum TransferKeepAwake {
             let keepAwake = !active.isEmpty
             guard UIApplication.shared.isIdleTimerDisabled != keepAwake else { return }
             UIApplication.shared.isIdleTimerDisabled = keepAwake
-            AppLog.info(.transport, keepAwake ? "a transfer is running; the screen stays on" : "no transfer left; the screen may lock again")
+            AppLog.info(
+                .transport,
+                keepAwake
+                    ? "a transfer is running; the screen stays on"
+                    : "no transfer left; the screen may lock again"
+            )
         #endif
     }
 }

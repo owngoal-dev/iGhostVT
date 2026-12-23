@@ -55,7 +55,14 @@ enum DaemonEndpoint: Sendable, Equatable {
         guard operation == .listSessions, let hostID = remoteHostID,
               let spare = RemoteSpareLinks.borrow(hostID: hostID)
         else {
-            oneShot(box, queueLabel: queueLabel, timeout: timeout, onHelloFailure: onHelloFailure, decode: decode, completion: completion)
+            oneShot(
+                box,
+                queueLabel: queueLabel,
+                timeout: timeout,
+                onHelloFailure: onHelloFailure,
+                decode: decode,
+                completion: completion
+            )
             return
         }
         let finished = FinishOnce<Value?>(completion)

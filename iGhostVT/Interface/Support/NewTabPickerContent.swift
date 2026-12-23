@@ -143,7 +143,8 @@
                     var section = section
                     section.rows = section.rows.filter { row in
                         guard row.isEnabled else { return false }
-                        let text = ([row.title, row.detail ?? "", section.title ?? ""] + row.keywords).joined(separator: "\n")
+                        let text = ([row.title, row.detail ?? "", section.title ?? ""] + row.keywords)
+                            .joined(separator: "\n")
                         return words.allSatisfy { text.localizedStandardContains($0) }
                     }
                     return section
@@ -182,7 +183,12 @@
                 )
             }
             let recent = choices.recents.map { directory in
-                directoryRow(id: "dir:\(directory.path)", directory, symbol: "clock", action: .open(.directory(directory)))
+                directoryRow(
+                    id: "dir:\(directory.path)",
+                    directory,
+                    symbol: "clock",
+                    action: .open(.directory(directory))
+                )
             }
             return [
                 Section(id: "home", title: nil, rows: [home]),
@@ -191,7 +197,12 @@
             ]
         }
 
-        private func directoryRow(id: String, _ directory: TerminalDirectory, symbol: String, action: Row.Action) -> Row {
+        private func directoryRow(
+            id: String,
+            _ directory: TerminalDirectory,
+            symbol: String,
+            action: Row.Action
+        ) -> Row {
             Row(
                 id: id,
                 title: directory.name,
@@ -218,7 +229,11 @@
             }
             return [
                 Section(id: "actions:\(host.id)", title: nil, rows: actions),
-                Section(id: "sessions:\(host.id)", title: String(localized: "Open Terminals"), rows: sessionRows(on: host)),
+                Section(
+                    id: "sessions:\(host.id)",
+                    title: String(localized: "Open Terminals"),
+                    rows: sessionRows(on: host)
+                ),
                 Section(id: "recent:\(host.id)", title: String(localized: "Recent"), rows: recentRows(on: host)),
             ]
         }

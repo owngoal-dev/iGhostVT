@@ -142,15 +142,18 @@ final class OAuthStore {
         saveStateLocked()
         lock.unlock()
 
-        return HTTPResponse.json([
-            "client_id": clientID,
-            "client_id_issued_at": Int(now),
-            "client_name": resolvedName,
-            "redirect_uris": redirectURIs,
-            "token_endpoint_auth_method": "none",
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-        ], status: 201)
+        return HTTPResponse.json(
+            [
+                "client_id": clientID,
+                "client_id_issued_at": Int(now),
+                "client_name": resolvedName,
+                "redirect_uris": redirectURIs,
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            ],
+            status: 201
+        )
     }
 
     // MARK: - OAuth 2.1 Authorization Endpoint
@@ -352,7 +355,9 @@ final class OAuthStore {
         let params = request.formParameters()
         if let token = params["token"], !token.isEmpty {
             lock.lock()
-            tokens.removeAll { Self.constantTimeEqual($0.accessToken, token) || Self.constantTimeEqual($0.refreshToken, token) }
+            tokens.removeAll {
+                Self.constantTimeEqual($0.accessToken, token) || Self.constantTimeEqual($0.refreshToken, token)
+            }
             saveStateLocked()
             lock.unlock()
         }
@@ -489,7 +494,11 @@ final class OAuthStore {
         HTTPResponse.json(["error": error, "error_description": description], status: status)
     }
 
-    private static func redirectURL(to redirectURI: String, adding extraItems: [URLQueryItem], state: String?) -> String? {
+    private static func redirectURL(
+        to redirectURI: String,
+        adding extraItems: [URLQueryItem],
+        state: String?
+    ) -> String? {
         var components = URLComponents(string: redirectURI)
         var items = components?.queryItems ?? []
         items.append(contentsOf: extraItems)
@@ -500,7 +509,12 @@ final class OAuthStore {
         return components?.url?.absoluteString
     }
 
-    private func redirectWithError(to redirectURI: String, error: String, description: String, state: String?) -> HTTPResponse {
+    private func redirectWithError(
+        to redirectURI: String,
+        error: String,
+        description: String,
+        state: String?
+    ) -> HTTPResponse {
         let extraItems = [
             URLQueryItem(name: "error", value: error),
             URLQueryItem(name: "error_description", value: description),
@@ -566,7 +580,12 @@ final class OAuthStore {
     /// Waits for the app's answer, polling `/authorize/status`, and shows
     /// the code the app's alert shows, so the person approves this request
     /// and not another one raised beside it.
-    private static func consentHTML(clientName: String, consentCode: String, nonce: String, scriptNonce: String) -> String {
+    private static func consentHTML(
+        clientName: String,
+        consentCode: String,
+        nonce: String,
+        scriptNonce: String
+    ) -> String {
         let safeName = escapeHTML(clientName)
         let spaced = consentCode.count == 6
             ? String(consentCode.prefix(3)) + " " + String(consentCode.suffix(3))

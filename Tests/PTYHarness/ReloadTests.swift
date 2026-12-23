@@ -91,7 +91,9 @@ func runHandoffFormatTest() {
     }
     check(log.endOffset == 223, "its output log ends where it did")
     check(
-        replay.contains("\u{1B}[?1049h") && replay.contains("\u{1B}[?2004h") && replay.hasSuffix("line 5 of a handed-over session\r\n"),
+        replay.contains("\u{1B}[?1049h")
+            && replay.contains("\u{1B}[?2004h")
+            && replay.hasSuffix("line 5 of a handed-over session\r\n"),
         "and replays from the terminal state it began in",
     )
 }
@@ -297,7 +299,8 @@ func finishReloadTestIfResumed() {
     check(kill(state.shellPID, 0) == 0, "its shell never stopped (pid \(state.shellPID))")
     check(
         waitUntil(6) {
-            listedRow(supervisor, from: peer, sessionID: state.closingSessionID) == nil && kill(state.closingShellPID, 0) != 0
+            listedRow(supervisor, from: peer, sessionID: state.closingSessionID) == nil
+                && kill(state.closingShellPID, 0) != 0
         },
         "the session closed before the reload still ends, with its shell",
     )

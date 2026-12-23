@@ -238,7 +238,10 @@ private final class ListRequest: @unchecked Sendable {
     private let control: RelayControlConnection
     private var completion: (@Sendable (Result<[RelayHostEntry], RelayError>) -> Void)?
 
-    init(configuration: RelayConfiguration, completion: @escaping @Sendable (Result<[RelayHostEntry], RelayError>) -> Void) {
+    init(
+        configuration: RelayConfiguration,
+        completion: @escaping @Sendable (Result<[RelayHostEntry], RelayError>) -> Void
+    ) {
         self.configuration = configuration
         self.completion = completion
         control = RelayControlConnection(configuration: configuration, queue: queue)
@@ -266,7 +269,12 @@ private final class ListRequest: @unchecked Sendable {
     }
 
     private func request(nonce: String) {
-        let message = RelayControl.signedMessage(role: .list, relayID: configuration.relayID, nonce: nonce, parameter: "")
+        let message = RelayControl.signedMessage(
+            role: .list,
+            relayID: configuration.relayID,
+            nonce: nonce,
+            parameter: ""
+        )
         guard let signature = RelayControl.sign(message, with: configuration.signingKey) else {
             return finish(.failure(.malformed("could not sign")))
         }

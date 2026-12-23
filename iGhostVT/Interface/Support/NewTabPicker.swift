@@ -102,7 +102,10 @@
 
         // MARK: - Columns
 
-        private func scopeColumn(_ scopes: [NewTabPickerContent.ScopeItem], selected: NewTabPickerContent.Scope) -> some View {
+        private func scopeColumn(
+            _ scopes: [NewTabPickerContent.ScopeItem],
+            selected: NewTabPickerContent.Scope
+        ) -> some View {
             // Hide indicators so permanent mouse scrollbars don't overlap trailing session counts.
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: Self.rowSpacing) {
@@ -124,7 +127,10 @@
             }
         }
 
-        private func resultColumn(_ pane: NewTabPickerContent.Pane, highlighted: NewTabPickerContent.Row?) -> some View {
+        private func resultColumn(
+            _ pane: NewTabPickerContent.Pane,
+            highlighted: NewTabPickerContent.Row?
+        ) -> some View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Self.rowSpacing) {

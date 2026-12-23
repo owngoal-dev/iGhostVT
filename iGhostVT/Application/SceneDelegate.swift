@@ -74,7 +74,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             interface: interface,
         )
         let host = UIHostingController(
-            rootView: RootView(tabManager: tabManager, interface: interface).interfaceTextSize().interfaceAccent().interfaceAppearance(),
+            rootView: RootView(tabManager: tabManager, interface: interface)
+                .interfaceTextSize()
+                .interfaceAccent()
+                .interfaceAppearance(),
         )
         window.rootViewController = host
         #if targetEnvironment(macCatalyst)

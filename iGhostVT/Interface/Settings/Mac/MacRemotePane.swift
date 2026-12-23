@@ -154,7 +154,11 @@ import SwiftUI
                                 ) {
                                     Text(verbatim: RemoteAccessView.lastSeenText(device))
                                 } accessory: {
-                                    MacRowIconButton(symbol: "trash", label: "Remove", isSelected: device.id == selectedAllowedID) {
+                                    MacRowIconButton(
+                                        symbol: "trash",
+                                        label: "Remove",
+                                        isSelected: device.id == selectedAllowedID
+                                    ) {
                                         model.revoke(device)
                                         selectedAllowedID = nil
                                     }
@@ -319,7 +323,11 @@ import SwiftUI
                                 MacRenameHostView(host: host) { renamingHostID = nil }
                                     .keepsPopover()
                             }
-                            MacRowIconButton(symbol: "icloud.and.arrow.up", label: "Check for Update", isSelected: isSelected) {
+                            MacRowIconButton(
+                                symbol: "icloud.and.arrow.up",
+                                label: "Check for Update",
+                                isSelected: isSelected
+                            ) {
                                 updates.update([host.id], in: window)
                             }
                             .disabled(phase?.isBusy == true || updates.isAsking)
@@ -596,7 +604,13 @@ import SwiftUI
         }
 
         /// The outcome as a borderless button that says the rest.
-        private func explained(_ label: Text, symbol: String, title: String, message: String, tint: Color? = nil) -> some View {
+        private func explained(
+            _ label: Text,
+            symbol: String,
+            title: String,
+            message: String,
+            tint: Color? = nil
+        ) -> some View {
             Button {
                 AlertViewController(
                     content: AlertViewController.Content(title: title, message: message),

@@ -78,7 +78,12 @@ func Detect(ctx context.Context, sources []Source) (Result, error) {
 	for i, a := range answers {
 		if a.err == nil && i != chosen && a.addr.Is4() == result.Addr.Is4() && a.addr != result.Addr {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(
-				"%s says %s but %s says %s; using %s's", result.Source, result.Addr, sources[i].Name, a.addr, result.Source))
+				"%s says %s but %s says %s; using %s's",
+				result.Source,
+				result.Addr,
+				sources[i].Name,
+				a.addr,
+				result.Source))
 		}
 	}
 	return result, nil

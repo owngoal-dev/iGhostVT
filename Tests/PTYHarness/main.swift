@@ -384,10 +384,16 @@ if let result = run(
     let rebuiltReply = harnessQueue.sync { session.replay(resumingFrom: nil) }
     let offset = harnessQueue.sync { session.outputOffset }
     check(offset == UInt64(result.output.utf8.count), "the output offset counts every byte delivered (\(offset))")
-    check(!raw.contains(Data("\u{1B}[?1049h".utf8)), "evidence: the raw tail no longer holds the alternate-screen switch")
+    check(
+        !raw.contains(Data("\u{1B}[?1049h".utf8)),
+        "evidence: the raw tail no longer holds the alternate-screen switch"
+    )
     if case let .rebuilt(data, endsInTransfer) = rebuiltReply {
         check(data.contains(Data("\u{1B}[?1049h".utf8)), "the rebuilt replay re-enters the alternate screen")
-        check(data.contains(Data("\u{1B}[?1000h".utf8)) && data.contains(Data("\u{1B}[?2004h".utf8)), "and turns mouse reporting and bracketed paste back on")
+        check(
+            data.contains(Data("\u{1B}[?1000h".utf8)) && data.contains(Data("\u{1B}[?2004h".utf8)),
+            "and turns mouse reporting and bracketed paste back on"
+        )
         check(data.contains(Data("harness title".utf8)), "and sets the title again")
         check(data.contains(Data("end-marker".utf8)), "it ends with the newest output")
         check(!data.contains(Data("\u{1B}[6n".utf8)), "without the cursor-position question in it")
@@ -397,7 +403,10 @@ if let result = run(
         check(false, "a replay with no offset is rebuilt")
     }
     if case let .continuation(data) = harnessQueue.sync(execute: { session.replay(resumingFrom: offset - 10) }) {
-        check(String(decoding: data, as: UTF8.self) == "end-marker", "ten bytes behind, the client gets those ten bytes")
+        check(
+            String(decoding: data, as: UTF8.self) == "end-marker",
+            "ten bytes behind, the client gets those ten bytes"
+        )
     } else {
         check(false, "an offset ten bytes behind gets a continuation")
     }
@@ -1223,7 +1232,9 @@ do {
             "rejected wrapping offsets leave received byte count intact",
         )
         check(
-            harnessQueue.sync { uploads.write(begun.id, offset: 5, data: Data(repeating: 0x41, count: 11)) } == .success(16),
+            harnessQueue.sync {
+                uploads.write(begun.id, offset: 5, data: Data(repeating: 0x41, count: 11))
+            } == .success(16),
             "the upload still finishes cleanly after rejected offsets",
         )
         for (label, offset, data) in [

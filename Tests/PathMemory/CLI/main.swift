@@ -47,7 +47,10 @@ do {
     let (answered, relayAfter) = connect()
     print("        hello answered after \(milliseconds(answered))")
     check((relayAfter ?? 0) >= headStart - 0.01, "the relay is dialled after direct's head start")
-    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "direct, still racing when the relay answered, is marked")
+    check(
+        RemotePathFile.relayLeads(to: host, on: network, at: url),
+        "direct, still racing when the relay answered, is marked"
+    )
 }
 
 print("path-memory-cli: the next command")
@@ -84,12 +87,22 @@ do {
 print("path-memory-cli: direct answers, slower than the relay, with a mark against it")
 do {
     let now = Date()
-    RemotePathFile.noteDirectFailed(to: host, on: network, at: url, now: now.addingTimeInterval(-RemotePathFile.renewalInterval - 60))
+    RemotePathFile.noteDirectFailed(
+        to: host,
+        on: network,
+        at: url,
+        now: now.addingTimeInterval(-RemotePathFile.renewalInterval - 60)
+    )
     direct.answerHandshakes(after: 0.08)
     let (answered, relayAfter) = connect()
     check((relayAfter ?? .infinity) < atOnce && answered < 0.08, "the relay leads, and wins")
     check(
-        !RemotePathFile.relayLeads(to: host, on: network, at: url, now: now.addingTimeInterval(RemotePathFile.lifetime - 30)),
+        !RemotePathFile.relayLeads(
+            to: host,
+            on: network,
+            at: url,
+            now: now.addingTimeInterval(RemotePathFile.lifetime - 30)
+        ),
         "direct, given no head start, does not renew the mark",
     )
     direct.answerHandshakes(after: 0)
@@ -122,7 +135,10 @@ do {
     try? FileManager.default.removeItem(at: url)
     direct.answerHandshakes(after: 1)
     _ = connect()
-    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "the command is done before direct is through, and marks it")
+    check(
+        RemotePathFile.relayLeads(to: host, on: network, at: url),
+        "the command is done before direct is through, and marks it"
+    )
     let (_, relayAfter) = connect()
     check((relayAfter ?? .infinity) < atOnce, "the next command dials the relay at once")
 
@@ -172,7 +188,10 @@ do {
 print("path-memory-cli: no last address, Bonjour's answering nothing")
 do {
     try? FileManager.default.removeItem(at: url)
-    HostBrowser.endpoint = .hostPort(host: NWEndpoint.Host(unansweredAddress), port: NWEndpoint.Port(rawValue: RemoteAccess.port)!)
+    HostBrowser.endpoint = .hostPort(
+        host: NWEndpoint.Host(unansweredAddress),
+        port: NWEndpoint.Port(rawValue: RemoteAccess.port)!
+    )
     host = pairedHost(lastAddress: nil)
     let (_, relayAfter) = connect()
     check((relayAfter ?? .infinity) < atOnce, "the relay is dialled at once, and wins")
@@ -199,7 +218,10 @@ do {
     check(late.acceptedAt.count == 1 && late.through.value == 0, "direct is still racing")
     late.stop()
     // Well inside the head start it has after the relay's win.
-    check(waitUntil(0.15) { RemotePathFile.relayLeads(to: host, on: network, at: url) }, "and is marked as soon as it is refused")
+    check(
+        waitUntil(0.15) { RemotePathFile.relayLeads(to: host, on: network, at: url) },
+        "and is marked as soon as it is refused"
+    )
     client.cancel()
 }
 

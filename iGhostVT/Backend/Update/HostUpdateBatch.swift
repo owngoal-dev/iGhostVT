@@ -88,7 +88,9 @@ final class HostUpdateBatch: ObservableObject {
             }
             // A host asked again or forgotten meanwhile is no longer this
             // check's.
-            found = found.filter { isCurrent($0.hostID, $0.run) && phases[$0.hostID] == .available(version: $0.version) }
+            found = found.filter {
+                isCurrent($0.hostID, $0.run) && phases[$0.hostID] == .available(version: $0.version)
+            }
             guard ask == asking else { return }
             guard !found.isEmpty else {
                 isAsking = false
@@ -198,7 +200,10 @@ final class HostUpdateBatch: ObservableObject {
             let title = if versions.count == 1, let version = versions.first {
                 String(localized: "Install iGhostVT \(version)?")
             } else {
-                String(localized: "Install Updates?", comment: "Confirming an update of several paired Macs that found different versions")
+                String(
+                    localized: "Install Updates?",
+                    comment: "Confirming an update of several paired Macs that found different versions"
+                )
             }
             content = AlertViewController.Content(
                 title: title,
@@ -259,7 +264,12 @@ final class HostUpdateBatch: ObservableObject {
         keepsSessions[hostID] = item.keepsSessions
         phases[hostID] = .downloading(version: version, fraction: 0)
         Task {
-            await finishInstall(hostID, run: run, version: version, from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true))
+            await finishInstall(
+                hostID,
+                run: run,
+                version: version,
+                from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true)
+            )
         }
     }
 

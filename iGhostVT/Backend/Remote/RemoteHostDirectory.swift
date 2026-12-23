@@ -149,7 +149,15 @@ final class RemoteHostDirectory: ObservableObject {
         let known = Set(paired.map(\.id)).union(hosts.map(\.id))
         return relayHosts.values.filter { !known.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { DiscoveredRemoteHost(id: $0.id, name: $0.name, endpoint: relay.endpoint, appVersion: $0.appVersion, viaRelay: true) }
+            .map {
+                DiscoveredRemoteHost(
+                    id: $0.id,
+                    name: $0.name,
+                    endpoint: relay.endpoint,
+                    appVersion: $0.appVersion,
+                    viaRelay: true
+                )
+            }
     }
 
     /// Asks the relay which hosts it has. At most every few seconds unless
@@ -233,7 +241,10 @@ final class RemoteHostDirectory: ObservableObject {
         guard browser == nil else { return }
         let parameters = NWParameters()
         parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
+        let browser = NWBrowser(
+            for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil),
+            using: parameters
+        )
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap(Self.host(from:))
             Task { @MainActor in
@@ -315,6 +326,12 @@ final class RemoteHostDirectory: ObservableObject {
         }
         let address = record[RemoteAccess.TXTKey.address].flatMap { $0.isEmpty ? nil : $0 }
         let version = record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 }
-        return DiscoveredRemoteHost(id: id, name: name, endpoint: result.endpoint, address: address, appVersion: version)
+        return DiscoveredRemoteHost(
+            id: id,
+            name: name,
+            endpoint: result.endpoint,
+            address: address,
+            appVersion: version
+        )
     }
 }

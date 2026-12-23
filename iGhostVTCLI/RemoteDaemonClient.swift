@@ -255,7 +255,10 @@ final class RemoteDaemonClient: DaemonRequester {
             return try DaemonClient.checked(
                 reply,
                 unreachable: .hostLost(host.displayName),
-                versionMismatch: .hostVersion(host.displayName, DaemonClient.string(reply, iGhostVTWireKey.appVersion) ?? ""),
+                versionMismatch: .hostVersion(
+                    host.displayName,
+                    DaemonClient.string(reply, iGhostVTWireKey.appVersion) ?? ""
+                ),
             )
         case .timedOut:
             throw CLIError.hostTimedOut(host.displayName)

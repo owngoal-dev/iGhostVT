@@ -30,11 +30,17 @@ enum RelayConfigurationStore {
     static func save(_ configuration: RelayConfiguration) throws {
         let url = fileURL
         try lock.withLock {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             #if targetEnvironment(macCatalyst)
                 try configuration.encoded().write(to: url, options: .atomic)
             #else
-                try configuration.encoded().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try configuration.encoded().write(
+                    to: url,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )
             #endif
             chmod(url.path, 0o600)
             cache = .some(configuration)

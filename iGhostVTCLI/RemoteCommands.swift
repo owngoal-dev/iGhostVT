@@ -41,7 +41,9 @@ enum RemoteCommands {
                         xpc_dictionary_set_string($0, iGhostVTWireKey.deviceID, deviceID)
                     }
                 } catch CLIError.refused(.invalidRequest, _) {
-                    throw CLIError.usage("No paired device with id \(deviceID). Run `ighostvt-cli remote status` to see them.")
+                    throw CLIError.usage(
+                        "No paired device with id \(deviceID). Run `ighostvt-cli remote status` to see them."
+                    )
                 }
             }
         case let .rename(name):

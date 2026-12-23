@@ -138,7 +138,11 @@ final class DropEncoder {
             }
             if let failure {
                 if !failure.isEmpty {
-                    _ = put(.failure(failure.contains("Src size") ? "The file changed while it was being sent." : "Unable to compress the file: \(failure)."))
+                    _ = put(.failure(
+                        failure.contains("Src size")
+                            ? "The file changed while it was being sent."
+                            : "Unable to compress the file: \(failure)."
+                    ))
                 }
                 return
             }
@@ -213,7 +217,9 @@ enum DropDecoder {
                 throw DropDamage(message: "\(entry.id) ends early; it was not saved.")
             }
         default:
-            throw CLIError.dropFailed("\(entry.id) is stored as \(entry.encoding), which this ighostvt-cli cannot read. Update it.")
+            throw CLIError.dropFailed(
+                "\(entry.id) is stored as \(entry.encoding), which this ighostvt-cli cannot read. Update it."
+            )
         }
         guard written == entry.size, DropCodec.hex(hasher.finalize()) == entry.sha256 else {
             throw DropDamage(message: "\(entry.id) does not match what was uploaded; it was not saved.")

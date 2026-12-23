@@ -57,7 +57,9 @@ enum DropCommands {
             }
             return (.get(selectors: selectors, output: output, force: force), relayPath)
         case "rm":
-            guard !operands.isEmpty else { throw CLIError.usage("The drop rm command takes one or more files, by id or by name.") }
+            guard !operands.isEmpty else {
+                throw CLIError.usage("The drop rm command takes one or more files, by id or by name.")
+            }
             return (.remove(selectors: operands), relayPath)
         default:
             throw CLIError.usage("No drop command named \(verb). The drop commands are ls, put, get and rm.")
@@ -110,7 +112,13 @@ enum DropCommands {
             } else {
                 "in use"
             }
-            rows.append([shortID(file.id, among: files), bytes(file.size), bytes(file.stored), kept, printable(file.name)])
+            rows.append([
+                shortID(file.id, among: files),
+                bytes(file.size),
+                bytes(file.stored),
+                kept,
+                printable(file.name)
+            ])
         }
         printTable(rows)
     }
@@ -148,7 +156,9 @@ enum DropCommands {
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             Darwin.close(fd)
-            throw CLIError.usage("\(path) is not a file. The drop zone takes files, not folders; archive a folder first (tar czf).")
+            throw CLIError.usage(
+                "\(path) is not a file. The drop zone takes files, not folders; archive a folder first (tar czf)."
+            )
         }
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
         let name = URL(fileURLWithPath: path).lastPathComponent
@@ -174,7 +184,9 @@ enum DropCommands {
         var buffer = [UInt8](repeating: 0, count: 1 << 20)
         var filled = 0
         while filled < buffer.count {
-            let n = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress! + filled, $0.count - filled, off_t(filled)) }
+            let n = buffer.withUnsafeMutableBytes {
+                pread(fd, $0.baseAddress! + filled, $0.count - filled, off_t(filled))
+            }
             if n < 0, errno == EINTR { continue }
             guard n > 0 else { break }
             filled += n
@@ -184,9 +196,17 @@ enum DropCommands {
         return "v1:z\(ZSTD_versionNumber())l\(DropCodec.level):" + DropCodec.hex(SHA256.hash(data: buffer[..<filled]))
     }
 
-    private static func upload(_ file: UploadFile, resuming existing: [DropEntry], _ connection: DropConnection) throws {
+    private static func upload(
+        _ file: UploadFile,
+        resuming existing: [DropEntry],
+        _ connection: DropConnection
+    ) throws {
         let header: [String: Any] = [
-            "name": file.name, "size": file.size, "mode": file.mode, "mtime": file.mtime, "encoding": DropCodec.encoding,
+            "name": file.name,
+            "size": file.size,
+            "mode": file.mode,
+            "mtime": file.mtime,
+            "encoding": DropCodec.encoding,
             "fingerprint": file.fingerprint,
         ]
         // The same file cut off earlier, from here or anywhere: same name,
@@ -229,7 +249,9 @@ enum DropCommands {
                 guard position > offset else { continue }
                 let skip = Int(max(0, offset - start))
                 do {
-                    try data.withUnsafeBytes { try connection.writeChunk(UnsafeRawBufferPointer(rebasing: $0[skip...])) }
+                    try data.withUnsafeBytes {
+                        try connection.writeChunk(UnsafeRawBufferPointer(rebasing: $0[skip...]))
+                    }
                 } catch let lost as DropConnectionLost {
                     progress.finish()
                     if let reason = connection.refusalAfterFailedWrite() {
@@ -260,20 +282,26 @@ enum DropCommands {
         let files = try connection.list()
         let entries = try selectors.map { try select($0, in: files) }
         var isDirectory: ObjCBool = false
-        let outputIsDirectory = output.map { FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue } ?? true
+        let outputIsDirectory = output.map {
+            FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue
+        } ?? true
         if entries.count > 1, output != nil, !outputIsDirectory {
             throw CLIError.usage("-o must be a folder when getting more than one file.")
         }
         for entry in entries {
             guard entry.isComplete else {
-                throw CLIError.dropFailed("\(printable(entry.name)) is still being uploaded, or its upload was cut off.")
+                throw CLIError.dropFailed(
+                    "\(printable(entry.name)) is still being uploaded, or its upload was cut off."
+                )
             }
             let destination: String
             if let output, !outputIsDirectory {
                 destination = output
             } else {
                 guard isValidName(entry.name) else {
-                    throw CLIError.dropFailed("\(entry.id) has a name this device will not use as a file name. Give one with -o.")
+                    throw CLIError.dropFailed(
+                        "\(entry.id) has a name this device will not use as a file name. Give one with -o."
+                    )
                 }
                 destination = (output ?? FileManager.default.currentDirectoryPath) + "/" + entry.name
             }
@@ -281,11 +309,18 @@ enum DropCommands {
         }
     }
 
-    private static func download(_ entry: DropEntry, to destination: String, force: Bool, _ connection: DropConnection) throws {
+    private static func download(
+        _ entry: DropEntry,
+        to destination: String,
+        force: Bool,
+        _ connection: DropConnection
+    ) throws {
         if !force, access(destination, F_OK) == 0 {
             throw CLIError.dropFailed("\(destination) already exists. Pass -f to replace it.")
         }
-        let folder = (destination as NSString).deletingLastPathComponent.isEmpty ? "." : (destination as NSString).deletingLastPathComponent
+        let folder = (destination as NSString).deletingLastPathComponent.isEmpty
+            ? "."
+            : (destination as NSString).deletingLastPathComponent
         let stem = "." + String(entry.id.prefix(8)) + ".ighostvt-drop"
         // The stored bytes go here first, so a download cut off resumes
         // where it stopped; the file itself appears only once whole and
@@ -302,7 +337,9 @@ enum DropCommands {
         guard fstat(partial, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1,
               fchmod(partial, 0o600) == 0
         else {
-            throw CLIError.dropFailed("\(partialPath) is not a file of this user's. Remove it, or get into another folder.")
+            throw CLIError.dropFailed(
+                "\(partialPath) is not a file of this user's. Remove it, or get into another folder."
+            )
         }
         // Two gets of one file into one folder would share these files.
         guard flock(partial, LOCK_EX | LOCK_NB) == 0 else {
@@ -324,7 +361,9 @@ enum DropCommands {
             let want = Int(min(Int64(buffer.count), stored - have))
             let count: Int
             do {
-                count = try buffer.withUnsafeMutableBytes { try connection.read(into: UnsafeMutableRawBufferPointer(rebasing: $0[..<want])) }
+                count = try buffer.withUnsafeMutableBytes {
+                    try connection.read(into: UnsafeMutableRawBufferPointer(rebasing: $0[..<want]))
+                }
             } catch let lost as DropConnectionLost {
                 progress.finish()
                 throw CLIError.dropFailed("\(lost.message) Run the same command again to resume.")
@@ -431,7 +470,9 @@ enum DropCommands {
             }
         }
         let named = files.filter { $0.name == selector }
-        if let newest = named.filter(\.isComplete).max(by: { $0.created < $1.created }) ?? named.max(by: { $0.created < $1.created }) {
+        if let newest = named.filter(\.isComplete).max(by: { $0.created < $1.created })
+            ?? named.max(by: { $0.created < $1.created })
+        {
             return newest
         }
         throw CLIError.dropFailed("No file \(selector) in the drop zone. Run `ighostvt-cli drop` to see them.")
@@ -440,7 +481,13 @@ enum DropCommands {
     /// The relay's own rule (`protocol.ValidDropName`): one path component,
     /// nothing that reorders or hides text when printed.
     static func isValidName(_ name: String) -> Bool {
-        guard !name.isEmpty, name.utf8.count <= 255, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
+        guard !name.isEmpty,
+              name.utf8.count <= 255,
+              name != ".",
+              name != "..",
+              !name.contains("/"),
+              !name.contains("\\")
+        else {
             return false
         }
         return !name.unicodeScalars.contains(where: isHidden)
@@ -448,8 +495,15 @@ enum DropCommands {
 
     private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
         let v = scalar.value
-        return v < 0x20 || v == 0x7F || (0x80 ..< 0xA0).contains(v) || v == 0x2028 || v == 0x2029 ||
-            (0x200B ... 0x200F).contains(v) || (0x202A ... 0x202E).contains(v) || (0x2066 ... 0x2069).contains(v) || v == 0xFEFF
+        return v < 0x20
+            || v == 0x7F
+            || (0x80 ..< 0xA0).contains(v)
+            || v == 0x2028
+            || v == 0x2029
+            || (0x200B ... 0x200F).contains(v)
+            || (0x202A ... 0x202E).contains(v)
+            || (0x2066 ... 0x2069).contains(v)
+            || v == 0xFEFF
     }
 
     /// A name as a terminal should show it: anything the relay should have
@@ -488,7 +542,8 @@ enum DropCommands {
         case "unknown": "That file is no longer in the drop zone."
         case "incomplete": "That file is still being uploaded, or its upload was cut off."
         case "busy": "Another device is uploading that file right now."
-        case "size": "The file is larger than the relay takes (\(bytes(connection.welcome.fileByteLimit)) after compression)."
+        case "size":
+            "The file is larger than the relay takes (\(bytes(connection.welcome.fileByteLimit)) after compression)."
         case "full": "The relay's drop zone is full (\(bytes(connection.welcome.totalByteLimit)), or its disk is. Remove files with `ighostvt-cli drop rm`, or wait for them to expire."
         default: "The relay refused the request (\(reason))."
         }

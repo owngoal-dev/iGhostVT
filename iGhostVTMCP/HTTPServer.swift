@@ -182,7 +182,11 @@ final class LocalHTTPServer {
 
         if readySemaphore.wait(timeout: .now() + 5) == .timedOut {
             listener.cancel()
-            throw NSError(domain: "LocalHTTPServer", code: 2, userInfo: [NSLocalizedDescriptionKey: "Timed out binding port \(requestedPort)"])
+            throw NSError(
+                domain: "LocalHTTPServer",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Timed out binding port \(requestedPort)"]
+            )
         }
         if let startError {
             listener.cancel()

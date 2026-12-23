@@ -93,7 +93,8 @@ final class RaceHost: @unchecked Sendable {
             switch behavior {
             case let .answers(after):
                 delay = after
-            case .holdsAnswers where held == nil, .holdsAllButPings where held == nil || operation == iGhostVTOperation.ping.rawValue:
+            case .holdsAnswers where held == nil,
+                 .holdsAllButPings where held == nil || operation == iGhostVTOperation.ping.rawValue:
                 delay = 0
             case .closesWhenThrough, .holdsAnswers, .holdsAllButPings, .silent:
                 delay = .infinity
@@ -256,7 +257,11 @@ final class DelayHop: @unchecked Sendable {
                 // A cancel drops what the connection has yet to take, which
                 // came before the reset.
                 queue.asyncAfter(deadline: delay) {
-                    to.send(content: nil, contentContext: .finalMessage, completion: .contentProcessed { _ in to.cancel() })
+                    to.send(
+                        content: nil,
+                        contentContext: .finalMessage,
+                        completion: .contentProcessed { _ in to.cancel() }
+                    )
                 }
                 return
             }
@@ -279,7 +284,12 @@ final class DelayHop: @unchecked Sendable {
 }
 
 /// A link that says hello, timed, with whether it was lost.
-func raceHello() -> (link: RemoteDaemonLink, answer: Locked<(at: Date, isSuccess: Bool)?>, isLost: Locked<Bool>, start: Date) {
+func raceHello() -> (
+    link: RemoteDaemonLink,
+    answer: Locked<(at: Date, isSuccess: Bool)?>,
+    isLost: Locked<Bool>,
+    start: Date
+) {
     let link = RemoteDaemonLink(hostID: hostID, queue: DispatchQueue(label: "link-switch.race-link"))!
     let isLost = Locked(false)
     link.activate { event in
@@ -359,7 +369,10 @@ func runSecretAtReadyCases() {
         let (link, answer, isLost, _) = raceHello()
         check(waitUntil(promptly) { answer.value != nil }, "the hello is answered")
         check(answer.value?.isSuccess == true && !isLost.value, "by the host, and the link is up")
-        check(direct.firstOperations == [nil, hello] && relay.connectionCount == 0, "directly, within direct's head start")
+        check(
+            direct.firstOperations == [nil, hello] && relay.connectionCount == 0,
+            "directly, within direct's head start"
+        )
         check(!hasMark(), "with no mark against direct")
         link.cancel()
         direct.stop()
@@ -401,7 +414,10 @@ func runSecretAtReadyCases() {
         }
         race(direct: stranger.endpoint, relay: host.endpoint)
         let (link, answer, isLost, _) = raceHello()
-        check(waitUntil(promptly) { answer.value?.isSuccess == true } && !isLost.value, "the hello is answered, through the relay")
+        check(
+            waitUntil(promptly) { answer.value?.isSuccess == true } && !isLost.value,
+            "the hello is answered, through the relay"
+        )
         check(wasMissing.value && stranger.connectionCount == 2, "direct, its secret missing, was dialled again")
         check(RemoteDaemonLink.falseStarts, "and refused again: links go on to False Start")
         RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
@@ -448,10 +464,16 @@ func runPathRaceCases() {
             }
             let closedAt = impostor.read { $0.clients.first?.closedAt } ?? .distantPast
             let dialledAt = host.read { $0.clients.first?.connectedAt } ?? .distantFuture
-            check(dialledAt.timeIntervalSince(closedAt) < 0.7, "through the relay once direct closed, not after its 1 s head start")
+            check(
+                dialledAt.timeIntervalSince(closedAt) < 0.7,
+                "through the relay once direct closed, not after its 1 s head start"
+            )
             check(host.firstOperations == [hello], "over one relayed connection, the hello its first frame")
             check(!isLost.value, "and the link is up")
-            check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct: its last address was not dialled")
+            check(
+                !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+                "with no mark against direct: its last address was not dialled"
+            )
             link.cancel()
             host.stop()
             impostor.stop()
@@ -508,16 +530,25 @@ func runPathRaceCases() {
             race(direct: silent.endpoint, relay: farRelay.endpoint)
             let (link, answer, isLost, start) = raceHello()
             let pipelined = request(link, .ping)
-            check(waitUntil(moveLimit) { host.isThrough && silent.firstOperations == [hello] }, "both are through, and direct has the hello")
+            check(
+                waitUntil(moveLimit) { host.isThrough && silent.firstOperations == [hello] },
+                "both are through, and direct has the hello"
+            )
             silent.dropConnections()
-            check(waitUntil(moveLimit) { answer.value != nil && pipelined.value != nil }, "the hello and the request behind it are answered")
+            check(
+                waitUntil(moveLimit) { answer.value != nil && pipelined.value != nil },
+                "the hello and the request behind it are answered"
+            )
             check(answer.value?.isSuccess == true && pipelined.value?.isSuccess == true, "by the host")
             if let at = answer.value?.at {
                 print("        after \(milliseconds(at.timeIntervalSince(start)))")
             }
             check(silent.firstOperations == [hello], "direct had the hello first")
             check(host.firstOperations == [hello], "the relay had it next, as its first frame")
-            check(host.read { $0.clients.first?.operations } == [hello, iGhostVTOperation.ping.rawValue], "and the request after it, once each")
+            check(
+                host.read { $0.clients.first?.operations } == [hello, iGhostVTOperation.ping.rawValue],
+                "and the request after it, once each"
+            )
             check(!isLost.value, "and the link is up")
             link.cancel()
             farRelay.stop()
@@ -541,7 +572,10 @@ func runPathRaceCases() {
         check(silent.firstOperations == [hello], "direct had the hello first")
         check(host.firstOperations == [hello], "then the relay, as its first frame")
         check(!isLost.value, "and the link is up")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct: its last address was not dialled")
+        check(
+            !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "with no mark against direct: its last address was not dialled"
+        )
         link.cancel()
         host.stop()
         silent.stop()
@@ -612,7 +646,10 @@ func runPathRaceCases() {
         Thread.sleep(forTimeInterval: 0.3)
         tab.stopTyping()
         isPrinting.value = false
-        check(waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty }, "what is typed reaches it")
+        check(
+            waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty },
+            "what is typed reaches it"
+        )
         check(waitUntil(promptly) { tab.shown.value == host.read { $0.output } }, "and what it prints shows, once")
         // With the late attach come and gone, whatever else takes the session
         // was asked to, though it be this device's too.
@@ -627,7 +664,10 @@ func runPathRaceCases() {
             "another \(other == nil ? "device" : "window") that takes it keeps it",
         )
         Thread.sleep(forTimeInterval: 0.3)
-        check(other.map { $0.isConnected && !$0.wasHeldElsewhere } ?? host.read { $0.holder == nil }, "with nothing taken back")
+        check(
+            other.map { $0.isConnected && !$0.wasHeldElsewhere } ?? host.read { $0.holder == nil },
+            "with nothing taken back"
+        )
         other?.transport.disconnect()
         tab.transport.disconnect()
         stalled.stop()
@@ -668,7 +708,11 @@ func runPathRaceCases() {
                 "the tab shows its connection lost, and so reconnects",
             )
         } else {
-            check(waitUntil(promptly) { host.read { $0.refusedAttachCount == 1 && $0.holder?.isRelayed == true } } && tab.isConnected, "the tab asks once more, and has the session back")
+            check(
+                waitUntil(promptly) { host.read { $0.refusedAttachCount == 1 && $0.holder?.isRelayed == true } }
+                    && tab.isConnected,
+                "the tab asks once more, and has the session back"
+            )
             check(!tab.wasHeldElsewhere, "and never shows it as held elsewhere")
         }
         tab.transport.disconnect()
@@ -701,13 +745,21 @@ func runPathRaceCases() {
         )
         check(waitUntil(moveLimit) { isLanded.value }, "the tab moves, and the late attach lands")
         check(
-            waitUntil(promptly) { host.read { $0.holder?.operations.contains(iGhostVTOperation.hello.rawValue) == true && $0.holder !== $0.clients.first { !$0.isRelayed } } },
+            waitUntil(promptly) {
+                host.read {
+                    $0.holder?.operations.contains(iGhostVTOperation.hello.rawValue) == true
+                        && $0.holder !== $0.clients.first { !$0.isRelayed }
+                }
+            },
             "the tab has the session back",
         )
         Thread.sleep(forTimeInterval: 0.3)
         tab.stopTyping()
         isPrinting.value = false
-        check(waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty }, "what is typed reaches it")
+        check(
+            waitUntil(promptly) { host.read { $0.input } == tab.typed.value && !tab.typed.value.isEmpty },
+            "what is typed reaches it"
+        )
         check(waitUntil(promptly) { tab.shown.value == host.read { $0.output } }, "and what it prints shows, once")
         check(tab.isConnected && !tab.wasHeldElsewhere, "and the tab never shows it as held elsewhere")
         tab.transport.disconnect()
@@ -722,14 +774,26 @@ func runPathRaceCases() {
         race(direct: direct.endpoint, relay: relay.endpoint)
         let (link, answer, isLost, start) = raceHello()
         let behind = request(link, .ping)
-        check(waitUntil(2 + moveLimit) { relay.firstOperations == [hello] }, "the relay is asked, direct having had its time")
+        check(
+            waitUntil(2 + moveLimit) { relay.firstOperations == [hello] },
+            "the relay is asked, direct having had its time"
+        )
         check(Date().timeIntervalSince(start) >= 2, "and not before")
         direct.answerHeld()
-        check(waitUntil(promptly) { answer.value != nil && behind.value != nil }, "the hello and the request behind it are answered")
-        check(waitUntil(promptly) { relay.read { $0.clients.allSatisfy(\.isClosed) } }, "the relay is closed, as direct answered first")
+        check(
+            waitUntil(promptly) { answer.value != nil && behind.value != nil },
+            "the hello and the request behind it are answered"
+        )
+        check(
+            waitUntil(promptly) { relay.read { $0.clients.allSatisfy(\.isClosed) } },
+            "the relay is closed, as direct answered first"
+        )
         check(relay.read { $0.clients.map(\.operations) } == [[hello]], "having had the hello alone")
         check(direct.read { $0.clients.allSatisfy { !$0.isClosed } } && !isLost.value, "and the link is up over direct")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "which does not count as failed")
+        check(
+            !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "which does not count as failed"
+        )
         link.cancel()
         direct.stop()
         relay.stop()
@@ -761,10 +825,16 @@ func runPathRaceCases() {
         link.setReceivingPaused(true)
         check(waitUntil(moveLimit) { relay.isThrough }, "both are through")
         Thread.sleep(forTimeInterval: 2.5)
-        check(answer.value == nil && relay.firstOperations == [nil], "the relay is not asked: direct may have answered long ago")
+        check(
+            answer.value == nil && relay.firstOperations == [nil],
+            "the relay is not asked: direct may have answered long ago"
+        )
         link.setReceivingPaused(false)
         check(waitUntil(promptly) { answer.value?.isSuccess == true }, "as it had")
-        check(!isLost.value && !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "and does not count as failed")
+        check(
+            !isLost.value && !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "and does not count as failed"
+        )
         link.cancel()
         direct.stop()
         relay.stop()
@@ -778,7 +848,10 @@ func runPathRaceCases() {
         race(direct: host.endpoint, relay: nowhere.endpoint)
         let (link, answer, isLost, _) = raceHello()
         check(waitUntil(3 + promptly) { answer.value != nil }, "the hello is answered")
-        check(answer.value?.isSuccess == true && host.firstOperations == [hello], "directly: a path that is not through takes nothing over")
+        check(
+            answer.value?.isSuccess == true && host.firstOperations == [hello],
+            "directly: a path that is not through takes nothing over"
+        )
         check(!isLost.value, "and the link is up")
         link.cancel()
         host.stop()
@@ -796,7 +869,10 @@ func runPathRaceCases() {
         check(waitUntil(3 + promptly) { isLost.value }, "the link is lost")
         check(Date().timeIntervalSince(start) >= 2.9, "once it has had the longer time an only path has")
         check(answer.value?.isSuccess == false, "and the hello answered as failed")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct: no other path did better")
+        check(
+            !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "with no mark against direct: no other path did better"
+        )
         link.cancel()
         silent.stop()
         RemoteDaemonLink.candidateAnswerLimit = limit
@@ -847,12 +923,21 @@ func runPathRaceCases() {
         }
         let (link, answer, isLost, _) = raceHello()
         let behind = [request(link, .ping), request(link, .ping)]
-        check(waitUntil(promptly) { answer.value != nil && behind.allSatisfy { $0.value != nil } }, "the hello and the requests behind it are answered")
+        check(
+            waitUntil(promptly) { answer.value != nil && behind.allSatisfy { $0.value != nil } },
+            "the hello and the requests behind it are answered"
+        )
         check(answer.value?.isSuccess == true && behind.allSatisfy { $0.value?.isSuccess == true }, "by the host")
         check(direct.firstOperations.compactMap { $0 }.isEmpty, "direct saw none of them")
-        check(host.read { $0.clients.first?.operations } == [hello, ping, ping], "the relay had them in order, the hello first")
+        check(
+            host.read { $0.clients.first?.operations } == [hello, ping, ping],
+            "the relay had them in order, the hello first"
+        )
         check(!isLost.value, "and the link is up")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
+        check(
+            !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "with no mark against direct"
+        )
         link.cancel()
         RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
         host.stop()
@@ -867,7 +952,10 @@ func runPathRaceCases() {
         let (link, answer, isLost, _) = raceHello()
         check(waitUntil(promptly) { silent.firstOperations == [hello] }, "direct has the hello")
         let late = request(link, .ping)
-        check(waitUntil(1.5) { silent.read { $0.clients.first?.operations } == [hello, ping] }, "the request goes out on direct at once")
+        check(
+            waitUntil(1.5) { silent.read { $0.clients.first?.operations } == [hello, ping] },
+            "the request goes out on direct at once"
+        )
         silent.dropConnections()
         check(waitUntil(promptly) { answer.value != nil && late.value != nil }, "both are answered")
         check(host.read { $0.clients.first?.operations } == [hello, ping], "and both again on the relay, in order")
@@ -889,7 +977,10 @@ func runPathRaceCases() {
         check(waitUntil(promptly) { silent.read { $0.clients.allSatisfy(\.isClosed) } }, "the connection closes")
         // Past the relay's head start.
         Thread.sleep(forTimeInterval: 1.2)
-        check(host.read { $0.clients.allSatisfy { $0.isClosed && $0.operations.isEmpty } }, "nothing goes through the relay")
+        check(
+            host.read { $0.clients.allSatisfy { $0.isClosed && $0.operations.isEmpty } },
+            "nothing goes through the relay"
+        )
         check(!isLost.value, "and nothing is reported lost")
         host.stop()
         silent.stop()
@@ -903,12 +994,18 @@ func runPathRaceCases() {
         let (link, _, isLost, _) = raceHello()
         check(waitUntil(moveLimit) { relay.isThrough }, "both are through")
         let changed = networkChanged()
-        check(waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value }, "the link is given up, not after a path's whole time each")
+        check(
+            waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value },
+            "the link is given up, not after a path's whole time each"
+        )
         let after = Date().timeIntervalSince(changed)
         print("        after \(milliseconds(after))")
         check(after >= RemoteAccess.pathChangeReplyLimit - 0.1, "once they have had their time")
         check(relay.firstOperations == [hello], "the relay was asked meanwhile")
-        check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct: the network is another now")
+        check(
+            !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+            "with no mark against direct: the network is another now"
+        )
         link.cancel()
         direct.stop()
         relay.stop()
@@ -939,7 +1036,10 @@ func runPathRaceCases() {
         let (link, _, isLost, _) = raceHello()
         check(waitUntil(moveLimit) { nowhere.count == 1 }, "the relay is dialled")
         let changed = networkChanged()
-        check(waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value }, "the link is given up: both were dialled over the network before")
+        check(
+            waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value },
+            "the link is given up: both were dialled over the network before"
+        )
         print("        after \(milliseconds(Date().timeIntervalSince(changed)))")
         link.cancel()
         direct.stop()
@@ -970,10 +1070,16 @@ func runPathRaceCases() {
             check(waitUntil(2 + moveLimit) { answer.value?.isSuccess == true }, "the relay answers")
             check(!waitUntil(RemoteAccess.pathChangeReplyLimit) { isLost.value }, "and the link stays up")
         } else {
-            check(waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value }, "the link is given up as one that had chosen direct")
+            check(
+                waitUntil(RemoteAccess.pathChangeReplyLimit + promptly) { isLost.value },
+                "the link is given up as one that had chosen direct"
+            )
             print("        after \(milliseconds(Date().timeIntervalSince(changed)))")
             check(relay.firstOperations == [hello], "the relay was asked meanwhile")
-            check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
+            check(
+                !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+                "with no mark against direct"
+            )
         }
         link.cancel()
         direct.stop()

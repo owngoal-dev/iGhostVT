@@ -72,7 +72,10 @@ func (s *Server) handleControl(conn net.Conn) {
 	nonce := base64.StdEncoding.EncodeToString(raw[:])
 	relayID := s.currentRelayID()
 	hello := protocol.Hello{
-		Relay: protocol.HelloRelay, Version: protocol.Version, RelayID: relayID, Nonce: nonce,
+		Relay:    protocol.HelloRelay,
+		Version:  protocol.Version,
+		RelayID:  relayID,
+		Nonce:    nonce,
 		ParkLegs: s.limits.ParkedPerHost,
 	}
 	if err := protocol.WriteFrame(conn, hello); err != nil {

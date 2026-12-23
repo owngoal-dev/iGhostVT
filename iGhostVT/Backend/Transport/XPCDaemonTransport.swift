@@ -151,7 +151,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                     guard let self, XPCWire.replyCode(of: reply) == .inputBacklog,
                           reportedRefusedPaste != paste else { return }
                     reportedRefusedPaste = paste
-                    AppLog.warning(.transport, "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading")
+                    AppLog.warning(
+                        .transport,
+                        "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading"
+                    )
                     emit(.inputRefused)
                 }
             }
@@ -1073,7 +1076,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         if move.isEnding, isAskedForByAnother(sessionID) {
             // The old connection may have it until that tab's attach lands,
             // so it is told of the end; it is ignored once it has lost it.
-            AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since")
+            AppLog.warning(
+                .transport,
+                "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since"
+            )
             self.move = nil
             moveGeneration &+= 1
             lock.withLock { connection = move.from }

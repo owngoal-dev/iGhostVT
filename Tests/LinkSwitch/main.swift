@@ -231,7 +231,10 @@ do {
     check(lost >= 4.9, "not before the reply limit, as before")
     let second = host.read { $0.clients.count == 2 ? $0.clients[1] : nil }
     check(second != nil, "a replacement was dialled meanwhile")
-    check(host.read { _ in second?.isReady == true && second?.operations.isEmpty == true }, "through, with no frame on it")
+    check(
+        host.read { _ in second?.isReady == true && second?.operations.isEmpty == true },
+        "through, with no frame on it"
+    )
     if let replacement = owned.replacement.value {
         check(true, "the owner takes it in its .lost handler")
         let replacementLost = Locked(false)
@@ -306,7 +309,10 @@ do {
     check(host.read { _ in second?.isReady } == true, "a replacement is dialled and through")
     Thread.sleep(forTimeInterval: 1.5)
     check(owned.lostAt.value == nil, "the link is kept: it answered within the reply limit")
-    check(host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true }, "and the replacement closed unused")
+    check(
+        host.read { _ in second?.isClosed == true && second?.operations.isEmpty == true },
+        "and the replacement closed unused"
+    )
     owned.link.cancel()
     host.stop()
 }
@@ -461,7 +467,10 @@ do {
     checkNothingLost(tab, host, isPrinting: isPrinting)
     check(host.read { $0.clients.count } == 2, "over one direct connection")
     check(waitUntil(promptly) { host.read { $0.clients[0].isClosed } }, "and the relayed one is closed")
-    check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "direct counts as answering")
+    check(
+        !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+        "direct counts as answering"
+    )
     tab.transport.disconnect()
     host.stop()
 }
@@ -481,9 +490,15 @@ do {
         print("        attached direct \(milliseconds(at.timeIntervalSince(changed))) after the change")
     }
     let (asked, dialled) = host.read { host in
-        (host.clients[0].operations.contains(iGhostVTOperation.ping.rawValue), host.clients.count > 1 ? host.clients[1].connectedAt : nil)
+        (
+            host.clients[0].operations.contains(iGhostVTOperation.ping.rawValue),
+            host.clients.count > 1 ? host.clients[1].connectedAt : nil
+        )
     }
-    check(asked && dialled.map { $0.timeIntervalSince(changed) >= 0.06 } == true, "direct dialled only after the relayed link's ping came back")
+    check(
+        asked && dialled.map { $0.timeIntervalSince(changed) >= 0.06 } == true,
+        "direct dialled only after the relayed link's ping came back"
+    )
     Thread.sleep(forTimeInterval: 0.3)
     checkNothingLost(tab, host, isPrinting: isPrinting)
     tab.transport.disconnect()
@@ -511,7 +526,10 @@ do {
     print("        after \(milliseconds(Date().timeIntervalSince(found)))")
     check(Date().timeIntervalSince(found) >= 2.9, "not before 3 s")
     check(host.read { $0.holder?.isRelayed == true && $0.clients.count == 1 }, "the session stays on the relay")
-    check(!RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network), "with no mark against direct")
+    check(
+        !RemotePathMemory.relayLeads(to: LoopbackHost.paired!, on: RemotePathMemory.network),
+        "with no mark against direct"
+    )
     hostFound()
     NotificationCenter.default.post(
         name: NetworkPathWatcher.pathDidChange,
@@ -542,7 +560,10 @@ do {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "direct is through, and closed unused")
+    check(
+        waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } },
+        "direct is through, and closed unused"
+    )
     isFlooding.value = false
     check(host.read { $0.holder?.isRelayed == true }, "the session stays on the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
@@ -595,7 +616,10 @@ for failure in [SessionHost.DirectFailure.closesWhenThrough, .closesOnAttach] {
         object: nil,
         userInfo: [RemoteHostDirectory.hostIDsKey: Set([hostID])],
     )
-    check(waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } }, "the direct connection is tried and closes")
+    check(
+        waitUntil(moveLimit) { host.read { $0.clients.count == 2 && $0.clients[1].isClosed } },
+        "the direct connection is tried and closes"
+    )
     if failure == .closesOnAttach {
         check(waitUntil(promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
     }
@@ -621,7 +645,10 @@ do {
     check(waitUntil(moveLimit) { host.read { $0.isHoldingAttach } }, "the session starts moving")
     let printed = host.read { $0.output.count }
     let isFlooding = keepPrinting(host, chunk: 16 * 1024, every: 0.01)
-    check(waitUntil(4) { host.read { $0.output.count } > printed + 2 * host.continuationWindow }, "more than the host keeps is printed meanwhile")
+    check(
+        waitUntil(4) { host.read { $0.output.count } > printed + 2 * host.continuationWindow },
+        "more than the host keeps is printed meanwhile"
+    )
     isFlooding.value = false
     check(waitUntil(5 + promptly) { host.read { $0.relayedAttachCount == 2 } }, "the session goes back to the relay")
     checkNothingLost(tab, host, isPrinting: isPrinting)
@@ -674,7 +701,10 @@ do {
         waitUntil(promptly) { host.read { $0.clients.contains { $0.operations.contains(closeSession) } } },
         "the close reaches the host",
     )
-    check(waitUntil(promptly) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } }, "and both connections of the move close")
+    check(
+        waitUntil(promptly) { host.read { $0.clients.prefix(2).allSatisfy(\.isClosed) } },
+        "and both connections of the move close"
+    )
     host.stop()
 }
 

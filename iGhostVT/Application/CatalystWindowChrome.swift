@@ -160,7 +160,11 @@ import UIKit
             let restore = NSSelectorFromString("setFrameUsingName:")
             let save = NSSelectorFromString("saveFrameUsingName:")
             guard nsWindow.responds(to: restore), nsWindow.responds(to: save) else { return }
-            _ = unsafeBitCast(nsWindow.method(for: restore), to: SetFrame.self)(nsWindow, restore, savedFrameName as NSString)
+            _ = unsafeBitCast(nsWindow.method(for: restore), to: SetFrame.self)(
+                nsWindow,
+                restore,
+                savedFrameName as NSString
+            )
             for name in ["NSWindowDidResizeNotification", "NSWindowDidMoveNotification"] {
                 NotificationCenter.default.addObserver(
                     forName: Notification.Name(name),

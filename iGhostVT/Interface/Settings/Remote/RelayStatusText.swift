@@ -5,18 +5,24 @@ import SwiftUI
 /// relay answered the last time this device asked it for its hosts.
 @MainActor
 enum RelayStatusText {
-    static func describe(_ status: RemoteAccessStatus, directory: RemoteHostDirectory) -> (text: String, isProblem: Bool)? {
+    static func describe(
+        _ status: RemoteAccessStatus,
+        directory: RemoteHostDirectory
+    ) -> (text: String, isProblem: Bool)? {
         if let problem = directory.relayProblem {
             switch problem {
             case let .version(relay):
-                return (String.localizedStringWithFormat(
-                    NSLocalizedString(
-                        "The relay runs protocol %1$lld, this device needs %2$lld. Update the relay or iGhostVT.",
-                        comment: "Relay status; two protocol version numbers",
+                return (
+                    String.localizedStringWithFormat(
+                        NSLocalizedString(
+                            "The relay runs protocol %1$lld, this device needs %2$lld. Update the relay or iGhostVT.",
+                            comment: "Relay status; two protocol version numbers",
+                        ),
+                        relay,
+                        RelayControl.protocolVersion,
                     ),
-                    relay,
-                    RelayControl.protocolVersion,
-                ), true)
+                    true
+                )
             case .refused:
                 return (String(localized: "The relay did not accept this configuration. Import the current one."), true)
             case .unreachable, .malformed:

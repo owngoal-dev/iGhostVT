@@ -348,11 +348,18 @@ enum DevicePeerPolicy {
             for (path, wanted) in [(bundle, notarizedApp), (daemonPath, developerID), (helperPath, developerID)] {
                 var code: SecStaticCode?
                 var requirement: SecRequirement?
-                guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
-                      SecRequirementCreateWithString(wanted as CFString, [], &requirement) == errSecSuccess, let requirement
+                guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+                      let code,
+                      SecRequirementCreateWithString(wanted as CFString, [], &requirement) == errSecSuccess,
+                      let requirement
                 else { return "the signature of \(path) could not be read" }
                 // `kSecCSNoNetworkAccess` (1 << 29): verify stapled notarization locally without blocking `controlQueue` on OCSP.
-                let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode | (1 << 29))
+                let flags = SecCSFlags(
+                    rawValue: kSecCSCheckAllArchitectures
+                        | kSecCSStrictValidate
+                        | kSecCSCheckNestedCode
+                        | (1 << 29)
+                )
                 let status = SecStaticCodeCheckValidity(code, flags, requirement)
                 guard status == errSecSuccess else {
                     return "\(path) is not an intact, notarized iGhostVT of team \(team) (OSStatus \(status))"

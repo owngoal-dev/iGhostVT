@@ -221,7 +221,10 @@ final class MacLaunchAgent: ObservableObject {
                 switch await reloadOnceHelperIsFree() {
                 case .notNeeded:
                     guard let kept = await heldSessionCount(timeout: 3), kept > 0 else {
-                        AppLog.warning(.app, "launch agent: the helper runs the installed binaries with none of its \(held) session(s)")
+                        AppLog.warning(
+                            .app,
+                            "launch agent: the helper runs the installed binaries with none of its \(held) session(s)"
+                        )
                         return false
                     }
                     AppLog.info(
@@ -232,15 +235,24 @@ final class MacLaunchAgent: ObservableObject {
                 case .underWay:
                     hasReloaded = true
                     guard await helperAnswers(within: 10) else {
-                        AppLog.warning(.app, "launch agent: the helper did not answer after taking the installed binaries")
+                        AppLog.warning(
+                            .app,
+                            "launch agent: the helper did not answer after taking the installed binaries"
+                        )
                         return false
                     }
                 case .busy, nil:
-                    AppLog.info(.app, "launch agent: the helper cannot take the installed binaries in place, \(held) session(s) end")
+                    AppLog.info(
+                        .app,
+                        "launch agent: the helper cannot take the installed binaries in place, \(held) session(s) end"
+                    )
                     return false
                 }
             }
-            AppLog.warning(.app, "launch agent: the helper still does not run the installed binaries, \(held) session(s) end")
+            AppLog.warning(
+                .app,
+                "launch agent: the helper still does not run the installed binaries, \(held) session(s) end"
+            )
             return false
         }
 

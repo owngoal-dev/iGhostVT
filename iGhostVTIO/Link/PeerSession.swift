@@ -366,7 +366,11 @@ final class PeerSession {
         return .success
     }
 
-    private static func describe(_ session: PTYSession, into reply: xpc_object_t, resumingFrom offset: UInt64?) -> String {
+    private static func describe(
+        _ session: PTYSession,
+        into reply: xpc_object_t,
+        resumingFrom offset: UInt64?
+    ) -> String {
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.columns, UInt64(session.columns))
         xpc_dictionary_set_uint64(reply, iGhostVTWireKey.rows, UInt64(session.rows))
         setForegroundProcess(
@@ -405,7 +409,9 @@ final class PeerSession {
         let id = xpc_dictionary_get_uint64(message, iGhostVTWireKey.sessionID)
         guard let session = registry.session(id) else { return .unknownSession }
         guard let attributes = Self.sessionAttributes(in: message) else {
-            DaemonFileLog.log("peer \(peerID) setSessionAttributes on session \(id) refused: malformed or over the limit")
+            DaemonFileLog.log(
+                "peer \(peerID) setSessionAttributes on session \(id) refused: malformed or over the limit"
+            )
             return .invalidRequest
         }
         session.attributes = attributes

@@ -45,7 +45,12 @@ final class ParkedLeg: @unchecked Sendable {
                 guard case .success = ready else { return end(.closed(parkedFor: nil)) }
                 control.receiveHello(expecting: relayID) { [self] hello in
                     guard case let .success(nonce) = hello else { return end(.closed(parkedFor: nil)) }
-                    let message = RelayControl.signedMessage(role: .park, relayID: relayID, nonce: nonce, parameter: hostID)
+                    let message = RelayControl.signedMessage(
+                        role: .park,
+                        relayID: relayID,
+                        nonce: nonce,
+                        parameter: hostID
+                    )
                     guard let signature = RelayControl.sign(message, with: hostKey) else {
                         return end(.refused("could not sign"))
                     }

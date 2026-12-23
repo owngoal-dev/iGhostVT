@@ -143,7 +143,11 @@ struct TabStripBar: View {
                             }
                             #if targetEnvironment(macCatalyst)
                             // Must be simultaneous so clicks still reach the chip's Button.
-                            .simultaneousGesture(chipGesture(for: tab, pitch: width + DS.Padding.xs, scroller: scroller))
+                            .simultaneousGesture(chipGesture(
+                                for: tab,
+                                pitch: width + DS.Padding.xs,
+                                scroller: scroller
+                            ))
                             #endif
                             .id(tab.id)
                         }
@@ -161,7 +165,12 @@ struct TabStripBar: View {
                                 },
                                 onMove: { translation in
                                     guard let tab = liftedTab else { return }
-                                    moveLiftedChip(tab, by: translation, pitch: width + DS.Padding.xs, scroller: scroller)
+                                    moveLiftedChip(
+                                        tab,
+                                        by: translation,
+                                        pitch: width + DS.Padding.xs,
+                                        scroller: scroller
+                                    )
                                 },
                                 onEnd: { dropped in
                                     if dropped {

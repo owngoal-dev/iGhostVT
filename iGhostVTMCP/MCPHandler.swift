@@ -20,7 +20,11 @@ final class MCPHandler {
         case "DELETE":
             return HTTPResponse(status: 204)
         case "GET":
-            return HTTPResponse.text("SSE stream not offered; use POST /mcp", status: 405, extraHeaders: [("Allow", "POST, DELETE")])
+            return HTTPResponse.text(
+                "SSE stream not offered; use POST /mcp",
+                status: 405,
+                extraHeaders: [("Allow", "POST, DELETE")]
+            )
         default:
             return HTTPResponse.text("Method not allowed", status: 405, extraHeaders: [("Allow", "POST, DELETE")])
         }
@@ -183,11 +187,14 @@ final class MCPHandler {
     }
 
     private func rpcError(id: Any, code: Int, message: String) -> HTTPResponse {
-        HTTPResponse.json([
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": ["code": code, "message": message],
-        ], status: 200)
+        HTTPResponse.json(
+            [
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": ["code": code, "message": message],
+            ],
+            status: 200
+        )
     }
 
     private static func prettyJSON(_ object: Any) -> String {
@@ -230,9 +237,19 @@ final class MCPHandler {
                     "command": ["type": "string", "description": "Shell command to run."],
                     "cwd": ["type": "string", "description": "Optional working directory path."],
                     "shell": ["type": "string", "description": "Optional shell binary path (default: /bin/sh)."],
-                    "env": ["type": "object", "additionalProperties": ["type": "string"], "description": "Optional environment variables."],
-                    "timeout_ms": ["type": "integer", "description": "Timeout in milliseconds (default: 30000, max: 300000)."],
-                    "max_output_bytes": ["type": "integer", "description": "Maximum UTF-8 bytes returned (default: 65536)."],
+                    "env": [
+                        "type": "object",
+                        "additionalProperties": ["type": "string"],
+                        "description": "Optional environment variables."
+                    ],
+                    "timeout_ms": [
+                        "type": "integer",
+                        "description": "Timeout in milliseconds (default: 30000, max: 300000)."
+                    ],
+                    "max_output_bytes": [
+                        "type": "integer",
+                        "description": "Maximum UTF-8 bytes returned (default: 65536)."
+                    ],
                 ],
                 "required": ["command"],
             ],
@@ -253,8 +270,16 @@ final class MCPHandler {
                 "properties": [
                     "cwd": ["type": "string", "description": "Starting working directory."],
                     "shell": ["type": "string", "description": "Shell executable path."],
-                    "command": ["type": "array", "items": ["type": "string"], "description": "Optional command and arguments to run instead of the default shell."],
-                    "env": ["type": "object", "additionalProperties": ["type": "string"], "description": "Optional environment variables."],
+                    "command": [
+                        "type": "array",
+                        "items": ["type": "string"],
+                        "description": "Optional command and arguments to run instead of the default shell."
+                    ],
+                    "env": [
+                        "type": "object",
+                        "additionalProperties": ["type": "string"],
+                        "description": "Optional environment variables."
+                    ],
                     "columns": ["type": "integer", "description": "Terminal width in columns."],
                     "rows": ["type": "integer", "description": "Terminal height in rows."],
                     "show_in_app": ["type": "boolean", "description": "Bring the new session forward in iGhostVT."],
@@ -269,7 +294,11 @@ final class MCPHandler {
                 "properties": [
                     "session_id": ["type": "integer", "description": "Target session ID."],
                     "text": ["type": "string", "description": "Literal text to type."],
-                    "keys": ["type": "array", "items": ["type": "string"], "description": "Key names such as Enter, C-c, Escape, Tab."],
+                    "keys": [
+                        "type": "array",
+                        "items": ["type": "string"],
+                        "description": "Key names such as Enter, C-c, Escape, Tab."
+                    ],
                 ],
                 "required": ["session_id"],
             ],
@@ -281,7 +310,10 @@ final class MCPHandler {
                 "type": "object",
                 "properties": [
                     "session_id": ["type": "integer", "description": "Target session ID."],
-                    "full": ["type": "boolean", "description": "Return full retained transcript instead of only the visible screen."],
+                    "full": [
+                        "type": "boolean",
+                        "description": "Return full retained transcript instead of only the visible screen."
+                    ],
                 ],
                 "required": ["session_id"],
             ],

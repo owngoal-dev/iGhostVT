@@ -347,7 +347,12 @@ final class RelayLink: @unchecked Sendable {
             RemoteLog.log("relay: dropped a connection request, the relay listener is not up")
             return
         }
-        let message = RelayControl.signedMessage(role: .accept, relayID: configuration.relayID, nonce: "", parameter: ticket)
+        let message = RelayControl.signedMessage(
+            role: .accept,
+            relayID: configuration.relayID,
+            nonce: "",
+            parameter: ticket
+        )
         guard let signature = RelayControl.sign(message, with: hostKey) else { return }
         callbacksInFlight += 1
         let control = RelayControlConnection(configuration: configuration, queue: spliceQueue)

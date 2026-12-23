@@ -48,7 +48,11 @@ func populateBundle(at bundlePath: String, marker: UInt8 = 0x5A) {
     mainBinary[mainBinary.count - 1] = marker ^ 0xFF
     writeFile("\(bundlePath)/iGhostVT", data: mainBinary, mode: 0o755)
     writeFile("\(bundlePath)/ighostvt-cli", data: Data("cli-binary-\(marker)".utf8), mode: 0o755)
-    writeFile("\(bundlePath)/Info.plist", data: Data("<plist><dict><key>CFBundleIdentifier</key><string>wiki.qaq.iGhostVT</string></dict></plist>".utf8), mode: 0o644)
+    writeFile(
+        "\(bundlePath)/Info.plist",
+        data: Data("<plist><dict><key>CFBundleIdentifier</key><string>wiki.qaq.iGhostVT</string></dict></plist>".utf8),
+        mode: 0o644
+    )
     writeFile("\(bundlePath)/Empty.txt", data: Data(), mode: 0o644)
 
     let frameworkVersionA = "\(bundlePath)/Frameworks/Demo.framework/Versions/A"
@@ -190,7 +194,10 @@ concurrentGroup.wait()
 check(allConcurrentPassed, "concurrent mirror verifications are thread-safe")
 
 print("container mirror: tampering rejections")
-func withFreshCopy(_ label: String, mutate: (_ installed: String, _ container: String, _ verifier: BundleMirrorVerifier) -> String?) {
+func withFreshCopy(
+    _ label: String,
+    mutate: (_ installed: String, _ container: String, _ verifier: BundleMirrorVerifier) -> String?
+) {
     let sub = "\(canonicalBase)/case-\(UUID().uuidString)"
     let inst = "\(sub)/jb/Applications/iGhostVT.app"
     let cRoot = "\(sub)/containers/Bundle/Application"
@@ -292,7 +299,10 @@ check(
 if myUID != 0 {
     let defaultOwnerVerifier = BundleMirrorVerifier(containerAppsRoot: containerAppsRoot)
     check(
-        !defaultOwnerVerifier.verifyContainerClient(clientPath: containerExec, installedExecutablePath: installedAppExec),
+        !defaultOwnerVerifier.verifyContainerClient(
+            clientPath: containerExec,
+            installedExecutablePath: installedAppExec
+        ),
         "default trustedOwner (0) rejects unprivileged uid \(myUID)",
     )
 }

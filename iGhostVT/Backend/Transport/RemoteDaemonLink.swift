@@ -351,7 +351,10 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// the secret away too, and refuses the redial.
     private func redial(_ attempt: RemoteFrameConnection, path: Path) {
         guard frames == nil, !isFinished else { return }
-        AppLog.warning(.transport, "remote link to \(host.name): TLS has no secret under False Start, dialling without it")
+        AppLog.warning(
+            .transport,
+            "remote link to \(host.name): TLS has no secret under False Start, dialling without it"
+        )
         attempts.removeAll { $0 === attempt }
         attempt.onClosed = nil
         attempt.close(reason: "no exporter secret")
