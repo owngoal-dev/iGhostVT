@@ -138,6 +138,9 @@ final class TerminalSessionStore: ObservableObject {
 
     private var reconnectAttempt = 0
     private var reconnectGeneration: UInt64 = 0
+    /// Counts connects. An event that reaches the main actor after the next
+    /// one is a replaced connection's, and says nothing about the tab's own.
+    private var connectionGeneration: UInt64 = 0
     /// When a reattach over the replacement the lost link dialled began;
     /// nil once the transport reports anything but `.connecting`.
     private var reattachingInPlaceSince: Date?
@@ -238,6 +241,10 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     var takesOverOnFirstConnect = false
+    /// Until the host answers, so a connection lost before that takes over
+    /// when it is tried again. Not past `patientReconnectWindow`: by then the
+    /// session may be in use where it is.
+    private var takeoverAskedAt: Date?
 
     func noteHolder(_ holder: String) {
         if isHeldElsewhere {
@@ -258,9 +265,14 @@ final class TerminalSessionStore: ObservableObject {
     /// `reused`: the transport whose link was just lost, reattaching over
     /// the replacement that link dialled (`canReconnectInPlace`).
     private func connect(takingOver: Bool, reusing reused: TerminalTransport?) {
-        let takingOver = takingOver || takesOverOnFirstConnect
+        if takingOver || takesOverOnFirstConnect {
+            takeoverAskedAt = Date()
+        }
         takesOverOnFirstConnect = false
+        let takingOver = takeoverAskedAt.map { Date().timeIntervalSince($0) < Self.patientReconnectWindow } ?? false
         reconnectGeneration &+= 1
+        connectionGeneration &+= 1
+        let generation = connectionGeneration
         processExitStatus = nil
         titleTracker.reset()
         let inPlace = reused.flatMap { $0.canReconnectInPlace ? $0 : nil }
@@ -351,7 +363,8 @@ final class TerminalSessionStore: ObservableObject {
                 outputSignal.releaseHop()
             }
             Task { @MainActor [weak self] in
-                self?.handle(event)
+                guard let self, connectionGeneration == generation else { return }
+                handle(event)
             }
         }
         relay.transport = transport
@@ -360,7 +373,9 @@ final class TerminalSessionStore: ObservableObject {
 
     func disconnect() {
         reconnectGeneration &+= 1
+        connectionGeneration &+= 1
         reconnectAttempt = 0
+        takeoverAskedAt = nil
         zmodemEngine?.reset()
         _ = downloadKeptAcrossLink.take()
         TransferKeepAwake.update(self, isTransferring: false)
@@ -387,12 +402,8 @@ final class TerminalSessionStore: ObservableObject {
             AppLog.warning(.drop, "drop upload refused: another transfer is on screen")
             return files.map { _ in nil }
         }
-        let sizes = files.map { url in
-            ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.uint64Value
-        }
-        let total = sizes.reduce(0) { $0 + ($1 ?? 0) }
         let display = files.count == 1 ? files[0].lastPathComponent : String(localized: "\(files.count) files")
-        let start = ZmodemTransferInfo(direction: .upload, name: display, transferred: 0, total: total)
+        let start = ZmodemTransferInfo(direction: .upload, name: display, transferred: 0, total: nil)
         zmodemTransfer = start
         let throttle = UploadProgressThrottle { [weak self] sent in
             guard let self, var info = zmodemTransfer, info.phase == .active else { return }
@@ -410,9 +421,25 @@ final class TerminalSessionStore: ObservableObject {
                 }
                 self?.zmodemTransfer?.isWaitingForConnection = false
             }
+            let archives = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: archives) }
+            let sources: [URL]
+            do {
+                sources = try await FolderArchive.replacingFolders(in: files, archivingIn: archives)
+            } catch {
+                AppLog.error(.drop, "archiving a folder to upload failed: \(error)")
+                if !Task.isCancelled {
+                    self?.finishUpload(.failed(error.localizedDescription))
+                }
+                return files.map { _ in nil }
+            }
+            let sizes = sources.map { url in
+                ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.uint64Value
+            }
+            self?.zmodemTransfer?.total = sizes.reduce(0) { $0 + ($1 ?? 0) }
             var paths: [String?] = []
             var base: UInt64 = 0
-            for (file, size) in zip(files, sizes) {
+            for (file, size) in zip(sources, sizes) {
                 guard !Task.isCancelled, let size else {
                     paths.append(nil)
                     continue
@@ -560,7 +587,12 @@ final class TerminalSessionStore: ObservableObject {
             onSessionAttributes?(attributes, isResumed)
         case .inputRefused:
             notePasteTruncated()
-        case .sessionResumed, .transferUnderway, .attachSettled:
+        case let .sessionResumed(resumed):
+            // Kept while the tab reconnects, so its label does not lose the directory.
+            if !resumed {
+                currentDirectory = nil
+            }
+        case .transferUnderway, .attachSettled:
             break
         case let .state(state):
             apply(state)
@@ -574,12 +606,12 @@ final class TerminalSessionStore: ObservableObject {
         switch state {
         case .connecting:
             isShellInForeground = false
-            currentDirectory = nil
             clearFirstOutputWait()
             status = .connecting
         case .connected:
             AppLog.info(.session, "connected to \(endpointDescription)")
             status = .connected
+            takeoverAskedAt = nil
             reconnectAttempt = 0
             reconnectStartedAt = nil
             awaitFirstOutput()
@@ -589,6 +621,7 @@ final class TerminalSessionStore: ObservableObject {
             scheduleReconnect(lastReason: reason)
         case let .heldElsewhere(holder):
             clearFirstOutputWait()
+            takeoverAskedAt = nil
             reconnectAttempt = 0
             AppLog.info(.session, "session held elsewhere\(holder.map { " by \($0)" } ?? "")")
             status = .elsewhere(holder)

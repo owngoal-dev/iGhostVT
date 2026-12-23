@@ -455,6 +455,7 @@ func relayConfiguration(to endpoint: NWEndpoint) -> RelayConfiguration {
 /// A remote tab's transport, and what its store would see of it.
 final class Tab: @unchecked Sendable {
     let transport: XPCDaemonTransport
+    let outputPosition: SessionOutputPosition
     let shown = Locked(Data())
     let states = Locked<[TerminalTransportState]>([])
     let processNames = Locked<[String]>([])
@@ -465,12 +466,14 @@ final class Tab: @unchecked Sendable {
     private let isTyping = Locked(false)
     private let hasStoppedTyping = Locked(true)
 
-    /// `sessionID` nil: a new session.
-    init(sessionID: UInt64?) {
+    /// `sessionID` nil: a new session. `outputPosition` is that of the tab's
+    /// transport this one replaces, if it does.
+    init(sessionID: UInt64?, outputPosition: SessionOutputPosition = SessionOutputPosition()) {
+        self.outputPosition = outputPosition
         transport = XPCDaemonTransport(
             endpoint: .remote(hostID: hostID),
             resumeSessionID: sessionID,
-            outputPosition: SessionOutputPosition(),
+            outputPosition: outputPosition,
         )
         transport.onEvent = { [shown, states, processNames, isPaused, isPausingAtNextOutput, weak transport] event in
             switch event {

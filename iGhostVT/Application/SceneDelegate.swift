@@ -207,7 +207,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_: UIScene) {
         guard !isDiscarded else { return }
-        tabManager.armForegroundTakeover()
+        // On the Mac this is not the person coming back: see `windowDidBecomeKey`.
+        #if !targetEnvironment(macCatalyst)
+            tabManager.armForegroundTakeover()
+        #endif
         if AppEdition.isRemoteOnly {
             tabManager.retryFailedTabs()
         } else {
@@ -215,6 +218,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             tabManager.reconnectRemoteTabs()
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+        /// The person came to this window, from another app or another window. Its front tab alone may take its session
+        /// back: armed too, one behind would do so whenever it came to the front, with nobody here.
+        func windowDidBecomeKey() {
+            guard !isDiscarded else { return }
+            interface.didBecomeKey.send()
+            tabManager.activeTab?.store.armForegroundTakeover()
+        }
+    #endif
 
     func sceneDidEnterBackground(_: UIScene) {
         guard !isDiscarded else { return }

@@ -450,7 +450,7 @@ final class TerminalTab: ObservableObject, Identifiable {
             AppLog.warning(.drop, "dropped file not pasted: the tab never connected")
             return
         }
-        view.paste(text: TerminalDropDelegate.shellEscaped(file.path) + " ")
+        view.paste(text: DropContent.shellEscaped(file.path) + " ")
         attributes.noteDropped(paths: [file.path], isRemote: file.isRemote)
     }
 

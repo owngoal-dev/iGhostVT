@@ -45,6 +45,7 @@ import UIKit
                     if (scene.delegate as? SceneDelegate)?.isOnlyWindow == true {
                         keepFrame(of: nsWindow)
                     }
+                    reportKey(of: nsWindow, to: scene)
                     // Visual-effect views may attach after the scene hook; run one extra pass.
                     nonisolated(unsafe) let window = nsWindow
                     DispatchQueue.main.async {
@@ -65,6 +66,30 @@ import UIKit
                 }
             }
             method_setImplementation(method, imp_implementationWithBlock(block as Any))
+        }
+
+        /// UIKit tells a window it became key as its scene connects, not as the person moves between windows.
+        @MainActor
+        private static func reportKey(of nsWindow: NSObject, to scene: UIScene) {
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("NSWindowDidBecomeKeyNotification"),
+                object: nsWindow,
+                queue: .main,
+            ) { [weak scene] _ in
+                MainActor.assumeIsolated { (scene?.delegate as? SceneDelegate)?.windowDidBecomeKey() }
+            }
+            if isKey(nsWindow) {
+                (scene.delegate as? SceneDelegate)?.windowDidBecomeKey()
+            }
+        }
+
+        @MainActor
+        static func isKey(_ scene: UIWindowScene) -> Bool {
+            hostWindow(for: scene).map(isKey) ?? true
+        }
+
+        private static func isKey(_ nsWindow: NSObject) -> Bool {
+            nsWindow.value(forKey: "isKeyWindow") as? Bool ?? false
         }
 
         @MainActor
@@ -298,3 +323,15 @@ import UIKit
         }
     }
 #endif
+
+extension UIWindow {
+    /// Whether typing goes to this window. On the Mac each scene has a key window of its own, so UIKit's answer is
+    /// true in several at once; AppKit names the one.
+    var hasKeyboard: Bool {
+        #if targetEnvironment(macCatalyst)
+            isKeyWindow && windowScene.map(CatalystWindowChrome.isKey) ?? false
+        #else
+            isKeyWindow
+        #endif
+    }
+}

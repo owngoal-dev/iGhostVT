@@ -61,7 +61,7 @@ final class LockableTerminalView: TerminalView {
         /// Prevent non-key Mac windows from stealing keyboard focus when their tabs reconnect or update.
         @discardableResult
         override func becomeFirstResponder() -> Bool {
-            guard window?.isKeyWindow == true else { return false }
+            guard window?.hasKeyboard == true else { return false }
             return super.becomeFirstResponder()
         }
     #endif

@@ -29,6 +29,8 @@ enum TabPageExport {
         let base = tab.displayTitle
             .replacingOccurrences(of: "/", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            // A file name holds 255 bytes; a title can be longer, and the write would fail.
+            .prefix(60)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(base.isEmpty ? "Terminal" : base).txt")
         do {

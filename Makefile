@@ -380,9 +380,20 @@ harness:
 	"$$harness_dir/zmodem" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/OneLineText.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TitleGlyphs.swift" \
 		$$(find "$(ROOT_DIR)/Tests/OneLineText" -name '*.swift' | sort) \
 		-o "$$harness_dir/one-line" && \
 	"$$harness_dir/one-line" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/DropContent.swift" \
+		"$(ROOT_DIR)/Tests/DropContent/main.swift" \
+		-o "$$harness_dir/drop-content" && \
+	"$$harness_dir/drop-content" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
+		"$(ROOT_DIR)/Tests/FolderArchive/main.swift" \
+		-o "$$harness_dir/folder-archive" && \
+	"$$harness_dir/folder-archive" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
 		"$(ROOT_DIR)/Tests/ThemeReports/main.swift" \
@@ -414,6 +425,25 @@ harness:
 		"$(ROOT_DIR)/Tests/DefaultsObserver/main.swift" \
 		-o "$$harness_dir/defaults-observer" && \
 	"$$harness_dir/defaults-observer" && \
+	mkdir "$$harness_dir/session-store-modules" && \
+	for module in GhosttyTerminal UIKit; do \
+		xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module \
+			-module-name "$$module" "$(ROOT_DIR)/Tests/SessionStore/Modules/$$module.swift" \
+			-emit-module-path "$$harness_dir/session-store-modules/$$module.swiftmodule" \
+			-o "$$harness_dir/session-store-modules/lib$$module.a" || exit 1; \
+	done && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir/session-store-modules" -L "$$harness_dir/session-store-modules" \
+		-lGhosttyTerminal -lUIKit \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalSessionStore.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/CommandTitleTracker.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/Tests/SessionStore/AppTypes.swift" \
+		"$(ROOT_DIR)/Tests/SessionStore/main.swift" \
+		-o "$$harness_dir/session-store" && \
+	"$$harness_dir/session-store" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
@@ -491,6 +521,19 @@ harness:
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
 		-o "$$harness_dir/release-version" && \
 	"$$harness_dir/release-version" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Remote/RemoteAccess.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Update/HostUpdateStatus.swift" \
+		"$(ROOT_DIR)/Tests/HostUpdate/main.swift" \
+		-o "$$harness_dir/host-update" && \
+	"$$harness_dir/host-update" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Mac/HelperSessionKeeping.swift" \
+		"$(ROOT_DIR)/Tests/HelperSessionKeeping/main.swift" \
+		-o "$$harness_dir/helper-session-keeping" && \
+	"$$harness_dir/helper-session-keeping" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVTWidgets/Spacing.swift" \
 		"$(ROOT_DIR)/iGhostVTWidgets/SessionRowMetrics.swift" \

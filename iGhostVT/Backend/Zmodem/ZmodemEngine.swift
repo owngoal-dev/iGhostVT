@@ -43,7 +43,9 @@ final class ZmodemEngine: @unchecked Sendable {
 
     /// `suspended`: a download whose link dropped, kept for the next link
     /// to the same session (`suspendForLostLink`, `resume`).
-    private enum Mode { case idle, awaitingSource, active, discarding, suspended }
+    /// `draining`: a download cancelled here, whose sender is still being
+    /// heard out (`drain`).
+    private enum Mode { case idle, awaitingSource, active, draining, discarding, suspended }
     private var mode: Mode = .idle
     private var direction: ZmodemDirection = .download
     private var detector = ZmodemDetector()
@@ -89,7 +91,7 @@ final class ZmodemEngine: @unchecked Sendable {
     }
 
     private func abandonLocked() -> Bool {
-        let wasRunning = mode != .idle && mode != .discarding
+        let wasRunning = mode != .idle && mode != .draining && mode != .discarding
         if wasRunning {
             AppLog.warning(.zmodem, "link lost mid-transfer direction=\(direction)")
         }
@@ -235,6 +237,7 @@ final class ZmodemEngine: @unchecked Sendable {
     private func process(_ bytes: [UInt8]) {
         switch mode {
         case .idle:
+            let bytes = skippingFarewell(bytes)
             let result = detector.feed(bytes)
             if !result.passthrough.isEmpty {
                 passthrough(result.passthrough)
@@ -245,7 +248,9 @@ final class ZmodemEngine: @unchecked Sendable {
             }
         case .awaitingSource, .active:
             AppLog.verbose(.zmodem, "ingest \(bytes.count)B mode=\(mode) [\(Self.hex(bytes))]")
-            parser?.feed(bytes)
+            drawRest(parser?.feed(bytes) ?? [])
+        case .draining:
+            drain(bytes)
         case .discarding:
             discard(bytes)
         case .suspended:
@@ -253,6 +258,115 @@ final class ZmodemEngine: @unchecked Sendable {
             // reached; `resume` or `abandonSuspended` follows at once.
             break
         }
+    }
+
+    /// Draws what follows the frame that ended a conversation: a shell's
+    /// prompt often shares its chunk.
+    private func drawRest(_ rest: ArraySlice<UInt8>) {
+        if mode == .idle, !rest.isEmpty {
+            process(Array(rest))
+        }
+    }
+
+    /// What the other end may still write, in this order, once `event` has
+    /// ended the conversation. Nil when it has not.
+    private static func farewell(after event: ZParserEvent) -> [[UInt8]]? {
+        switch event {
+        case .abort:
+            // The rest of its CAN run and backspaces, then the empty block
+            // a stock `sz` closes a cancelled file with and flushes as it exits.
+            [[UInt8]](repeating: [Zmodem.ZDLE], count: 10) + [[UInt8]](repeating: [0x08], count: 10)
+                + [[Zmodem.ZDLE, Zmodem.ZCRCE, 0xE7, 0x06, 0x6B, Zmodem.ZDLE, 0xD1]]
+        case let .header(header) where header.type == .fin:
+            // The header's line end, then "OO" once it has heard our ZFIN.
+            [[0x0D], [0x0A], [0x8A], [Zmodem.XON], Array("OO".utf8)]
+        default:
+            nil
+        }
+    }
+
+    private var farewell: ArraySlice<[UInt8]> = []
+
+    private func skippingFarewell(_ bytes: [UInt8]) -> [UInt8] {
+        var rest = bytes[...]
+        while let next = farewell.firstIndex(where: { rest.starts(with: $0) }) {
+            rest = rest.dropFirst(farewell[next].count)
+            farewell = farewell[(next + 1)...]
+        }
+        if !rest.isEmpty {
+            farewell = []
+        }
+        return Array(rest)
+    }
+
+    // MARK: After a cancel
+
+    private var isSenderQuiet = false
+    private static let quietAfterCancel = 1
+
+    /// The sender reads a cancel only after all it already wrote, file data
+    /// that would be drawn as garbage. It may then leave without a CAN run,
+    /// and a link can stall for longer than any pause worth waiting out, so
+    /// neither alone says it is gone: a second without a ZDLE shows what the
+    /// shell may have printed, and blocks that come later are still
+    /// swallowed until `discardLimit` passes without one.
+    private func beginDrain(_ parser: ZmodemParser) {
+        self.parser = parser
+        mode = .draining
+        isSenderQuiet = false
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(Self.quietAfterCancel))
+        timer.setEventHandler { [weak self] in self?.drainTimedOut() }
+        watchdog = timer
+        timer.resume()
+    }
+
+    private func drain(_ bytes: [UInt8]) {
+        // The next `sz` or `rz` of a script. File data never holds a hex
+        // header: its ZDLE would be escaped.
+        let result = detector.feed(bytes)
+        if let trigger = result.trigger {
+            endDrain()
+            start(trigger, initial: result.parserBytes)
+            return
+        }
+        if bytes.contains(Zmodem.ZDLE) {
+            isSenderQuiet = false
+            watchdog?.schedule(deadline: .now() + .seconds(Self.quietAfterCancel))
+        } else if isSenderQuiet {
+            passthrough(bytes)
+            return
+        }
+        drawRest(parser?.feed(bytes) ?? [])
+    }
+
+    private func drainTimedOut() {
+        guard mode == .draining else { return }
+        guard !isSenderQuiet else {
+            endDrain()
+            return
+        }
+        isSenderQuiet = true
+        watchdog?.schedule(deadline: .now() + Self.discardLimit)
+        if let held = parser?.unframed, !held.isEmpty, Self.readsAsText(held) {
+            passthrough(held)
+        }
+    }
+
+    /// Not `teardown`, which would keep the cancelled transfer's pill from
+    /// fading.
+    private func endDrain() {
+        cancelWatchdog()
+        parser?.stop()
+        parser = nil
+        detector = ZmodemDetector()
+        mode = .idle
+    }
+
+    /// Whether terminal output could hold these bytes; a block of file data
+    /// the link cut short has control bytes it never uses.
+    private static func readsAsText(_ bytes: [UInt8]) -> Bool {
+        bytes.allSatisfy { $0 >= 0x20 || (0x07 ... 0x0F).contains($0) || $0 == 0x1B }
     }
 
     private func start(_ trigger: ZmodemDetector.Trigger, initial: [UInt8]) {
@@ -275,7 +389,7 @@ final class ZmodemEngine: @unchecked Sendable {
             mode = .active
             report(name: "", transferred: 0, total: nil)
             receiver.begin()
-            parser.feed(initial)
+            drawRest(parser.feed(initial))
 
         case .upload:
             direction = .upload
@@ -313,6 +427,14 @@ final class ZmodemEngine: @unchecked Sendable {
     }
 
     private func dispatch(_ event: ZParserEvent) {
+        let farewell = Self.farewell(after: event)
+        if mode == .draining {
+            if let farewell {
+                endDrain()
+                self.farewell = farewell[...]
+            }
+            return
+        }
         petWatchdog()
         switch event {
         case let .header(header): AppLog.info(.zmodem, "<- header \(header.type) pos=\(header.position)")
@@ -330,6 +452,9 @@ final class ZmodemEngine: @unchecked Sendable {
                 watchdog?.schedule(deadline: .now() + .seconds(Self.quietSenderTimeout))
             }
         case .upload: sender?.handle(event)
+        }
+        if let farewell, mode == .idle {
+            self.farewell = farewell[...]
         }
     }
 
@@ -395,13 +520,19 @@ final class ZmodemEngine: @unchecked Sendable {
     }
 
     private func abort() {
-        guard mode != .idle else { return }
+        guard mode != .idle, mode != .draining else { return }
         AppLog.warning(.zmodem, "abort mode=\(mode) direction=\(direction)")
         switch direction {
         case .download:
-            if receiver != nil {
-                receiver?.cancel(); return
-            } // cancel() tears down via onFinished
+            if let receiver {
+                let sending = mode == .active ? parser : nil
+                parser = nil // `teardown` stops it, and `drain` needs it
+                receiver.cancel() // tears down via onFinished
+                if let sending {
+                    beginDrain(sending)
+                }
+                return
+            }
         case .upload:
             if sender != nil {
                 sender?.cancel(); return
@@ -416,6 +547,8 @@ final class ZmodemEngine: @unchecked Sendable {
         cancelNudge()
         dismissGeneration &+= 1
         mode = .idle
+        farewell = []
+        parser?.stop()
         parser = nil
         receiver = nil
         sender = nil

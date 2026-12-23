@@ -190,14 +190,11 @@ private struct AlertFirstResponder: UIViewRepresentable {
             super.didMoveToWindow()
             #if targetEnvironment(macCatalyst)
                 let center = NotificationCenter.default
-                center.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
-                if let window {
-                    center.addObserver(
-                        self,
-                        selector: #selector(windowDidBecomeKey),
-                        name: UIWindow.didBecomeKeyNotification,
-                        object: window,
-                    )
+                for name in [UIWindow.didBecomeKeyNotification, Notification.Name("NSWindowDidBecomeKeyNotification")] {
+                    center.removeObserver(self, name: name, object: nil)
+                    if window != nil {
+                        center.addObserver(self, selector: #selector(windowDidBecomeKey), name: name, object: nil)
+                    }
                 }
             #endif
             if window != nil {
@@ -216,7 +213,7 @@ private struct AlertFirstResponder: UIViewRepresentable {
         /// On Catalyst, only the key window's card may claim focus so background windows don't hijack Return.
         private var isInKeyWindow: Bool {
             #if targetEnvironment(macCatalyst)
-                window?.isKeyWindow == true
+                window?.hasKeyboard == true
             #else
                 true
             #endif

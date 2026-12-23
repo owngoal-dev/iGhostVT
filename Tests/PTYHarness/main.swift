@@ -33,6 +33,7 @@ func finishHarness() -> Never {
 }
 
 standInForIOIfAsked()
+finishMovedBundleTestIfAsked()
 finishReloadTestIfResumed()
 
 /// Runs a session to completion, returning everything it printed and how it
@@ -1253,6 +1254,7 @@ do {
 }
 
 runProxyLinkTests()
+runMovedBundleTest()
 runReloadRaceTests()
 runReloadTest()
 finishHarness()

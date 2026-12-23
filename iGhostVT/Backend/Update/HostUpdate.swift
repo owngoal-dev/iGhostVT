@@ -6,18 +6,6 @@
 import UIKit
 import XPC
 
-/// Status of a Mac's self-update (`iGhostVTOperation.hostUpdate`).
-struct HostUpdateStatus: Sendable {
-    var state: HostUpdateState
-    var installedVersion: String
-    var latestVersion: String?
-    var progress: Double?
-    var message: String?
-    /// Hello was refused due to a release-line mismatch; `installedVersion` holds that line.
-    var isOtherLine = false
-    var keepsSessions = false
-}
-
 /// One-shot `hostUpdate` client and status polling helper.
 enum HostUpdateClient {
     static func ask(
@@ -262,7 +250,7 @@ final class HostUpdateFlow {
             }
         }
         guard !isCancelled else { return end() }
-        if status?.state == .installed || status?.installedVersion == version {
+        if let status, status.state == .installed || status.isRunning(version) {
             return closeProgress { self.showInstalled(version: version) }
         }
         guard let status else {
@@ -320,7 +308,7 @@ final class HostUpdateFlow {
         for _ in 0 ..< 15 where !isCancelled {
             if let status = await HostUpdateClient.ask(at: endpoint, timeout: 5) {
                 last = status
-                if status.installedVersion == version {
+                if status.isRunning(version) {
                     return status
                 }
             }
@@ -438,6 +426,7 @@ final class HostUpdateFlow {
     }
 
     static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedWindows.first(where: \.isKeyWindow)
+        let windows = UIApplication.shared.connectedWindows
+        return windows.first(where: \.hasKeyboard) ?? windows.first(where: \.isKeyWindow)
     }
 }

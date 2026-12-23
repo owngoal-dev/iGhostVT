@@ -5,10 +5,13 @@ struct SidebarView: View {
     @ObservedObject var tabManager: TabManager
     @ObservedObject var interface: WindowInterfaceState
     let bottomGap: CGFloat?
+    /// How far up from the sidebar's bottom edge the keyboard or its accessory bar reaches.
+    let keyboardCover: CGFloat
     let onShowSettings: () -> Void
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var window: UIWindow?
+    @State private var footerHeight: CGFloat = 0
     @StateObject private var reorderPacing = TabReorderPacing()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
     @AppStorage(TabGrouping.key) private var groupsByDevice = false
@@ -89,9 +92,19 @@ struct SidebarView: View {
                 .frame(maxWidth: .infinity)
                 .tabReorderContainer()
                 .animation(DS.Motion.smooth, value: interface.collapsedDevices)
+                // The sidebar keeps its height under the keyboard, so the list scrolls clear of it instead. Room inside
+                // the list, unlike an inset, never makes the sidebar taller than a short window.
+                .padding(.bottom, keyboardCover > 0 ? max(0, keyboardCover - footerHeight) : 0)
             }
 
             footer
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { footerHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { footerHeight = $0 }
+                    },
+                )
         }
         .background(WindowReader(window: $window))
         .overlay(alignment: .trailing) {
@@ -192,6 +205,9 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        #if !targetEnvironment(macCatalyst)
+            .sidebarRowSwipe(tab.attributes, onClose: onClose)
+        #endif
     }
 }
 
@@ -203,9 +219,17 @@ private struct SidebarRowTrailingSlot: View {
         if let lock = attributes.lock {
             TabLockBadge(lock: lock)
                 .frame(width: 24, height: 24)
-        } else {
+        } else if !closesBySwipe {
             TabCloseButton(action: onClose)
         }
+    }
+
+    private var closesBySwipe: Bool {
+        #if targetEnvironment(macCatalyst)
+            false
+        #else
+            SidebarRowSwipe.isAvailable
+        #endif
     }
 }
 

@@ -252,6 +252,10 @@ final class KeyboardBarStore: ObservableObject {
     }
 
     func apply(to terminal: TerminalViewState) {
+        Self.apply(entries, to: terminal)
+    }
+
+    static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
         #if !targetEnvironment(macCatalyst)
             let items = entries.map(\.key.accessoryItem)
             if terminal.inputAccessoryItems != items {

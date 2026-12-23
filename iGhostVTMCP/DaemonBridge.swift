@@ -242,20 +242,12 @@ final class DaemonShellBackend: ShellBackend {
 
         let marker = "__IGHOSTVT_MCP_EXIT_\(OAuthStore.randomURLSafeToken(byteCount: 12))__"
         let shellPath = (shell?.isEmpty == false) ? shell! : "/bin/sh"
-        // Hold the PTY open after printing the exit marker so fast commands do not
-        // close the session before the first snapshot; `closeSession` ends it via SIGHUP.
-        let script = """
-        \(command)
-        __igvt_ec=$?
-        printf '\\n\(marker):%d\\n' "$__igvt_ec"
-        read -r __igvt_hold
-        """
 
         return try withConnection { connection, queue in
             let sessionID = try openSessionInternal(
                 cwd: resolvedCWD,
                 shell: nil,
-                command: [shellPath, "-c", script],
+                command: Self.execArguments(shell: shellPath, command: command, marker: marker),
                 env: env,
                 columns: 160,
                 rows: 48,
@@ -477,6 +469,22 @@ final class DaemonShellBackend: ShellBackend {
             _ = notify_post(iGhostVTProtocol.showSessionNotification)
             _ = notify_cancel(token)
         }
+    }
+
+    /// Runs `command` in a subshell: one that exits, execs or does not parse
+    /// ends that, and the marker is still printed.
+    static func execArguments(shell: String, command: String, marker: String) -> [String] {
+        // Hold the PTY open after printing the exit marker so fast commands do not
+        // close the session before the first snapshot; `closeSession` ends it via SIGHUP.
+        let script = """
+        __igvt_command=$1
+        shift
+        (eval "$__igvt_command")
+        __igvt_ec=$?
+        printf '\\n\(marker):%d\\n' "$__igvt_ec"
+        read -r __igvt_hold
+        """
+        return [shell, "-c", script, shell, command]
     }
 
     static func extractMarker(from text: String, marker: String) -> (output: String, exitCode: Int)? {

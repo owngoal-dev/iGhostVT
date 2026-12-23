@@ -273,6 +273,46 @@ private func runTrailingInputTest(ioBinary: String) {
     )
 }
 
+/// Those cut for the reload are gone from an io that stays as it was, too.
+private func runRefusedReloadTest(ioBinary: String, in directory: String) {
+    print("a reload into a binary that is not there")
+    let program = directory + "/io"
+    guard (try? FileManager.default.copyItem(atPath: ioBinary, toPath: program)) != nil,
+          let supervisor = startSupervisor(program)
+    else { return check(false, "an io for the check starts from a copy") }
+    let device = attach(1, to: supervisor)
+    _ = request(supervisor, from: device, .hello)
+    let opened = request(supervisor, from: device, .openSession) { message in
+        let command = xpc_array_create(nil, 0)
+        for argument in ["/bin/sh", "-c", "exec cat"] {
+            xpc_array_append_value(command, xpc_string_create(argument))
+        }
+        xpc_dictionary_set_value(message, iGhostVTWireKey.command, command)
+        xpc_dictionary_set_string(message, iGhostVTWireKey.holder, "Phone")
+    }
+    let sessionID = opened.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.sessionID) } ?? 0
+    unlink(program)
+    let outcome = reload(supervisor, keeping: 0).outcome
+    var refused = false
+    if case .refused? = outcome {
+        refused = true
+    }
+    check(sessionID > 0 && refused && device.wasCut, "it is refused, with the device that had a session cut (\(String(describing: outcome)))")
+    let host = attach(2, to: supervisor)
+    _ = request(supervisor, from: host, .hello)
+    check(
+        listedRow(supervisor, from: host, sessionID: sessionID)
+            .map { xpc_dictionary_get_bool($0, iGhostVTWireKey.isAttached) } == false,
+        "whose session no one is left attached to",
+    )
+    _ = request(supervisor, from: host, .closeSession) {
+        xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
+    }
+    _ = waitUntil { listedRow(supervisor, from: host, sessionID: sessionID) == nil }
+    _ = request(supervisor, from: host, .shutdown, timeout: 3)
+    _ = waitUntil(3) { harnessQueue.sync { !supervisor.isRunning } }
+}
+
 private func runLateAnswerTest(standIn: String) {
     print("a reload io answers too late")
     guard let supervisor = startSupervisor(standIn) else { return }
@@ -442,6 +482,7 @@ func runReloadRaceTests() {
         try? FileManager.default.createSymbolicLink(atPath: directory + "/" + name, withDestinationPath: own)
     }
     IOSupervisor.idleExitDelay = .seconds(3600)
+    runRefusedReloadTest(ioBinary: ioBinary, in: directory)
     let patience = IOSupervisor.reloadTimeout
     IOSupervisor.reloadTimeout = .seconds(1)
     defer { IOSupervisor.reloadTimeout = patience }

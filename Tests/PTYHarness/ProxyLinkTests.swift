@@ -1112,6 +1112,21 @@ func runProxyLinkTests() {
         attributes(in: listedRow(supervisor, from: second, sessionID: sessionID)) == lock,
         "leaving none of the old keys behind",
     )
+    let title = "harness-private-title"
+    for spinner in ["-", "\\", "|", "/"] {
+        _ = setAttributes(supervisor, from: second, sessionID: sessionID, ["title": "\(spinner) \(title)"])
+    }
+    _ = setAttributes(supervisor, from: second, sessionID: sessionID, lock)
+    func attributeLines() -> [Substring] {
+        let log = ProcessInfo.processInfo.environment[DaemonFileLog.pathOverrideVariable]
+            .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+        return log.split(separator: "\n").filter { $0.contains("set session \(sessionID) attributes ") }
+    }
+    check(
+        waitUntil { attributeLines().suffix(2).map { $0.hasSuffix("[\"title\"]") } == [true, false] },
+        "a title that keeps changing is logged once, by its key",
+    )
+    check(!attributeLines().contains { $0.contains(title) }, "and never as it reads")
 
     runUploadTests(supervisor, first: peer, second: second)
 

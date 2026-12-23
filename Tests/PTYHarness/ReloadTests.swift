@@ -15,6 +15,14 @@ private struct ReloadState: Codable {
     var ioPID: Int32
     var closingSessionID: UInt64
     var closingShellPID: Int32
+    var deviceSessions: DeviceSessions
+}
+
+/// A device's own, by what happens to each once the reload cut it off.
+private struct DeviceSessions: Codable {
+    var returnedTo: UInt64
+    var takenOver: UInt64
+    var leftAlone: UInt64
 }
 
 private let reloadShell = """
@@ -28,6 +36,34 @@ private func write(_ text: String, to sessionID: UInt64, _ supervisor: IOSupervi
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
         setInput(message, text)
     }
+}
+
+private func attach(
+    _ sessionID: UInt64,
+    to peer: HarnessPeer,
+    _ supervisor: IOSupervisor,
+    holder: String? = nil,
+    takeover: Bool = false,
+) -> xpc_object_t? {
+    request(supervisor, from: peer, .attachSession) { message in
+        xpc_dictionary_set_uint64(message, iGhostVTWireKey.sessionID, sessionID)
+        if let holder {
+            xpc_dictionary_set_string(message, iGhostVTWireKey.holder, holder)
+        }
+        xpc_dictionary_set_bool(message, iGhostVTWireKey.takeover, takeover)
+    }
+}
+
+private func openDeviceSession(_ supervisor: IOSupervisor, from peer: HarnessPeer) -> UInt64 {
+    let opened = request(supervisor, from: peer, .openSession) { message in
+        let command = xpc_array_create(nil, 0)
+        for argument in ["/bin/sh", "-c", "exec cat"] {
+            xpc_array_append_value(command, xpc_string_create(argument))
+        }
+        xpc_dictionary_set_value(message, iGhostVTWireKey.command, command)
+        xpc_dictionary_set_string(message, iGhostVTWireKey.holder, "Phone")
+    }
+    return opened.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.sessionID) } ?? 0
 }
 
 private func unlinkedFile(holding contents: Data) -> Int32? {
@@ -214,6 +250,20 @@ func runReloadTest() {
         "a second session, whose shell ignores SIGHUP, is closed right before the reload",
     )
 
+    let device = HarnessPeer(peerID: 2)
+    device.supervisor = supervisor
+    harnessQueue.sync { supervisor.register(device) }
+    _ = request(supervisor, from: device, .hello)
+    let deviceSessions = DeviceSessions(
+        returnedTo: openDeviceSession(supervisor, from: device),
+        takenOver: openDeviceSession(supervisor, from: device),
+        leftAlone: openDeviceSession(supervisor, from: device),
+    )
+    check(
+        ![deviceSessions.returnedTo, deviceSessions.takenOver, deviceSessions.leftAlone].contains(0),
+        "a device opens three of its own",
+    )
+
     write("count\n", to: sessionID, supervisor, from: peer)
     let done = DispatchSemaphore(value: 0)
     var outcome: IOSupervisor.Reload?
@@ -244,6 +294,7 @@ func runReloadTest() {
         ioPID: ioPID,
         closingSessionID: closingSessionID,
         closingShellPID: closingShellPID,
+        deviceSessions: deviceSessions,
     )
     guard let encoded = try? JSONEncoder().encode(state),
           (try? encoded.write(to: URL(fileURLWithPath: statePath))) != nil,
@@ -259,6 +310,71 @@ func runReloadTest() {
         keeping: [kept.descriptor],
     )
     check(false, "this process takes its binary again (\(String(cString: strerror(failure))))")
+}
+
+/// The reload cut the device's connection too, and the host's app, back first, asks for every session no one has.
+private func checkDeviceSessionsKept(
+    _ sessions: DeviceSessions,
+    _ supervisor: IOSupervisor,
+    host: HarnessPeer,
+    watcher: HarnessPeer,
+) {
+    let returnedTo = sessions.returnedTo
+    let row = listedRow(supervisor, from: host, sessionID: returnedTo)
+    check(
+        row.map { xpc_dictionary_get_bool($0, iGhostVTWireKey.isAttached) } == true
+            && listedString(supervisor, from: host, sessionID: returnedTo, iGhostVTWireKey.holder) == "Phone",
+        "a session a device had is still listed as its own",
+    )
+    let refused = attach(returnedTo, to: host, supervisor)
+    check(
+        replyCode(refused) == .sessionBusy
+            && refused.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.holder) }.map { String(cString: $0) } == "Phone",
+        "the host's app does not get it by asking, and is told whose it is",
+    )
+    check(
+        replyCode(attach(returnedTo, to: watcher, supervisor, holder: "Tablet")) == .sessionBusy,
+        "nor does another device",
+    )
+    let device = HarnessPeer(peerID: 2)
+    device.supervisor = supervisor
+    harnessQueue.sync { supervisor.register(device) }
+    _ = request(supervisor, from: device, .hello)
+    check(
+        replyCode(attach(returnedTo, to: device, supervisor, holder: "Phone")) == .success,
+        "the device gets it back when it dials again",
+    )
+    check(
+        replyCode(attach(sessions.takenOver, to: host, supervisor, takeover: true)) == .success,
+        "a takeover takes one the device is not back for",
+    )
+}
+
+private func checkDeviceSessionLetGo(
+    _ sessions: DeviceSessions,
+    _ supervisor: IOSupervisor,
+    host: HarnessPeer,
+    watcher: HarnessPeer,
+) {
+    let (returnedTo, leftAlone) = (sessions.returnedTo, sessions.leftAlone)
+    check(
+        waitUntil(40) { watcher.holders(of: .sessionReleased, sessionID: leftAlone) == ["Phone"] },
+        "one the device never comes back for is let go of",
+    )
+    check(
+        replyCode(attach(leftAlone, to: host, supervisor)) == .success,
+        "and is then anyone's who asks",
+    )
+    check(
+        watcher.holders(of: .sessionReleased, sessionID: returnedTo).isEmpty
+            && listedString(supervisor, from: host, sessionID: returnedTo, iGhostVTWireKey.holder) == "Phone",
+        "while the one it came back for stays its own",
+    )
+    for sessionID in [returnedTo, sessions.takenOver, leftAlone] {
+        _ = request(supervisor, from: host, .closeSession) {
+            xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, sessionID)
+        }
+    }
 }
 
 func finishReloadTestIfResumed() {
@@ -293,6 +409,14 @@ func finishReloadTestIfResumed() {
     peer.supervisor = supervisor
     harnessQueue.sync { supervisor.register(peer) }
     check(replyCode(request(supervisor, from: peer, .hello)) == .success, "io answers a peer of the new proxy")
+    let watcher = HarnessPeer(peerID: 3)
+    watcher.supervisor = supervisor
+    harnessQueue.sync { supervisor.register(watcher) }
+    _ = request(supervisor, from: watcher, .hello) {
+        xpc_dictionary_set_bool($0, iGhostVTWireKey.watchSessions, true)
+    }
+    // First: the grace began as io resumed.
+    checkDeviceSessionsKept(state.deviceSessions, supervisor, host: peer, watcher: watcher)
     let row = listedRow(supervisor, from: peer, sessionID: sessionID)
     check(row != nil, "the session is still listed under its id")
     check(attributes(in: row) == ["kept": "across"], "with its attribute")
@@ -331,6 +455,8 @@ func finishReloadTestIfResumed() {
     check(waitUntil { peer.output(of: sessionID).contains("30 100") }, "the terminal kept its size")
     write("quit\n", to: sessionID, supervisor, from: peer)
     check(waitUntil { peer.exitCode(of: sessionID) == 3 }, "the shell's exit status is still collected (3)")
+
+    checkDeviceSessionLetGo(state.deviceSessions, supervisor, host: peer, watcher: watcher)
 
     let next = request(supervisor, from: peer, .openSession) { message in
         let command = xpc_array_create(nil, 0)
