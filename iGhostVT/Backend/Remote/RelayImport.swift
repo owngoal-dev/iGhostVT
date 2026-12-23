@@ -104,7 +104,7 @@ enum RelayImport {
 
         private static var keyWindow: UIWindow? {
             let windows = UIApplication.shared.connectedWindows
-            return windows.first(where: \.isKeyWindow) ?? windows.first
+            return windows.first(where: \.hasKeyboard) ?? windows.first
         }
     #endif
 

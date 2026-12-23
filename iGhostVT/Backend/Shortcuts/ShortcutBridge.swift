@@ -36,7 +36,7 @@ enum ShortcutBridge {
     /// is `foregroundActive` at once; the one in front is the key window.
     private static func isFrontmost(_ scene: UIWindowScene) -> Bool {
         #if targetEnvironment(macCatalyst)
-            scene.keyWindow?.isKeyWindow == true
+            scene.keyWindow?.hasKeyboard == true
         #else
             scene.activationState == .foregroundActive
         #endif
