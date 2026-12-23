@@ -187,7 +187,8 @@ struct SessionOutputLog {
         var result: [TerminalStreamTracker.Excision] = []
         for excision in excisions.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
             if let last = result.last, excision.range.lowerBound < last.range.upperBound {
-                result[result.count - 1].range = last.range.lowerBound ..< max(last.range.upperBound, excision.range.upperBound)
+                result[result.count - 1].range = last.range.lowerBound
+                    ..< max(last.range.upperBound, excision.range.upperBound)
             } else {
                 result.append(excision)
             }

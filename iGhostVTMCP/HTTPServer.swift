@@ -39,13 +39,11 @@ struct HTTPRequest {
 
 struct HTTPResponse {
     var status: Int
-    var reason: String
     var headers: [(String, String)]
     var body: Data
 
-    init(status: Int, reason: String? = nil, headers: [(String, String)] = [], body: Data = Data()) {
+    init(status: Int, headers: [(String, String)] = [], body: Data = Data()) {
         self.status = status
-        self.reason = reason ?? Self.defaultReason(for: status)
         self.headers = headers
         self.body = body
     }
@@ -65,16 +63,14 @@ struct HTTPResponse {
     static func html(
         _ html: String,
         status: Int = 200,
-        extraHeaders: [(String, String)] = [],
         contentSecurityPolicy: String = defaultContentSecurityPolicy,
     ) -> HTTPResponse {
-        var headers: [(String, String)] = [
+        let headers: [(String, String)] = [
             ("Content-Type", "text/html; charset=utf-8"),
             ("Cache-Control", "no-store"),
             ("X-Frame-Options", "DENY"),
             ("Content-Security-Policy", contentSecurityPolicy),
         ]
-        headers.append(contentsOf: extraHeaders)
         return HTTPResponse(status: status, headers: headers, body: Data(html.utf8))
     }
 
@@ -98,21 +94,12 @@ struct HTTPResponse {
     }
 
     func serialize() -> Data {
-        var head = "HTTP/1.1 \(status) \(reason)\r\n"
-        var hasContentLength = false
-        var hasConnection = false
+        var head = "HTTP/1.1 \(status) \(Self.defaultReason(for: status))\r\n"
         for (name, value) in headers {
-            let lower = name.lowercased()
-            if lower == "content-length" { hasContentLength = true }
-            if lower == "connection" { hasConnection = true }
             head += "\(name): \(value)\r\n"
         }
-        if !hasContentLength {
-            head += "Content-Length: \(body.count)\r\n"
-        }
-        if !hasConnection {
-            head += "Connection: close\r\n"
-        }
+        head += "Content-Length: \(body.count)\r\n"
+        head += "Connection: close\r\n"
         head += "\r\n"
         var data = Data(head.utf8)
         data.append(body)
@@ -195,7 +182,11 @@ final class LocalHTTPServer {
 
         if readySemaphore.wait(timeout: .now() + 5) == .timedOut {
             listener.cancel()
-            throw NSError(domain: "LocalHTTPServer", code: 2, userInfo: [NSLocalizedDescriptionKey: "Timed out binding port \(requestedPort)"])
+            throw NSError(
+                domain: "LocalHTTPServer",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Timed out binding port \(requestedPort)"]
+            )
         }
         if let startError {
             listener.cancel()

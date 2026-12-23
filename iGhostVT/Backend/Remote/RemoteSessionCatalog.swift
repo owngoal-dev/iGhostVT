@@ -43,9 +43,15 @@ final class RemoteSessionCatalog: ObservableObject {
         case .loading:
             String(localized: "Connecting…")
         case .notResponding:
-            String(localized: "Not Responding", comment: "Menu row: a paired device was found but did not answer with its terminals")
+            String(
+                localized: "Not Responding",
+                comment: "Menu row: a paired device was found but did not answer with its terminals"
+            )
         case .unreachable:
-            String(localized: "Not Reachable", comment: "Menu subtitle: a paired device neither the local network nor the relay can find")
+            String(
+                localized: "Not Reachable",
+                comment: "Menu subtitle: a paired device neither the local network nor the relay can find"
+            )
         }
     }
 

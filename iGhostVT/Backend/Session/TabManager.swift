@@ -162,7 +162,12 @@ final class TabManager: ObservableObject {
             else { continue }
             manager.activate(tab)
             if manager !== self, let scene = manager.windowScene {
-                UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil, errorHandler: nil)
+                UIApplication.shared.requestSceneSessionActivation(
+                    scene.session,
+                    userActivity: nil,
+                    options: nil,
+                    errorHandler: nil
+                )
             }
             if tab.store.isHeldElsewhere {
                 tab.store.takeOver()
@@ -418,7 +423,10 @@ final class TabManager: ObservableObject {
             return
         }
         if tab.hasRunningProgram || tab.isRemote {
-            AppLog.info(.tabs, "close of tab \(tab.id) (\(origin.rawValue)) awaits confirmation, session \(Self.describeSession(of: tab))")
+            AppLog.info(
+                .tabs,
+                "close of tab \(tab.id) (\(origin.rawValue)) awaits confirmation, session \(Self.describeSession(of: tab))"
+            )
             closeRequest = tab
         } else {
             close(tab, from: origin)
@@ -434,7 +442,10 @@ final class TabManager: ObservableObject {
 
     /// Scene teardown: detaches all tabs so daemon shells survive for reattach.
     func detachAllTabs() {
-        AppLog.info(.tabs, "scene gone, detaching \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))")
+        AppLog.info(
+            .tabs,
+            "scene gone, detaching \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))"
+        )
         Self.detachedLocalSessionIDs.formUnion(tabs.compactMap(\.daemonSessionID))
         for tab in tabs {
             tab.detach()

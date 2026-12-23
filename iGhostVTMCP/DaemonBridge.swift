@@ -33,7 +33,6 @@ enum MCPBackendError: LocalizedError {
     case timedOut
     case refused(String)
     case sessionNotAccessible(UInt64)
-    case invalidArgument(String)
 
     var errorDescription: String? {
         switch self {
@@ -45,8 +44,6 @@ enum MCPBackendError: LocalizedError {
             message
         case let .sessionNotAccessible(id):
             "Session \(id) does not exist or is not owned by MCP (start with --allow-all-sessions to access user sessions)."
-        case let .invalidArgument(message):
-            message
         }
     }
 }
@@ -191,7 +188,7 @@ final class DaemonShellBackend: ShellBackend {
         if let keys {
             for key in keys {
                 guard let encoded = KeyNames.bytes(for: key) else {
-                    throw MCPBackendError.invalidArgument("Unknown key name '\(key)'. Supported: \(KeyNames.vocabulary)")
+                    throw MCPBackendError.refused("Unknown key name '\(key)'. Supported: \(KeyNames.vocabulary)")
                 }
                 bytes.append(contentsOf: encoded)
             }
@@ -513,12 +510,12 @@ final class DaemonShellBackend: ShellBackend {
 
     private static func canonicalDirectory(_ path: String) throws -> String {
         guard let resolved = realpath(path, nil) else {
-            throw MCPBackendError.invalidArgument("No directory at \(path)")
+            throw MCPBackendError.refused("No directory at \(path)")
         }
         defer { free(resolved) }
         var info = stat()
         guard stat(resolved, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
-            throw MCPBackendError.invalidArgument("Not a directory: \(path)")
+            throw MCPBackendError.refused("Not a directory: \(path)")
         }
         return String(cString: resolved)
     }

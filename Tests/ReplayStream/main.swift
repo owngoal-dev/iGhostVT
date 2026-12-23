@@ -67,13 +67,19 @@ do {
     var raw = SessionOutputLog(capacity: capacity)
     raw.append(Data(all + filler + all))
     let tail = raw.rawTail
-    check(tail.first != 0x1B, "evidence: the raw tail starts inside a sequence (first byte \(String(format: "0x%02X", tail.first ?? 0)))")
+    check(
+        tail.first != 0x1B,
+        "evidence: the raw tail starts inside a sequence (first byte \(String(format: "0x%02X", tail.first ?? 0)))"
+    )
     let replay = rebuilt(raw).data
     let tracker = tracked(replay)
     check(tracker.isQuiescent, "the rebuilt replay leaves the parser between sequences")
     check(replay.starts(with: [0x1B]), "and opens with a sequence, not a fragment")
     check(replay.contains("\u{1B}[?1049h"), "it re-enters the alternate screen the cut lost")
-    check(replay.contains("\u{1B}[?1000h") && replay.contains("\u{1B}[?1006h"), "it turns mouse reporting and its format back on")
+    check(
+        replay.contains("\u{1B}[?1000h") && replay.contains("\u{1B}[?1006h"),
+        "it turns mouse reporting and its format back on"
+    )
     check(replay.contains("\u{1B}[?2004h"), "it turns bracketed paste back on")
     check(tracker.terminal.isAlternateActive, "a terminal fed it ends on the alternate screen")
 }
@@ -87,7 +93,10 @@ do {
     let replay = rebuilt(raw).data
     let body = replay.suffix(from: replay.lastIndex(of: 0x48).map { $0 + 1 } ?? replay.startIndex)
     let first = body.first ?? 0
-    check(first < 0x80 || first >= 0xC0, "the replay's text begins on a character boundary (0x\(String(format: "%02X", first)))")
+    check(
+        first < 0x80 || first >= 0xC0,
+        "the replay's text begins on a character boundary (0x\(String(format: "%02X", first)))"
+    )
     check(String(data: Data(body), encoding: .utf8) != nil, "and decodes as UTF-8")
 }
 
@@ -132,9 +141,12 @@ do {
 print("what only sets state stays")
 do {
     let kept: [String] = [
-        "\u{1B}]0;my title\u{07}", "\u{1B}]7;file://host/tmp\u{1B}\\", "\u{1B}]8;;https://e.x\u{1B}\\link\u{1B}]8;;\u{1B}\\",
-        "\u{1B}]133;A\u{07}", "\u{1B}]9;4;1;50\u{07}", "\u{1B}_Ga=T,q=2,i=4;AAAA\u{1B}\\", "\u{1B}_Ga=T,f=100;AAAA\u{1B}\\",
-        "\u{1B}[?25l", "\u{1B}[>4;2m", "\u{1B}[>1u", "\u{1B}[2 q", "\u{1B}Pq#0;2;0;0;0#0~~\u{1B}\\", "\u{1B}]4;1;rgb:ff/00/00\u{07}",
+        "\u{1B}]0;my title\u{07}", "\u{1B}]7;file://host/tmp\u{1B}\\",
+        "\u{1B}]8;;https://e.x\u{1B}\\link\u{1B}]8;;\u{1B}\\",
+        "\u{1B}]133;A\u{07}", "\u{1B}]9;4;1;50\u{07}",
+        "\u{1B}_Ga=T,q=2,i=4;AAAA\u{1B}\\", "\u{1B}_Ga=T,f=100;AAAA\u{1B}\\",
+        "\u{1B}[?25l", "\u{1B}[>4;2m", "\u{1B}[>1u", "\u{1B}[2 q",
+        "\u{1B}Pq#0;2;0;0;0#0~~\u{1B}\\", "\u{1B}]4;1;rgb:ff/00/00\u{07}",
     ]
     var stream: [UInt8] = []
     for item in kept {
@@ -155,7 +167,10 @@ do {
     var raw = SessionOutputLog(capacity: 1 << 16)
     raw.append(Data(answered + bytes("|") + quiet))
     let replay = rebuilt(raw).data
-    check(!replay.contains("AAAA") && !replay.contains("BBBB") && !replay.contains("CCCC"), "an answered transmission goes, every chunk")
+    check(
+        !replay.contains("AAAA") && !replay.contains("BBBB") && !replay.contains("CCCC"),
+        "an answered transmission goes, every chunk"
+    )
     check(replay.contains("DDDD") && replay.contains("EEEE"), "a quiet one stays, every chunk")
 }
 
@@ -201,7 +216,10 @@ do {
     }
     let tail = raw.rawTail
     let stripped = tail.range(of: Data([0x2A, 0x2A, 0x18, 0x42]))
-    check(stripped.map { $0.lowerBound > 3000 } ?? false, "evidence: the raw tail is binary before its first header, which the app's scanner keeps")
+    check(
+        stripped.map { $0.lowerBound > 3000 } ?? false,
+        "evidence: the raw tail is binary before its first header, which the app's scanner keeps"
+    )
     let replay = rebuilt(raw).data
     check(replay.contains("$ next"), "the prompt after it stays")
     check(replay.count < 1500, "and the binary goes (\(replay.count) bytes left)")
@@ -209,12 +227,18 @@ do {
 
 print("a transfer cancelled, or killed under a prompt, ends there")
 do {
-    let cancelled = bytes("$ sz a\r\n") + zmodemStart + zmodemData(500) + [UInt8](repeating: 0x18, count: 8) + [UInt8](repeating: 0x08, count: 8) + bytes("$ one\r\n")
-    let killed = bytes("$ sz b\r\n") + zmodemStart + zmodemData(500) + bytes("\u{1B}]133;D;137\u{07}\u{1B}]133;A\u{07}$ two\r\n")
+    let cancelled = bytes("$ sz a\r\n") + zmodemStart + zmodemData(500)
+        + [UInt8](repeating: 0x18, count: 8) + [UInt8](repeating: 0x08, count: 8)
+        + bytes("$ one\r\n")
+    let killed = bytes("$ sz b\r\n") + zmodemStart + zmodemData(500)
+        + bytes("\u{1B}]133;D;137\u{07}\u{1B}]133;A\u{07}$ two\r\n")
     var raw = SessionOutputLog(capacity: 1 << 16)
     raw.append(Data(cancelled + killed + bytes("tail")))
     let replay = rebuilt(raw)
-    check(replay.data.contains("$ one") && replay.data.contains("$ two") && replay.data.contains("tail"), "the output after each stays")
+    check(
+        replay.data.contains("$ one") && replay.data.contains("$ two") && replay.data.contains("tail"),
+        "the output after each stays"
+    )
     check(replay.data.contains("\u{1B}]133;D;137\u{07}"), "the prompt mark that ended it is whole")
     check(!replay.endsInTransfer, "and neither is still going")
 }
@@ -222,7 +246,9 @@ do {
 print("a transfer from a sender on a cooked terminal ends as one from sz does")
 do {
     // ONLCR turns the LF after the ZFIN header into CR LF.
-    let cooked = bytes("$ fake\r\n") + zmodemStart + zmodemData(800) + bytes("**\u{18}B0800000000022d\r\r\nOO") + bytes("\r\n$ done\r\n")
+    let cooked = bytes("$ fake\r\n") + zmodemStart + zmodemData(800)
+        + bytes("**\u{18}B0800000000022d\r\r\nOO")
+        + bytes("\r\n$ done\r\n")
     var raw = SessionOutputLog(capacity: 1 << 16)
     raw.append(Data(cooked))
     let replay = rebuilt(raw).data
@@ -306,7 +332,11 @@ do {
     var raw = SessionOutputLog(capacity: 1 << 16)
     raw.append(Data(original.terminal.preamble()))
     let again = rebuilt(raw).data
-    check(Array(again.suffix(original.terminal.preamble().count)) == original.terminal.preamble() || again.count >= original.terminal.preamble().count, "nothing in a preamble is left out of a replay of it")
+    check(
+        Array(again.suffix(original.terminal.preamble().count)) == original.terminal.preamble()
+            || again.count >= original.terminal.preamble().count,
+        "nothing in a preamble is left out of a replay of it"
+    )
     var asking = TerminalStreamTracker()
     asking.beginRecording()
     let preamble = original.terminal.preamble()
@@ -332,15 +362,23 @@ func equivalent(_ a: TerminalReplayState, _ b: TerminalReplayState) -> String? {
     if a.isAlternateActive != b.isAlternateActive { return "screen" }
     if a.kitty[0] != b.kitty[0] { return "primary kitty flags" }
     if a.kittyTouched[1] || a.isAlternateActive, a.kitty[1] != b.kitty[1] { return "alternate kitty flags" }
-    if a.title != nil, a.title != b.title { return "title \(String(decoding: a.title ?? [], as: UTF8.self).debugDescription) vs \(b.title.map { String(decoding: $0, as: UTF8.self).debugDescription } ?? "nil")" }
-    if a.cursor.pen != b.cursor.pen { return "pen \(a.cursor.pen.map { String(decoding: $0, as: UTF8.self) }) vs \(b.cursor.pen.map { String(decoding: $0, as: UTF8.self) })" }
+    if a.title != nil, a.title != b.title {
+        return "title \(String(decoding: a.title ?? [], as: UTF8.self).debugDescription) vs \(b.title.map { String(decoding: $0, as: UTF8.self).debugDescription } ?? "nil")"
+    }
+    if a.cursor.pen != b.cursor.pen {
+        return "pen \(a.cursor.pen.map { String(decoding: $0, as: UTF8.self) }) vs \(b.cursor.pen.map { String(decoding: $0, as: UTF8.self) })"
+    }
     func charsetsMatch(_ x: TerminalReplayState.Charsets, _ y: TerminalReplayState.Charsets) -> Bool {
         // ASCII stands in for the initial UTF-8 set, which has no designation.
-        zip(x.slots, y.slots).allSatisfy { ($0 == 0 ? 0x42 : $0) == ($1 == 0 ? 0x42 : $1) } && x.gl == y.gl && x.gr == y.gr
+        zip(x.slots, y.slots).allSatisfy { ($0 == 0 ? 0x42 : $0) == ($1 == 0 ? 0x42 : $1) }
+            && x.gl == y.gl
+            && x.gr == y.gr
     }
     if !charsetsMatch(a.cursor.charsets, b.cursor.charsets) { return "charsets" }
     if a.hyperlink != b.hyperlink { return "hyperlink" }
-    if (a.scrollRegion.map { [$0.top, $0.bottom] }) != (b.scrollRegion.map { [$0.top, $0.bottom] }) { return "scroll region" }
+    if (a.scrollRegion.map { [$0.top, $0.bottom] }) != (b.scrollRegion.map { [$0.top, $0.bottom] }) {
+        return "scroll region"
+    }
     if a.palette != b.palette { return "palette" }
     for index in a.dynamicColors.keys where a.dynamicColors[index] != b.dynamicColors[index] {
         return "dynamic colour \(index)"
@@ -392,7 +430,8 @@ let vocabulary: [String] = [
 /// Raw bytes no Swift string spells: C1 controls, a lone continuation, a
 /// lead byte with nothing after it.
 let rawVocabulary: [[UInt8]] = [
-    [0x9B, 0x31, 0x6D], [0x1B, 0x5B, 0x9B, 0x3F, 0x31, 0x68], [0x1B, 0x5D, 0x30, 0x3B, 0x74, 0x9C], [0x1B, 0x50, 0x71, 0x9C, 0x41, 0x1B, 0x5C],
+    [0x9B, 0x31, 0x6D], [0x1B, 0x5B, 0x9B, 0x3F, 0x31, 0x68],
+    [0x1B, 0x5D, 0x30, 0x3B, 0x74, 0x9C], [0x1B, 0x50, 0x71, 0x9C, 0x41, 0x1B, 0x5C],
     [0x1B, 0x5F, 0x47, 0x9C], [0x80], [0xE4, 0xB8], [0xF0, 0x9F, 0x98, 0x80], [0x1B, 0x9D, 0x32, 0x3B, 0x78, 0x07],
 ]
 
@@ -411,7 +450,8 @@ do {
                 stream += rawVocabulary[generator.next(rawVocabulary.count)]
             }
             if generator.next(40) == 0 {
-                stream += zmodemStart + zmodemData(generator.next(300)) + (generator.next(2) == 0 ? zmodemFinish : [UInt8](repeating: 0x18, count: 6))
+                stream += zmodemStart + zmodemData(generator.next(300))
+                    + (generator.next(2) == 0 ? zmodemFinish : [UInt8](repeating: 0x18, count: 6))
             }
         }
         let capacity = 16 + generator.next(max(1, stream.count))
@@ -432,7 +472,8 @@ do {
             }
             if environment["REPLAY_STREAM_DUMP"] == String(trial) {
                 func escaped(_ data: some Sequence<UInt8>) -> String {
-                    data.map { $0 >= 0x20 && $0 < 0x7F ? String(UnicodeScalar($0)) : String(format: "<%02X>", $0) }.joined()
+                    data.map { $0 >= 0x20 && $0 < 0x7F ? String(UnicodeScalar($0)) : String(format: "<%02X>", $0) }
+                        .joined()
                 }
                 print("    capacity \(capacity) stream \(stream.count)")
                 print("    tail:   \(escaped(raw.rawTail))")
@@ -623,7 +664,10 @@ do {
         "handoff compacts pre-compaction storage down to capacity without changing offsets or replay",
     )
     log.append(Data(repeating: 0x42, count: 600))
-    check(log.storageByteCount == 1024 && log.retainedByteCount == 1024, "post-compaction storage and retained counts both equal capacity")
+    check(
+        log.storageByteCount == 1024 && log.retainedByteCount == 1024,
+        "post-compaction storage and retained counts both equal capacity"
+    )
 }
 
 if failures.isEmpty {

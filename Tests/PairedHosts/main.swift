@@ -11,7 +11,13 @@ import Foundation
 //   paired-hosts rewrite <file>     writes the file again with the same hosts
 
 func host(_ id: String) -> PairedRemoteHost {
-    PairedRemoteHost(id: id, name: id, deviceID: "device", deviceKey: Data(repeating: 7, count: 32), pairedAt: Date(timeIntervalSince1970: 0))
+    PairedRemoteHost(
+        id: id,
+        name: id,
+        deviceID: "device",
+        deviceKey: Data(repeating: 7, count: 32),
+        pairedAt: Date(timeIntervalSince1970: 0)
+    )
 }
 
 func add(_ ids: [String], at url: URL) {
@@ -94,7 +100,10 @@ let writers = (0 ..< 8).map { writer in
     run(["add", url.path] + (0 ..< 20).map { "w\(writer)-\($0)" })
 }
 writers.forEach { $0.waitUntilExit() }
-check(PairedHostFile.read(at: url).hosts.count == 161, "concurrent writers lose nothing (\(PairedHostFile.read(at: url).hosts.count) of 161)")
+check(
+    PairedHostFile.read(at: url).hosts.count == 161,
+    "concurrent writers lose nothing (\(PairedHostFile.read(at: url).hosts.count) of 161)"
+)
 
 print("paired hosts cache")
 try? FileManager.default.removeItem(at: url)
@@ -145,7 +154,10 @@ cache.modify { hosts in
     return true
 }
 let ids = Set(PairedHostFile.read(at: url).hosts.map(\.id))
-check(ids.contains("cli-2") && ids.contains("own-after") && ids.count == before + 2, "a change keeps what another process wrote meanwhile")
+check(
+    ids.contains("cli-2") && ids.contains("own-after") && ids.count == before + 2,
+    "a change keeps what another process wrote meanwhile"
+)
 settle()
 
 let beforeAnswer = announced.count
@@ -153,7 +165,10 @@ writesInAnswer = true
 run(["add", url.path, "cli-3"]).waitUntilExit()
 settle(until: { announced.count > beforeAnswer })
 settle(seconds: 1)
-check(announced.count == beforeAnswer + 1, "a write made in answer comes back as nothing (\(announced.count - beforeAnswer))")
+check(
+    announced.count == beforeAnswer + 1,
+    "a write made in answer comes back as nothing (\(announced.count - beforeAnswer))"
+)
 writesInAnswer = false
 
 // Writers on both sides at once: the file ends with everything, and the

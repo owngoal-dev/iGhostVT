@@ -34,7 +34,7 @@ struct TabContextMenu: View {
             Button(action: copyImage) {
                 Label("Copy as Image", systemImage: "photo.on.rectangle")
             }
-            Button(action: exportText) {
+            Button(action: { TabPageExport.exportText(of: tab, in: window) }) {
                 Label("Export Text…", systemImage: "square.and.arrow.up")
             }
         } label: {
@@ -93,9 +93,11 @@ struct TabContextMenu: View {
 
     // Derived from observed storage + offset so the menu updates without reading the surface directly.
     private var fontSizeDescription: String {
-        String.localizedStringWithFormat(
-            NSLocalizedString("%lld pt", comment: "A font size in points"),
-            min(max(baseFontSize + attributes.fontOffset, TerminalFontSize.range.lowerBound), TerminalFontSize.range.upperBound),
+        TerminalFontSize.formatted(
+            min(
+                max(baseFontSize + attributes.fontOffset, TerminalFontSize.range.lowerBound),
+                TerminalFontSize.range.upperBound
+            ),
         )
     }
 
@@ -124,7 +126,13 @@ struct TabContextMenu: View {
 
     @ViewBuilder
     private var lockControls: some View {
-        lockControl($attributes.isLocked, lock: "Lock Tab", lockImage: "lock", unlock: "Unlock Tab", unlockImage: "lock.open")
+        lockControl(
+            $attributes.isLocked,
+            lock: "Lock Tab",
+            lockImage: "lock",
+            unlock: "Unlock Tab",
+            unlockImage: "lock.open"
+        )
         // Software keyboard lock is iOS-only (Catalyst has no software keyboard to lock).
         #if !targetEnvironment(macCatalyst)
             lockControl(
@@ -163,12 +171,8 @@ struct TabContextMenu: View {
 
     // MARK: - The page as text
 
-    private var pageText: String {
-        TabPageExport.pageText(of: tab)
-    }
-
     private func copyText() {
-        UIPasteboard.general.string = pageText
+        UIPasteboard.general.string = TabPageExport.pageText(of: tab)
         CopiedIndicator.present(in: window)
     }
 
@@ -187,7 +191,7 @@ struct TabContextMenu: View {
     }
 
     private func renderedTextImage() -> UIImage? {
-        let text = pageText
+        let text = TabPageExport.pageText(of: tab)
         guard !text.isEmpty else { return nil }
         let textAttributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular),
@@ -213,12 +217,6 @@ struct TabContextMenu: View {
                 withAttributes: textAttributes,
             )
         }
-    }
-
-    // MARK: - Export
-
-    private func exportText() {
-        TabPageExport.exportText(of: tab, in: window)
     }
 }
 

@@ -3,18 +3,6 @@ import Darwin
 import Foundation
 import Security
 
-/// Delegates consent to the daemon proxy so only the iGhostVT app (not the HTTP form) can approve clients.
-protocol ConsentAuthority: AnyObject {
-    /// Throws when no one can be asked: the app's settings page is closed.
-    func beginConsent(clientName: String, redirect: String) throws -> (id: UInt64, code: String)
-    func consentState(of id: UInt64) throws -> MCPConsentState
-    /// How many clients hold a token; told as the server starts and
-    /// whenever it changes, from a queue of the store's own.
-    func authorizedClientsChanged(to count: Int)
-}
-
-extension DaemonShellBackend: ConsentAuthority {}
-
 /// Minimalist OAuth 2.1 authorization server for MCP (RFC 9728, RFC 8414,
 /// RFC 7591 Dynamic Client Registration, Authorization Code + PKCE S256,
 /// and Refresh Tokens).
@@ -119,46 +107,6 @@ final class OAuthStore {
         }
     }
 
-    // `issuer` is the server as this request reached it (`MCPRouter`):
-    // the same server answers by more than one name.
-
-    func unauthorizedResponse(issuer: String) -> HTTPResponse {
-        let metadataURL = "\(issuer)/.well-known/oauth-protected-resource"
-        return HTTPResponse.json(
-            ["error": "invalid_token", "error_description": "Authorization required"],
-            status: 401,
-            extraHeaders: [
-                ("WWW-Authenticate", "Bearer realm=\"ighostvt-mcp\", resource_metadata=\"\(metadataURL)\""),
-            ],
-        )
-    }
-
-    // MARK: - Discovery Metadata
-
-    func protectedResourceMetadata(issuer: String) -> HTTPResponse {
-        HTTPResponse.json([
-            "resource": "\(issuer)/mcp",
-            "authorization_servers": [issuer],
-            "bearer_methods_supported": ["header"],
-            "scopes_supported": ["shell"],
-        ])
-    }
-
-    func authorizationServerMetadata(issuer: String) -> HTTPResponse {
-        HTTPResponse.json([
-            "issuer": issuer,
-            "authorization_endpoint": "\(issuer)/authorize",
-            "token_endpoint": "\(issuer)/token",
-            "registration_endpoint": "\(issuer)/register",
-            "revocation_endpoint": "\(issuer)/revoke",
-            "response_types_supported": ["code"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
-            "code_challenge_methods_supported": ["S256"],
-            "token_endpoint_auth_methods_supported": ["none"],
-            "scopes_supported": ["shell"],
-        ])
-    }
-
     // MARK: - RFC 7591 Dynamic Client Registration
 
     func handleRegister(_ request: HTTPRequest) -> HTTPResponse {
@@ -194,15 +142,18 @@ final class OAuthStore {
         saveStateLocked()
         lock.unlock()
 
-        return HTTPResponse.json([
-            "client_id": clientID,
-            "client_id_issued_at": Int(now),
-            "client_name": resolvedName,
-            "redirect_uris": redirectURIs,
-            "token_endpoint_auth_method": "none",
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-        ], status: 201)
+        return HTTPResponse.json(
+            [
+                "client_id": clientID,
+                "client_id_issued_at": Int(now),
+                "client_name": resolvedName,
+                "redirect_uris": redirectURIs,
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            ],
+            status: 201
+        )
     }
 
     // MARK: - OAuth 2.1 Authorization Endpoint
@@ -404,7 +355,9 @@ final class OAuthStore {
         let params = request.formParameters()
         if let token = params["token"], !token.isEmpty {
             lock.lock()
-            tokens.removeAll { Self.constantTimeEqual($0.accessToken, token) || Self.constantTimeEqual($0.refreshToken, token) }
+            tokens.removeAll {
+                Self.constantTimeEqual($0.accessToken, token) || Self.constantTimeEqual($0.refreshToken, token)
+            }
             saveStateLocked()
             lock.unlock()
         }
@@ -541,7 +494,11 @@ final class OAuthStore {
         HTTPResponse.json(["error": error, "error_description": description], status: status)
     }
 
-    private static func redirectURL(to redirectURI: String, adding extraItems: [URLQueryItem], state: String?) -> String? {
+    private static func redirectURL(
+        to redirectURI: String,
+        adding extraItems: [URLQueryItem],
+        state: String?
+    ) -> String? {
         var components = URLComponents(string: redirectURI)
         var items = components?.queryItems ?? []
         items.append(contentsOf: extraItems)
@@ -552,7 +509,12 @@ final class OAuthStore {
         return components?.url?.absoluteString
     }
 
-    private func redirectWithError(to redirectURI: String, error: String, description: String, state: String?) -> HTTPResponse {
+    private func redirectWithError(
+        to redirectURI: String,
+        error: String,
+        description: String,
+        state: String?
+    ) -> HTTPResponse {
         let extraItems = [
             URLQueryItem(name: "error", value: error),
             URLQueryItem(name: "error_description", value: description),
@@ -618,7 +580,12 @@ final class OAuthStore {
     /// Waits for the app's answer, polling `/authorize/status`, and shows
     /// the code the app's alert shows, so the person approves this request
     /// and not another one raised beside it.
-    private static func consentHTML(clientName: String, consentCode: String, nonce: String, scriptNonce: String) -> String {
+    private static func consentHTML(
+        clientName: String,
+        consentCode: String,
+        nonce: String,
+        scriptNonce: String
+    ) -> String {
         let safeName = escapeHTML(clientName)
         let spaced = consentCode.count == 6
             ? String(consentCode.prefix(3)) + " " + String(consentCode.suffix(3))

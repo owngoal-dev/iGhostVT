@@ -72,7 +72,11 @@ private func spread(_ values: [Double]) -> String {
 /// The path named on the command line.
 private let path: (name: String, target: NWEndpoint, isRelayed: Bool) = {
     if let service = options["service"] {
-        return ("service", .service(name: service, type: RemoteAccess.serviceType, domain: "local.", interface: nil), false)
+        return (
+            "service",
+            .service(name: service, type: RemoteAccess.serviceType, domain: "local.", interface: nil),
+            false
+        )
     }
     if let direct = options["direct"] {
         return ("direct", endpoint(direct), false)
@@ -621,7 +625,11 @@ private func measureTab(runs: Int) -> Bool {
         shellStart.append(milliseconds(asked, first))
         say(String(
             format: "tab %2d  hello %6.1f  open %6.1f  shell %6.1f ms  (open to shell %6.1f)",
-            run, timed.hello, opened.last!, shown.last!, shellStart.last!,
+            run,
+            timed.hello,
+            opened.last!,
+            shown.last!,
+            shellStart.last!,
         ))
         usleep(200_000)
     }
@@ -691,7 +699,12 @@ private func measureReattach(runs: Int) -> Bool {
         attached.append(milliseconds(timed.start, answer.at))
         say(String(
             format: "reattach %2d  tls %6.1f  hello %6.1f  attach %6.1f ms  replay %7d B  wire %7llu B",
-            run, timed.ready, timed.hello, attached.last!, replay, wire,
+            run,
+            timed.ready,
+            timed.hello,
+            attached.last!,
+            replay,
+            wire,
         ))
         usleep(200_000)
     }
@@ -779,7 +792,13 @@ private func measureTabs(runs: Int, count: Int) -> Bool {
         lastHellos.append(lastHello)
         say(String(
             format: "tabs %2d  %d of %d  first %6.1f  median %6.1f  last %6.1f ms  (last hello %6.1f)  %@",
-            run, shown.count, count, first, medians.last!, last, lastHello,
+            run,
+            shown.count,
+            count,
+            first,
+            medians.last!,
+            last,
+            lastHello,
             shown.map { String(format: "%.0f", $0) }.joined(separator: " "),
         ))
         usleep(500_000)
@@ -871,7 +890,12 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
             }
             replaced = attach.at
             timed = next
-            say(String(format: "recover %d: attempt %d took the session back, TLS in %.0f ms", run, attempts, next.ready))
+            say(String(
+                format: "recover %d: attempt %d took the session back, TLS in %.0f ms",
+                run,
+                attempts,
+                next.ready
+            ))
         }
         type(on: timed)
         if let echoed = timed.output.arrival(after: max(back, replaced ?? back), within: 0.2) {
@@ -880,8 +904,13 @@ private func measureRecover(cut: Double, run: Int) -> Bool {
             say(String(format: "recover %d: a key echoed %.2f s after the path came back", run, echoIn))
             print(String(
                 format: "SUMMARY recover  %@ cut=%g run=%d  link %@  attempts %d  session back %+.2f s  key echoed %+.2f s",
-                label, cut, run, lostAfter.map { String(format: "replaced (given up at %.1f s)", $0) } ?? "kept",
-                attempts, backIn, echoIn,
+                label,
+                cut,
+                run,
+                lostAfter.map { String(format: "replaced (given up at %.1f s)", $0) } ?? "kept",
+                attempts,
+                backIn,
+                echoIn,
             ))
             let closed = timed.closeSession(session)
             timed.close()
@@ -1020,7 +1049,10 @@ private func measureInterrupt(runs: Int) -> Bool {
         rates.append(mebibytes(rate))
         say(String(
             format: "interrupt %2d  flood %6.2f MiB/s  backlog %8.1f KiB  answered %8.1f ms",
-            run, rates.last!, backlogs.last!, answered.last!,
+            run,
+            rates.last!,
+            backlogs.last!,
+            answered.last!,
         ))
         let closed = timed.closeSession(session)
         timed.close()
@@ -1063,7 +1095,13 @@ private func measureBulk(runs: Int) -> Bool {
         let elapsed = milliseconds(answer.at, found.at) / 1000
         seconds.append(elapsed)
         rates.append(mebibytes(Double(found.total)) / elapsed)
-        say(String(format: "bulk %2d  %.1f MiB in %6.2f s  %6.2f MiB/s", run, mebibytes(Double(found.total)), elapsed, rates.last!))
+        say(String(
+            format: "bulk %2d  %.1f MiB in %6.2f s  %6.2f MiB/s",
+            run,
+            mebibytes(Double(found.total)),
+            elapsed,
+            rates.last!
+        ))
         let closed = timed.closeSession(session)
         timed.close()
         guard closed else { return false }
@@ -1071,7 +1109,11 @@ private func measureBulk(runs: Int) -> Bool {
     }
     print(String(
         format: "SUMMARY bulk     %@ runs=%d  %.1f MiB  seconds %@  rate %@ MiB/s",
-        label, runs, mebibytes(Double(received)), spread(seconds), spread(rates),
+        label,
+        runs,
+        mebibytes(Double(received)),
+        spread(seconds),
+        spread(rates),
     ))
     return true
 }

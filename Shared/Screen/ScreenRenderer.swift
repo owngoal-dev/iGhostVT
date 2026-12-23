@@ -76,11 +76,8 @@ final class ScreenRenderer {
         case .csi:
             // Parameters and intermediates, then one final byte.
             if byte >= 0x40, byte <= 0x7E {
-                let final = byte
-                let sequence = controlSequence
-                controlSequence = []
                 state = .ground
-                applyControlSequence(sequence, final: final)
+                applyControlSequence(controlSequence, final: byte)
             } else if byte >= 0x20, byte <= 0x3F {
                 if controlSequence.count < 64 {
                     controlSequence.append(byte)
@@ -89,7 +86,6 @@ final class ScreenRenderer {
                 // A control byte inside a sequence: the sequence is
                 // abandoned and the byte acts, which is how a truncated
                 // replay resyncs.
-                controlSequence = []
                 state = .ground
                 ground(byte)
             }
@@ -112,9 +108,7 @@ final class ScreenRenderer {
             // an ESC that starts something new is taken as such.
             if byte == 0x5C {
                 state = .ground
-            } else if byte == 0x1B {
-                state = .stringEscape
-            } else {
+            } else if byte != 0x1B {
                 state = .ignoredString
             }
         case .charset:
@@ -210,8 +204,7 @@ final class ScreenRenderer {
         case 0x37: // 7
             savedCursor = (cursorRow, cursorColumn)
         case 0x38: // 8
-            cursorRow = min(rows - 1, savedCursor.row)
-            cursorColumn = min(columns - 1, savedCursor.column)
+            (cursorRow, cursorColumn) = savedCursor
             wrapPending = false
         case 0x44: // D
             index()
@@ -328,8 +321,7 @@ final class ScreenRenderer {
         case 0x73: // s
             savedCursor = (cursorRow, cursorColumn)
         case 0x75: // u
-            cursorRow = clampRow(savedCursor.row)
-            cursorColumn = clampColumn(savedCursor.column)
+            (cursorRow, cursorColumn) = savedCursor
             wrapPending = false
         default:
             return
@@ -351,11 +343,11 @@ final class ScreenRenderer {
 
     /// Records primary-screen OSC `133;A` (prompt) and `133;C` (output) row marks; drops all other OSCs.
     private func applyOperatingSystemCommand() {
-        let body = operatingSystemCommand
-        operatingSystemCommand = []
-        guard saved == nil, body.count >= 5, body.starts(with: [0x31, 0x33, 0x33, 0x3B]) else { return } // 133;
+        guard saved == nil, operatingSystemCommand.count >= 5,
+              operatingSystemCommand.starts(with: [0x31, 0x33, 0x33, 0x3B]) // 133;
+        else { return }
         let row = scrolledOffRows + scrollback.count + cursorRow
-        switch body[4] {
+        switch operatingSystemCommand[4] {
         case 0x41: promptStartRow = row // A
         case 0x43: outputStartRow = row // C
         default: return
@@ -374,8 +366,7 @@ final class ScreenRenderer {
             guard let saved else { return }
             screen = saved.screen
             if saved.usesCursor {
-                cursorRow = clampRow(saved.cursor.row)
-                cursorColumn = clampColumn(saved.cursor.column)
+                (cursorRow, cursorColumn) = saved.cursor
             }
             self.saved = nil
             wrapPending = false
@@ -416,7 +407,6 @@ final class ScreenRenderer {
         if wrapPending, autoWrap {
             cursorColumn = 0
             index()
-            wrapPending = false
         }
         if width == 2, cursorColumn == columns - 1 {
             guard autoWrap else { return }
@@ -479,7 +469,7 @@ final class ScreenRenderer {
     // Shift rows/cells in one clamped range op so large CSI parameters stay O(region).
 
     private func scrollUp(_ count: Int) {
-        let lines = min(max(1, count), scrollBottom - scrollTop + 1)
+        let lines = min(count, scrollBottom - scrollTop + 1)
         // Only the primary screen's top lines become history: a line
         // scrolled out of a region, or off the alternate screen, is gone
         // in a real terminal too.
@@ -496,7 +486,7 @@ final class ScreenRenderer {
     }
 
     private func scrollDown(_ count: Int) {
-        let lines = min(max(1, count), scrollBottom - scrollTop + 1)
+        let lines = min(count, scrollBottom - scrollTop + 1)
         screen.removeSubrange(scrollBottom + 1 - lines ..< scrollBottom + 1)
         screen.insert(contentsOf: blankRows(lines), at: scrollTop)
     }
@@ -534,7 +524,7 @@ final class ScreenRenderer {
                 screen[cursorRow][column] = " "
             }
         case 1:
-            for column in 0 ... min(cursorColumn, columns - 1) {
+            for column in 0 ... cursorColumn {
                 screen[cursorRow][column] = " "
             }
         case 2:
@@ -579,7 +569,6 @@ final class ScreenRenderer {
 
     private func eraseCharacters(_ count: Int) {
         let end = min(columns, cursorColumn + count)
-        guard cursorColumn < end else { return }
         for column in cursorColumn ..< end {
             screen[cursorRow][column] = " "
         }

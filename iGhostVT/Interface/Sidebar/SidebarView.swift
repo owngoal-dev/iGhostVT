@@ -61,7 +61,13 @@ struct SidebarView: View {
                                     onClose: { tabManager.requestClose(tab, from: .closeButton) },
                                 )
                                 .onMiddleClick { tabManager.requestClose(tab, from: .middleClick) }
-                                .tabMenuAndReorder(tab, in: tabManager, pacing: reorderPacing, preview: .row, window: window)
+                                .tabMenuAndReorder(
+                                    tab,
+                                    in: tabManager,
+                                    pacing: reorderPacing,
+                                    preview: .row,
+                                    window: window
+                                )
                             }
                         }
                     }
@@ -259,7 +265,9 @@ private struct SidebarGroupHeader: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(
-                (isCollapsed ? Text("Collapsed") : Text("Expanded")) + Text(verbatim: ", ") + Text("\(tabs.count) Tabs"),
+                (isCollapsed ? Text("Collapsed") : Text("Expanded"))
+                    + Text(verbatim: ", ")
+                    + Text("\(tabs.count) Tabs"),
             )
 
             NewTabMenu(tabManager: tabManager, scope: .device(hostID: hostID), onOpen: onOpen) {
@@ -339,21 +347,19 @@ private final class SidebarGroupStatusWatcher: ObservableObject {
     }
 
     @Published private(set) var trouble: Trouble?
-    private var stores: [TerminalSessionStore] = []
     private var subscription: AnyCancellable?
 
     func watch(_ stores: [TerminalSessionStore]) {
-        self.stores = stores
         subscription = Publishers.MergeMany(stores.map { $0.$status.map { _ in () } })
             // `$status` publishes on willSet: read the updated value on the next run-loop turn.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
-                MainActor.assumeIsolated { self?.update() }
+                MainActor.assumeIsolated { self?.update(stores) }
             }
-        update()
+        update(stores)
     }
 
-    private func update() {
+    private func update(_ stores: [TerminalSessionStore]) {
         let statuses = stores.map(\.status)
         let failure = statuses.lazy.compactMap { status -> String? in
             if case let .failed(reason) = status {

@@ -143,7 +143,12 @@ private final class MiddleClickReaderView: UIView, UIGestureRecognizerDelegate {
                 return event
             }
             let mask: UInt64 = 1 << otherMouseDown | 1 << otherMouseUp
-            monitor = unsafeBitCast(method_getImplementation(method), to: AddMonitor.self)(eventClass, selector, mask, handler)
+            monitor = unsafeBitCast(method_getImplementation(method), to: AddMonitor.self)(
+                eventClass,
+                selector,
+                mask,
+                handler
+            )
         }
 
         private static func handle(_ event: NSObject) {

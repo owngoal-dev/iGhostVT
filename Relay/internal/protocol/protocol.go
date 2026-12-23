@@ -1,6 +1,6 @@
 // Package protocol is the relay's wire vocabulary: the control magic, the
 // length-prefixed JSON frames, the signed message, and the configuration
-// file. Relay/PROTOCOL.md is the authority; this file only spells it in Go.
+// file.
 package protocol
 
 import (

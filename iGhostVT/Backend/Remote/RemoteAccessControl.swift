@@ -85,14 +85,16 @@ enum RemoteAccessControl {
         else { return RemoteAccessStatus(isUnavailable: true) }
         var status = RemoteAccessStatus()
         status.isEnabled = xpc_dictionary_get_bool(reply, iGhostVTWireKey.enabled)
-        status.state = XPCWire.string(iGhostVTWireKey.remoteState, in: reply).flatMap(RemoteAccessState.init(rawValue:)) ?? .off
+        status.state = XPCWire.string(iGhostVTWireKey.remoteState, in: reply)
+            .flatMap(RemoteAccessState.init(rawValue:)) ?? .off
         status.failureMessage = XPCWire.string(iGhostVTWireKey.errorMessage, in: reply)
         status.hostID = XPCWire.string(iGhostVTWireKey.hostID, in: reply)
         status.hostName = XPCWire.string(iGhostVTWireKey.hostName, in: reply)
         status.connectedCount = Int(xpc_dictionary_get_uint64(reply, iGhostVTWireKey.connectedCount))
         status.pairingCode = XPCWire.string(iGhostVTWireKey.pairingCode, in: reply)
         status.relayFingerprint = XPCWire.string(iGhostVTWireKey.relayFingerprint, in: reply)
-        status.relayState = XPCWire.string(iGhostVTWireKey.relayState, in: reply).flatMap(RelayState.init(rawValue:)) ?? .off
+        status.relayState = XPCWire.string(iGhostVTWireKey.relayState, in: reply)
+            .flatMap(RelayState.init(rawValue:)) ?? .off
         status.pairingExpiresAt = date(iGhostVTWireKey.pairingExpiresAt, in: reply)
         status.devices = entries(iGhostVTWireKey.devices, in: reply).compactMap { entry in
             guard let id = XPCWire.string(iGhostVTWireKey.deviceID, in: entry) else { return nil }

@@ -60,7 +60,10 @@ final class UpdateCheck: ObservableObject {
                 endpoint: .local,
                 in: window ?? HostUpdateFlow.keyWindow,
                 unsupported: { [weak self] reason in
-                    AppLog.info(.app, "update check: the helper does not install here (\(reason ?? "no answer")); downloading instead")
+                    AppLog.info(
+                        .app,
+                        "update check: the helper does not install here (\(reason ?? "no answer")); downloading instead"
+                    )
                     self?.download(in: window)
                 },
                 finished: { [weak self] in
@@ -365,7 +368,12 @@ final class UpdateCheck: ObservableObject {
     /// share sheet hands the package on, and nothing reads it after.
     private nonisolated static func destinationFolder() throws -> URL {
         #if targetEnvironment(macCatalyst)
-            try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            try FileManager.default.url(
+                for: .downloadsDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: false
+            )
         #else
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Updates", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -427,7 +435,10 @@ final class UpdateCheck: ObservableObject {
             ]
             properties["LSQuarantineOriginURL"] = origin
             do {
-                try (file as NSURL).setResourceValue(properties, forKey: URLResourceKey(rawValue: "NSURLQuarantinePropertiesKey"))
+                try (file as NSURL).setResourceValue(
+                    properties,
+                    forKey: URLResourceKey(rawValue: "NSURLQuarantinePropertiesKey")
+                )
             } catch {
                 AppLog.warning(.app, "update check: quarantine: \(error.localizedDescription)")
             }

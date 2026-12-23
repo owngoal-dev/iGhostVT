@@ -30,8 +30,14 @@ check(TerminalLink(url(file.path)) == nil, "regular file rejected")
 check(TerminalLink(url(root.appendingPathComponent("missing").path)) == nil, "missing directory rejected")
 check(TerminalLink(url("relative")) == nil, "relative directory rejected")
 check(TerminalLink(url(folder.path + "\0ignored")) == nil, "NUL rejected before realpath")
-check(TerminalLink(url(folder.path, extra: [URLQueryItem(name: "directory", value: root.path)])) == nil, "duplicate directory rejected")
-check(TerminalLink(url(folder.path, extra: [URLQueryItem(name: "command", value: "echo nope")])) == nil, "command field rejected")
+check(
+    TerminalLink(url(folder.path, extra: [URLQueryItem(name: "directory", value: root.path)])) == nil,
+    "duplicate directory rejected"
+)
+check(
+    TerminalLink(url(folder.path, extra: [URLQueryItem(name: "command", value: "echo nope")])) == nil,
+    "command field rejected"
+)
 check(TerminalLink(URL(string: "ighostvt://new?command=echo")!) == nil, "command-only link rejected")
 check(TerminalLink(URL(string: "ighostvt://new#fragment")!) == nil, "fragment rejected")
 check(TerminalLink(URL(string: "ighostvt://user@new")!) == nil, "credentials rejected")
@@ -43,7 +49,10 @@ func fileURL(_ path: String, host: String? = nil, query: String? = nil) -> URL {
     return c.url!
 }
 check(TerminalLink(folder) == .new(directory: canonical), "opened folder is a directory")
-check(TerminalLink(URL(fileURLWithPath: folder.path, isDirectory: true)) == .new(directory: canonical), "trailing slash stays the same folder")
+check(
+    TerminalLink(URL(fileURLWithPath: folder.path, isDirectory: true)) == .new(directory: canonical),
+    "trailing slash stays the same folder"
+)
 check(TerminalLink(alias) == .new(directory: canonical), "opened symlink is canonicalized")
 check(TerminalLink(fileURL(folder.path, host: "localhost")) == .new(directory: canonical), "localhost is this device")
 check(TerminalLink(file) == nil, "opened regular file rejected")

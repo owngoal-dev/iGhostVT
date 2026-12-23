@@ -107,7 +107,13 @@ struct ZmodemEncoder {
         raw(Self.hexDigits[Int(byte & 0x0F)])
     }
 
-    static func hexHeader(_ type: ZFrameType, _ p0: UInt8 = 0, _ p1: UInt8 = 0, _ p2: UInt8 = 0, _ p3: UInt8 = 0) -> [UInt8] {
+    static func hexHeader(
+        _ type: ZFrameType,
+        _ p0: UInt8 = 0,
+        _ p1: UInt8 = 0,
+        _ p2: UInt8 = 0,
+        _ p3: UInt8 = 0
+    ) -> [UInt8] {
         var enc = ZmodemEncoder()
         enc.raw(Zmodem.ZPAD)
         enc.raw(Zmodem.ZPAD)
@@ -128,7 +134,13 @@ struct ZmodemEncoder {
         return enc.out
     }
 
-    static func bin32Header(_ type: ZFrameType, _ p0: UInt8 = 0, _ p1: UInt8 = 0, _ p2: UInt8 = 0, _ p3: UInt8 = 0) -> [UInt8] {
+    static func bin32Header(
+        _ type: ZFrameType,
+        _ p0: UInt8 = 0,
+        _ p1: UInt8 = 0,
+        _ p2: UInt8 = 0,
+        _ p3: UInt8 = 0
+    ) -> [UInt8] {
         var enc = ZmodemEncoder()
         enc.raw(Zmodem.ZPAD)
         enc.raw(Zmodem.ZDLE)
@@ -194,7 +206,6 @@ final class ZmodemParser {
         case gotZDLE
         case hexBody
         case binBody
-        case bin32Body
         case subpacket
         case subpacketCRC
     }
@@ -204,7 +215,6 @@ final class ZmodemParser {
 
     private var hexNibbles: [UInt8] = []
     private var headerBytes: [UInt8] = []
-    private var headerNeeded = 0
     private var headerCRC32 = false
 
     private var escaped = false
@@ -213,7 +223,6 @@ final class ZmodemParser {
     private var subpacketCRC32 = false
     private var subpacketEnd: ZSubpacketEnd = .end
     private var crcBytes: [UInt8] = []
-    private var crcNeeded = 0
 
     /// What came since the last frame, as it was sent. Once the sender is
     /// gone this is the shell's, even when the parser took it for the start
@@ -257,7 +266,7 @@ final class ZmodemParser {
         // where a real one would have been escaped.
         if !escaped, byte == 0x11 || byte == 0x13 || byte == 0x91 || byte == 0x93 {
             switch state {
-            case .binBody, .bin32Body, .subpacket, .subpacketCRC:
+            case .binBody, .subpacket, .subpacketCRC:
                 return
             default:
                 break
@@ -272,7 +281,7 @@ final class ZmodemParser {
             consumeGotZDLE(byte)
         case .hexBody:
             consumeHex(byte)
-        case .binBody, .bin32Body:
+        case .binBody:
             consumeHeaderBody(byte)
         case .subpacket:
             consumeSubpacket(byte)
@@ -333,9 +342,8 @@ final class ZmodemParser {
     private func beginHeader(crc32: Bool) {
         headerCRC32 = crc32
         headerBytes.removeAll(keepingCapacity: true)
-        headerNeeded = 5 + (crc32 ? 4 : 2)
         escaped = false
-        state = crc32 ? .bin32Body : .binBody
+        state = .binBody
     }
 
     private func consumeHex(_ byte: UInt8) {
@@ -378,7 +386,7 @@ final class ZmodemParser {
             return
         }
         headerBytes.append(decoded.value)
-        if headerBytes.count == headerNeeded {
+        if headerBytes.count == 5 + (headerCRC32 ? 4 : 2) {
             finishBinaryHeader()
         }
     }
@@ -431,7 +439,6 @@ final class ZmodemParser {
         if let end = decoded.terminator {
             subpacketEnd = end
             crcBytes.removeAll(keepingCapacity: true)
-            crcNeeded = subpacketCRC32 ? 4 : 2
             escaped = false
             state = .subpacketCRC
             return
@@ -447,7 +454,7 @@ final class ZmodemParser {
             return
         }
         crcBytes.append(decoded.value)
-        guard crcBytes.count == crcNeeded else { return }
+        guard crcBytes.count == (subpacketCRC32 ? 4 : 2) else { return }
         unframed = []
         let ok = Self.verifyCRC(subpacketData + [subpacketEnd.rawValue], against: crcBytes[...], crc32: subpacketCRC32)
         if ok {
@@ -462,7 +469,11 @@ final class ZmodemParser {
         }
     }
 
-    private static func verifyCRC(_ payload: some Sequence<UInt8>, against crc: ArraySlice<UInt8>, crc32: Bool) -> Bool {
+    private static func verifyCRC(
+        _ payload: some Sequence<UInt8>,
+        against crc: ArraySlice<UInt8>,
+        crc32: Bool
+    ) -> Bool {
         let base = crc.startIndex
         if crc32 {
             var received: UInt32 = 0

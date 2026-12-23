@@ -10,13 +10,12 @@ final class DropConnection {
 
     /// What the relay said about itself when it admitted this session.
     struct Welcome {
-        var ttl: TimeInterval
         var fileByteLimit: Int64
         var totalByteLimit: Int64
     }
 
     private let fd: Int32
-    private(set) var welcome = Welcome(ttl: 0, fileByteLimit: 0, totalByteLimit: 0)
+    private(set) var welcome = Welcome(fileByteLimit: 0, totalByteLimit: 0)
 
     private init(fd: Int32) {
         self.fd = fd
@@ -51,7 +50,9 @@ final class DropConnection {
         guard answer["ok"] as? Bool == true else {
             switch answer["reason"] as? String {
             case "auth":
-                throw CLIError.dropUnavailable("The relay did not accept this configuration's key. Import its current configuration.")
+                throw CLIError.dropUnavailable(
+                    "The relay did not accept this configuration's key. Import its current configuration."
+                )
             case "full":
                 throw CLIError.dropUnavailable("The relay's drop zone is busy. Try again in a moment.")
             default:
@@ -59,7 +60,6 @@ final class DropConnection {
             }
         }
         connection.welcome = Welcome(
-            ttl: TimeInterval(answer["ttl"] as? Int ?? 0),
             fileByteLimit: (answer["fileBytes"] as? NSNumber)?.int64Value ?? 0,
             totalByteLimit: (answer["totalBytes"] as? NSNumber)?.int64Value ?? 0,
         )
@@ -215,7 +215,9 @@ final class DropConnection {
         var list: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(host, String(port), &hints, &list)
         guard status == 0, let first = list else {
-            throw CLIError.dropUnavailable("Unable to find the relay \(host): \(String(cString: gai_strerror(status))).")
+            throw CLIError.dropUnavailable(
+                "Unable to find the relay \(host): \(String(cString: gai_strerror(status)))."
+            )
         }
         defer { freeaddrinfo(list) }
         var reasons: [String] = []

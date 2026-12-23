@@ -50,7 +50,12 @@ final class IOHost {
             }
             channel.activate()
             if let pendingHandoff, pendingHandoff.replyTag != 0 {
-                send(.reply, peer: IOWire.supervisorPeer, tag: pendingHandoff.replyTag, message: XPCMessage.reply(.success))
+                send(
+                    .reply,
+                    peer: IOWire.supervisorPeer,
+                    tag: pendingHandoff.replyTag,
+                    message: XPCMessage.reply(.success)
+                )
             }
         }
         DaemonFileLog.log("io serving, uid \(getuid()) euid \(geteuid()), parent \(getppid())")
@@ -105,7 +110,9 @@ final class IOHost {
             keeping: [link, file.descriptor] + handoff.sessions.map(\.master),
         )
         close(file.descriptor)
-        DaemonFileLog.log("reload: \(executablePath) did not start (\(String(cString: strerror(failure)))), staying as is")
+        DaemonFileLog.log(
+            "reload: \(executablePath) did not start (\(String(cString: strerror(failure)))), staying as is"
+        )
         return .operationFailed
     }
 

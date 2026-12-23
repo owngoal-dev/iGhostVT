@@ -8,10 +8,18 @@ enum RemoteBackgroundGrace {
             guard observers.isEmpty else { return }
             let center = NotificationCenter.default
             observers = [
-                center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                center.addObserver(
+                    forName: UIApplication.didEnterBackgroundNotification,
+                    object: nil,
+                    queue: .main
+                ) { _ in
                     MainActor.assumeIsolated { begin() }
                 },
-                center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+                center.addObserver(
+                    forName: UIApplication.willEnterForegroundNotification,
+                    object: nil,
+                    queue: .main
+                ) { _ in
                     MainActor.assumeIsolated { end(reason: "back in the foreground") }
                 },
             ]

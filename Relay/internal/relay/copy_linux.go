@@ -175,11 +175,9 @@ func spliceConn(dst, src *net.TCPConn) error {
 				// Nothing to splice, the source's end, or TCP urgent data
 				// that splice stops at for good: read says which, and
 				// steps over the urgent byte.
-				p.giveBack()
-				held = false
 			}
 			if held {
-				// A short splice ended the bulk; the pipe is empty.
+				// Nothing more to splice for now; the pipe is empty.
 				p.giveBack()
 				held = false
 			}

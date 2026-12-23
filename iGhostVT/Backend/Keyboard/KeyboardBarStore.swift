@@ -184,7 +184,10 @@ enum KeyboardBarKey: Hashable {
         case .arrowRight: String(localized: "Right Arrow")
         case .paste: String(localized: "Paste")
         case .divider: String(localized: "Divider")
-        case let .symbol(symbol), let .custom(_, .label(symbol)), let .custom(symbol, .systemImage), let .custom(symbol, .picture):
+        case let .symbol(symbol),
+             let .custom(_, .label(symbol)),
+             let .custom(symbol, .systemImage),
+             let .custom(symbol, .picture):
             String(
                 format: NSLocalizedString("Key “%@”", comment: "A symbol key of the accessory bar"),
                 symbol,

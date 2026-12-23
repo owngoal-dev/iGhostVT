@@ -152,7 +152,11 @@ final class RecentDirectoryStore: ObservableObject {
         defaults.set(data, forKey: key)
     }
 
-    private static func load<Value: Decodable>(_ type: Value.Type, from defaults: UserDefaults, forKey key: String) -> Value? {
+    private static func load<Value: Decodable>(
+        _ type: Value.Type,
+        from defaults: UserDefaults,
+        forKey key: String
+    ) -> Value? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }

@@ -71,7 +71,9 @@ enum AppMenus {
             if let menu = element as? UIMenu {
                 pending.append(contentsOf: menu.children)
             } else if let command = element as? UIKeyCommand, let input = command.input {
-                found[KeyChord(keyCommandInput: input, KeyChord.Modifiers(command.modifierFlags)).normalized] = command.title
+                found[
+                    KeyChord(keyCommandInput: input, KeyChord.Modifiers(command.modifierFlags)).normalized
+                ] = command.title
             }
         }
         return found

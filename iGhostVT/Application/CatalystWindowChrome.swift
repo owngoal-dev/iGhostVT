@@ -42,7 +42,7 @@ import UIKit
                           let nsWindow = hostWindow(for: scene)
                     else { return }
                     dress(nsWindow)
-                    if opensAlone(scene) {
+                    if (scene.delegate as? SceneDelegate)?.isOnlyWindow == true {
                         keepFrame(of: nsWindow)
                     }
                     reportKey(of: nsWindow, to: scene)
@@ -180,18 +180,16 @@ import UIKit
         private static let savedFrameName = "TerminalWindow"
 
         @MainActor
-        private static func opensAlone(_ scene: UIScene) -> Bool {
-            let tabManager = (scene.delegate as? SceneDelegate)?.tabManager
-            return ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
-        }
-
-        @MainActor
         private static func keepFrame(of nsWindow: NSObject) {
             typealias SetFrame = @convention(c) (AnyObject, Selector, NSString) -> Bool
             let restore = NSSelectorFromString("setFrameUsingName:")
             let save = NSSelectorFromString("saveFrameUsingName:")
             guard nsWindow.responds(to: restore), nsWindow.responds(to: save) else { return }
-            _ = unsafeBitCast(nsWindow.method(for: restore), to: SetFrame.self)(nsWindow, restore, savedFrameName as NSString)
+            _ = unsafeBitCast(nsWindow.method(for: restore), to: SetFrame.self)(
+                nsWindow,
+                restore,
+                savedFrameName as NSString
+            )
             for name in ["NSWindowDidResizeNotification", "NSWindowDidMoveNotification"] {
                 NotificationCenter.default.addObserver(
                     forName: Notification.Name(name),

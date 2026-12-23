@@ -55,7 +55,9 @@ struct RootView: View {
                     .transition(
                         .move(edge: .leading)
                             .combined(with: .offset(
-                                x: layoutDirection == .rightToLeft ? windowControls.safeAreaLeading : -windowControls.safeAreaLeading,
+                                x: layoutDirection == .rightToLeft
+                                    ? windowControls.safeAreaLeading
+                                    : -windowControls.safeAreaLeading,
                             )),
                     )
                 }

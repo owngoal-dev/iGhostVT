@@ -155,15 +155,19 @@ final class ShortcutDaemonClient: @unchecked Sendable {
     }
 
     func snapshot(_ id: UInt64) async throws -> ShortcutSnapshot {
-        try await request(.snapshotSession, fill: {
-            xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, id)
-        }, decode: { reply in
-            ShortcutSnapshot(
-                columns: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns)),
-                rows: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows)),
-                replay: XPCWire.data(iGhostVTWireKey.data, in: reply) ?? Data(),
-            )
-        })
+        try await request(
+            .snapshotSession,
+            fill: {
+                xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, id)
+            },
+            decode: { reply in
+                ShortcutSnapshot(
+                    columns: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.columns)),
+                    rows: UInt16(truncatingIfNeeded: xpc_dictionary_get_uint64(reply, iGhostVTWireKey.rows)),
+                    replay: XPCWire.data(iGhostVTWireKey.data, in: reply) ?? Data(),
+                )
+            }
+        )
     }
 
     func inject(_ bytes: [UInt8], into id: UInt64) async throws {
@@ -186,22 +190,26 @@ final class ShortcutDaemonClient: @unchecked Sendable {
                 String(localized: "Too many arguments. Use at most \(iGhostVTProtocol.maximumCommandArgumentCount)."),
             )
         }
-        return try await request(.openSession, fill: { message in
-            xpc_dictionary_set_uint64(message, iGhostVTWireKey.columns, UInt64(iGhostVTProtocol.defaultColumns))
-            xpc_dictionary_set_uint64(message, iGhostVTWireKey.rows, UInt64(iGhostVTProtocol.defaultRows))
-            if !command.isEmpty {
-                let arguments = xpc_array_create(nil, 0)
-                for argument in command {
-                    xpc_array_append_value(arguments, xpc_string_create(argument))
+        return try await request(
+            .openSession,
+            fill: { message in
+                xpc_dictionary_set_uint64(message, iGhostVTWireKey.columns, UInt64(iGhostVTProtocol.defaultColumns))
+                xpc_dictionary_set_uint64(message, iGhostVTWireKey.rows, UInt64(iGhostVTProtocol.defaultRows))
+                if !command.isEmpty {
+                    let arguments = xpc_array_create(nil, 0)
+                    for argument in command {
+                        xpc_array_append_value(arguments, xpc_string_create(argument))
+                    }
+                    xpc_dictionary_set_value(message, iGhostVTWireKey.command, arguments)
                 }
-                xpc_dictionary_set_value(message, iGhostVTWireKey.command, arguments)
+                if let inheritDirectoryFrom {
+                    xpc_dictionary_set_uint64(message, iGhostVTWireKey.inheritDirectoryFrom, inheritDirectoryFrom)
+                }
+            },
+            decode: { reply in
+                xpc_dictionary_get_uint64(reply, iGhostVTWireKey.sessionID)
             }
-            if let inheritDirectoryFrom {
-                xpc_dictionary_set_uint64(message, iGhostVTWireKey.inheritDirectoryFrom, inheritDirectoryFrom)
-            }
-        }, decode: { reply in
-            xpc_dictionary_get_uint64(reply, iGhostVTWireKey.sessionID)
-        })
+        )
     }
 
     /// Synchronously detaches before returning so an immediately following tab attach won't race `cancel()` and hit `sessionBusy`.
@@ -227,15 +235,15 @@ final class ShortcutDaemonClient: @unchecked Sendable {
         throw ShortcutError.sessionLingered
     }
 
-    func waitForPrompt(_ id: UInt64, timeout: TimeInterval) async throws -> ShortcutSession? {
+    func waitForPrompt(_ id: UInt64, timeout: TimeInterval) async throws -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let session = try await session(id)
             if session.foregroundIsShell == true {
-                return session
+                return true
             }
             if !(Date() < deadline) {
-                return nil
+                return false
             }
             try await Task.sleep(nanoseconds: 200_000_000)
         }

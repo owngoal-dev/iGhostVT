@@ -358,6 +358,8 @@ harness:
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteClient.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
 		-o "$$harness_dir/remote-spare" && \
@@ -446,10 +448,15 @@ harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonEndpoint.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCWire.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport+DaemonRequests.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
@@ -464,6 +471,10 @@ harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonEndpoint.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCWire.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
@@ -559,6 +570,8 @@ relay-harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
 	"$$harness_dir/relay-harness" "$$harness_dir/ighostvt-relay" $(RELAY_HARNESS_FLAGS)
@@ -575,6 +588,8 @@ relay-weak-network:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
 	"$(ROOT_DIR)/Scripts/relay-weak-network.sh" "$$harness_dir/relay-harness"

@@ -144,7 +144,11 @@ struct TabStripBar: View {
                             }
                             #if targetEnvironment(macCatalyst)
                             // Must be simultaneous so clicks still reach the chip's Button.
-                            .simultaneousGesture(chipGesture(for: tab, pitch: width + DS.Padding.xs, scroller: scroller))
+                            .simultaneousGesture(chipGesture(
+                                for: tab,
+                                pitch: width + DS.Padding.xs,
+                                scroller: scroller
+                            ))
                             #endif
                             .id(tab.id)
                         }
@@ -166,7 +170,12 @@ struct TabStripBar: View {
                                 },
                                 onMove: { translation in
                                     guard let tab = liftedTab else { return }
-                                    moveLiftedChip(tab, by: translation, pitch: width + DS.Padding.xs, scroller: scroller)
+                                    moveLiftedChip(
+                                        tab,
+                                        by: translation,
+                                        pitch: width + DS.Padding.xs,
+                                        scroller: scroller
+                                    )
                                 },
                                 onEnd: { dropped in
                                     if dropped {
@@ -236,7 +245,14 @@ struct TabStripBar: View {
 
     private func dropLiftedChip() {
         guard let chipDrag, let tab = liftedTab else { return }
-        drop(tab, at: chipDrag.destination)
+        switch chipDrag.destination {
+        case .strip:
+            return
+        case .newWindow:
+            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
+        case let .window(target):
+            TabWindowMove.merge(tab, from: tabManager, into: target)
+        }
     }
 
     #if targetEnvironment(macCatalyst)
@@ -293,17 +309,6 @@ struct TabStripBar: View {
             return .newWindow
         }
         return .strip
-    }
-
-    private func drop(_ tab: TerminalTab, at destination: ChipDestination) {
-        switch destination {
-        case .strip:
-            return
-        case .newWindow:
-            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
-        case let .window(target):
-            TabWindowMove.merge(tab, from: tabManager, into: target)
-        }
     }
 
     private func settleChipDrag(scroller: ScrollViewProxy) {

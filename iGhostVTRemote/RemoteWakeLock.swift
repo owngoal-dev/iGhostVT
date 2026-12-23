@@ -55,7 +55,9 @@ final class RemoteWakeLock: @unchecked Sendable {
                 return false
             }
             lastUse = now
-            guard assertion == nil, !isWatching, now.timeIntervalSince(refusedAt) > Self.holdSeconds else { return false }
+            guard assertion == nil, !isWatching, now.timeIntervalSince(refusedAt) > Self.holdSeconds else {
+                return false
+            }
             isWatching = true
             return true
         }

@@ -169,7 +169,9 @@ final class IOSupervisor {
     // MARK: - Reload
 
     func reload(keeping requester: UInt64, completion: @escaping (Reload) -> Void) {
-        guard channel != nil, !isReloading, reloadCompletion == nil else { return completion(.refused(.operationFailed)) }
+        guard channel != nil, !isReloading, reloadCompletion == nil else {
+            return completion(.refused(.operationFailed))
+        }
         idleTimer?.cancel()
         idleTimer = nil
         reloadCompletion = completion
@@ -437,7 +439,10 @@ final class IOSupervisor {
         case .reply:
             guard let entry = pending.removeValue(forKey: header.tag) else { return }
             let reply = IOCodec.decode(payload)
-                ?? XPCMessage.reply(.operationFailed, message: "The terminal helper sent an unexpected response. Try again.")
+                ?? XPCMessage.reply(
+                    .operationFailed,
+                    message: "The terminal helper sent an unexpected response. Try again."
+                )
             entry.completion(reply)
         case .event:
             guard let peer = peers[header.peer], let event = IOCodec.decode(payload) else { return }

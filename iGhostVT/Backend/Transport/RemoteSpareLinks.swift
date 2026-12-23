@@ -48,7 +48,6 @@ enum RemoteSpareLinks {
     private nonisolated(unsafe) static var isPathFrugal = true
     private nonisolated(unsafe) static var pathSignature: String?
     private nonisolated(unsafe) static var isWatching = false
-    private nonisolated(unsafe) static var observers: [NSObjectProtocol] = []
     private nonisolated(unsafe) static var pathMonitor: NWPathMonitor?
 
     static let retryDelay: TimeInterval = 5
@@ -280,32 +279,32 @@ enum RemoteSpareLinks {
             (PairedRemoteHostStore.didChange, pairingsChanged),
             (RelayConfigurationStore.didChange, relayChanged),
         ] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { _ in
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
                 queue.async(execute: changed)
-            })
+            }
         }
         guard watchesSystem else { return }
         isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         #if canImport(UIKit)
-            observers.append(center.addObserver(
+            center.addObserver(
                 forName: UIApplication.didBecomeActiveNotification,
                 object: nil,
                 queue: nil,
-            ) { _ in setActive(true) })
-            observers.append(center.addObserver(
+            ) { _ in setActive(true) }
+            center.addObserver(
                 forName: UIApplication.willResignActiveNotification,
                 object: nil,
                 queue: nil,
-            ) { _ in setActive(false) })
+            ) { _ in setActive(false) }
             DispatchQueue.main.async {
                 setActive(UIApplication.shared.applicationState == .active)
             }
         #endif
-        observers.append(center.addObserver(
+        center.addObserver(
             forName: .NSProcessInfoPowerStateDidChange,
             object: nil,
             queue: nil,
-        ) { _ in setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled) })
+        ) { _ in setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled) }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { path in
             setPath(

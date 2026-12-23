@@ -31,10 +31,18 @@ func writeFile(_ path: String, data: Data, mode: mode_t = 0o644) {
     precondition(chmod(path, mode) == 0, "chmod \(path) failed")
 }
 
-func populateApp(at bundlePath: String, binaryName: String = "iGhostVT", binaryBytes: Data = Data(repeating: 0x42, count: 90_000)) {
+func populateApp(
+    at bundlePath: String,
+    binaryName: String = "iGhostVT",
+    binaryBytes: Data = Data(repeating: 0x42, count: 90_000)
+) {
     makeDir(bundlePath, mode: 0o755)
     writeFile("\(bundlePath)/\(binaryName)", data: binaryBytes, mode: 0o755)
-    writeFile("\(bundlePath)/Info.plist", data: Data("<plist><dict><key>CFBundleExecutable</key><string>\(binaryName)</string></dict></plist>".utf8), mode: 0o644)
+    writeFile(
+        "\(bundlePath)/Info.plist",
+        data: Data("<plist><dict><key>CFBundleExecutable</key><string>\(binaryName)</string></dict></plist>".utf8),
+        mode: 0o644
+    )
 }
 
 let tempBase = NSTemporaryDirectory() + "ighostvt-pkg-arch-\(getpid())-\(UUID().uuidString)"
@@ -183,7 +191,11 @@ check(
     ) == nil,
     "container bundle with modified Info.plist returns nil",
 )
-writeFile("\(containerApp)/Info.plist", data: Data("<plist><dict><key>CFBundleExecutable</key><string>iGhostVT</string></dict></plist>".utf8), mode: 0o644)
+writeFile(
+    "\(containerApp)/Info.plist",
+    data: Data("<plist><dict><key>CFBundleExecutable</key><string>iGhostVT</string></dict></plist>".utf8),
+    mode: 0o644
+)
 
 // Missing rootless installed bundle must return nil.
 check(

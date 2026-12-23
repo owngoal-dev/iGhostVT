@@ -350,7 +350,10 @@ func runChannelDiscardTest() {
         let freed = channel.discardQueuedFrames(forPeer: 2)
         return (freed, before, live)
     }
-    check(freed > 0 && pendingAfter == pendingBefore - freed, "the gone peer's queued bytes are freed (\(freed >> 10) KiB)")
+    check(
+        freed > 0 && pendingAfter == pendingBefore - freed,
+        "the gone peer's queued bytes are freed (\(freed >> 10) KiB)"
+    )
     // Read everything back and decode it frame by frame.
     var received: [UInt8] = []
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
@@ -706,7 +709,8 @@ func runProxyLinkTests() {
     }
     check(
         replyCode(busyReply) == .sessionBusy
-            && busyReply.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.holder) }.map { String(cString: $0) } == "Phone",
+            && busyReply.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.holder) }
+                .map { String(cString: $0) } == "Phone",
         "an attach without takeover is busy and names the holder",
     )
     // A detach sent before the peer heard of the takeover.
@@ -1766,7 +1770,8 @@ func runUploadTests(_ supervisor: IOSupervisor, first: HarnessPeer, second: Harn
     // finishes it.
     let asked = ask(second, id)
     check(
-        replyCode(asked) == .success && asked.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.offset) } == UInt64(half + 100),
+        replyCode(asked) == .success
+            && asked.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.offset) } == UInt64(half + 100),
         "another peer asks how much is there",
     )
     // The new link starts a little behind, as it does when the old link's
@@ -1789,7 +1794,12 @@ func runUploadTests(_ supervisor: IOSupervisor, first: HarnessPeer, second: Harn
         "a finished upload still answers with its size, for a client whose last reply was lost",
     )
     check(
-        replyCode(part(second, id, offset: UInt64(content.count - 10), Array(content[(content.count - 10)...]))) == .success,
+        replyCode(part(
+            second,
+            id,
+            offset: UInt64(content.count - 10),
+            Array(content[(content.count - 10)...])
+        )) == .success,
         "a last part sent again after the reply was lost is taken as done",
     )
     check(FileManager.default.contents(atPath: path) == Data(content), "and changes nothing")
@@ -1849,7 +1859,8 @@ func runUploadTests(_ supervisor: IOSupervisor, first: HarnessPeer, second: Harn
 
     let abandoned = begin("partial.bin", size: 1000)
     let abandonedID = abandoned.map { xpc_dictionary_get_uint64($0, iGhostVTWireKey.upload) } ?? 0
-    let abandonedPath = abandoned.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.path) }.map { String(cString: $0) } ?? ""
+    let abandonedPath = abandoned.flatMap { xpc_dictionary_get_string($0, iGhostVTWireKey.path) }
+        .map { String(cString: $0) } ?? ""
     _ = part(first, abandonedID, offset: 0, [1, 2, 3])
     check(FileManager.default.fileExists(atPath: abandonedPath), "a partial file is there while it uploads")
     check(

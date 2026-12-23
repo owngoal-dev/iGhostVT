@@ -120,11 +120,7 @@ final class RelayLink: @unchecked Sendable {
         if let powerObserver {
             NotificationCenter.default.removeObserver(powerObserver)
         }
-        heartbeat?.cancel()
-        heartbeat = nil
-        control?.close()
-        control = nil
-        dropParkedLegs()
+        closeRegistration()
     }
 
     /// Registers again — the host's name changed and the relay's list
@@ -138,10 +134,7 @@ final class RelayLink: @unchecked Sendable {
     // MARK: - Registration
 
     private func connect() {
-        control?.close()
-        heartbeat?.cancel()
-        heartbeat = nil
-        dropParkedLegs()
+        closeRegistration()
         generation += 1
         let generation = generation
         state = .connecting
@@ -258,11 +251,7 @@ final class RelayLink: @unchecked Sendable {
 
     private func failed(_ error: RelayError) {
         guard !isStopped else { return }
-        control?.close()
-        control = nil
-        heartbeat?.cancel()
-        heartbeat = nil
-        dropParkedLegs()
+        closeRegistration()
         switch error {
         case let .version(relay):
             RemoteLog.log("relay speaks protocol \(relay), this host \(RelayControl.protocolVersion)")
@@ -299,13 +288,19 @@ final class RelayLink: @unchecked Sendable {
 
     private func stopRetrying(_ state: RelayState, _ message: String) {
         generation += 1
+        closeRegistration()
+        self.state = state
+        self.message = message
+    }
+
+    /// Closing a control connection still being opened answers its `start`
+    /// at once, so `generation` decides whether that comes back to `failed`.
+    private func closeRegistration() {
         control?.close()
         control = nil
         heartbeat?.cancel()
         heartbeat = nil
         dropParkedLegs()
-        self.state = state
-        self.message = message
     }
 
     /// Another network: the control connection most likely died with the
@@ -352,7 +347,12 @@ final class RelayLink: @unchecked Sendable {
             RemoteLog.log("relay: dropped a connection request, the relay listener is not up")
             return
         }
-        let message = RelayControl.signedMessage(role: .accept, relayID: configuration.relayID, nonce: "", parameter: ticket)
+        let message = RelayControl.signedMessage(
+            role: .accept,
+            relayID: configuration.relayID,
+            nonce: "",
+            parameter: ticket
+        )
         guard let signature = RelayControl.sign(message, with: hostKey) else { return }
         callbacksInFlight += 1
         let control = RelayControlConnection(configuration: configuration, queue: spliceQueue)
@@ -525,237 +525,6 @@ extension RelayLink {
         for leg in legs {
             leg.close()
         }
-    }
-}
-
-/// One leg parked at the relay: dialled, signed against this connection's
-/// challenge, then waiting for the `incoming` that joins an app's
-/// connection to it. Everything runs on `queue`; `onEnd` is called once,
-/// there.
-final class ParkedLeg: @unchecked Sendable {
-    enum End {
-        /// An app's connection, and where it came from.
-        case joined(NWConnection, from: String?)
-        /// Closed, by either end, after this long parked; nil when it never
-        /// was.
-        case closed(parkedFor: TimeInterval?)
-        /// The relay said no.
-        case refused(String)
-    }
-
-    private let control: RelayControlConnection
-    private let queue: DispatchQueue
-    private let relayID: String
-    private var parkedAt: Date?
-    private var onEnd: ((End) -> Void)?
-
-    /// Until the relay's answer, as a call back has.
-    private static let answerLimit: TimeInterval = 15
-
-    init(configuration: RelayConfiguration, queue: DispatchQueue) {
-        control = RelayControlConnection(configuration: configuration, queue: queue)
-        self.queue = queue
-        relayID = configuration.relayID
-    }
-
-    func start(hostID: String, hostKey: P256.Signing.PrivateKey, onEnd: @escaping (End) -> Void) {
-        queue.async { [self] in
-            self.onEnd = onEnd
-            queue.asyncAfter(deadline: .now() + Self.answerLimit) { [self] in
-                if parkedAt == nil {
-                    end(.closed(parkedFor: nil))
-                }
-            }
-            control.start { [self] ready in
-                guard case .success = ready else { return end(.closed(parkedFor: nil)) }
-                control.receiveHello(expecting: relayID) { [self] hello in
-                    guard case let .success(nonce) = hello else { return end(.closed(parkedFor: nil)) }
-                    let message = RelayControl.signedMessage(role: .park, relayID: relayID, nonce: nonce, parameter: hostID)
-                    guard let signature = RelayControl.sign(message, with: hostKey) else {
-                        return end(.refused("could not sign"))
-                    }
-                    control.send(["role": RelayControl.Role.park.rawValue, "hostID": hostID, "hostSig": signature])
-                    control.receiveAnswer { [self] answer in
-                        switch answer {
-                        case .success:
-                            parked()
-                        case let .failure(.refused(reason)):
-                            end(.refused(reason))
-                        case .failure:
-                            end(.closed(parkedFor: nil))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func parked() {
-        let parkedAt = Date()
-        self.parkedAt = parkedAt
-        control.receiveFrame { [self] frame in
-            guard case let .success(frame) = frame, frame["type"] as? String == "incoming" else {
-                return end(.closed(parkedFor: Date().timeIntervalSince(parkedAt)))
-            }
-            end(.joined(control.detach(), from: frame["from"] as? String))
-        }
-    }
-
-    /// Closes it, unless it is joined already; from any queue.
-    func close() {
-        queue.async { [self] in
-            end(.closed(parkedFor: nil))
-        }
-    }
-
-    private func end(_ outcome: End) {
-        guard let onEnd else { return }
-        self.onEnd = nil
-        if case .joined = outcome {} else {
-            control.close()
-        }
-        onEnd(outcome)
-    }
-}
-
-/// Two connections, each one's bytes written to the other, until either
-/// ends — then both end, nothing left half open: the end is passed on behind
-/// the last bytes, a device's detach or close among them, and the other side
-/// is given `lastBytesLimit` to take those and end too. A read waits for the
-/// write before it, so a side that does not read slows the side that writes
-/// instead of filling memory here.
-final class RelaySplice {
-    private let first: NWConnection
-    private let second: NWConnection
-    private let queue: DispatchQueue
-    private var isEnded = false
-    /// Both sides are up, and each is read until it ends.
-    private var isPumping = false
-    private var endedSourceCount = 0
-    private var isEnding = false
-    /// Once: true when both sides are up, false when it ended before that.
-    var onSettled: ((Bool) -> Void)?
-    /// Holds itself while running: nothing else does.
-    private var retained: RelaySplice?
-    private var lastActivity = Date()
-
-    private static let chunkByteCount = 64 * 1024
-    /// A device pings a quiet link every `RemoteAccess.linkPingInterval`,
-    /// so a splice that carried nothing for this long is dead end to end,
-    /// whatever TCP says — a proxy on the way keeps answering keepalive
-    /// for a relay that is gone.
-    static let idleLimit = RemoteAccess.deviceSilenceLimit + 15
-    static let lastBytesLimit: TimeInterval = 2
-
-    /// The hop into the relay listener, without Nagle like every other
-    /// remote-access hop (`RemoteTLS.tcpOptions`): Nagle holds a small write
-    /// behind one not yet acknowledged, and a key typed into a program that
-    /// does not echo gets no reply to carry that ACK.
-    static func loopbackParameters() -> NWParameters {
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true
-        return NWParameters(tls: nil, tcp: tcp)
-    }
-
-    /// `first` is already started (on `queue`); `second` is not.
-    init(_ first: NWConnection, _ second: NWConnection, queue: DispatchQueue) {
-        self.first = first
-        self.second = second
-        self.queue = queue
-    }
-
-    func start() {
-        retained = self
-        first.stateUpdateHandler = { [weak self] state in
-            self?.stateChanged(state)
-        }
-        second.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            if case .ready = state {
-                settle(true)
-                isPumping = true
-                pump(from: first, to: second)
-                pump(from: second, to: first)
-                watchIdle()
-            }
-            stateChanged(state)
-        }
-        second.start(queue: queue)
-    }
-
-    private func stateChanged(_ state: NWConnection.State) {
-        switch state {
-        case .failed where isPumping:
-            endSoon()
-        case .failed, .cancelled, .waiting:
-            end()
-        default:
-            break
-        }
-    }
-
-    private func settle(_ isUp: Bool) {
-        let settled = onSettled
-        onSettled = nil
-        settled?(isUp)
-    }
-
-    private func watchIdle() {
-        queue.asyncAfter(deadline: .now() + Self.idleLimit / 4) { [weak self] in
-            guard let self, !isEnded else { return }
-            if Date().timeIntervalSince(lastActivity) > Self.idleLimit {
-                end()
-            } else {
-                watchIdle()
-            }
-        }
-    }
-
-    private func pump(from source: NWConnection, to destination: NWConnection) {
-        source.receive(minimumIncompleteLength: 1, maximumLength: Self.chunkByteCount) { [weak self] data, _, isComplete, error in
-            guard let self, !isEnded else { return }
-            lastActivity = Date()
-            if isComplete || error != nil {
-                destination.send(content: data, contentContext: .finalMessage, completion: .idempotent)
-                endedSourceCount += 1
-                return endedSourceCount == 2 ? end() : endSoon()
-            }
-            guard let data, !data.isEmpty else {
-                return pump(from: source, to: destination)
-            }
-            destination.send(content: data, completion: .contentProcessed { [weak self] sendError in
-                guard let self, !isEnded else { return }
-                if sendError != nil {
-                    // Gone, though what it sent before may still be unread:
-                    // its own pump says when it has ended. This one drops
-                    // what it reads until then.
-                    endSoon()
-                }
-                pump(from: source, to: destination)
-            })
-        }
-    }
-
-    /// Ends in `lastBytesLimit`, if both sides have not ended before: one
-    /// that stopped reading, or keeps its side open, holds nothing here.
-    private func endSoon() {
-        guard !isEnding else { return }
-        isEnding = true
-        queue.asyncAfter(deadline: .now() + Self.lastBytesLimit) { [weak self] in
-            self?.end()
-        }
-    }
-
-    private func end() {
-        guard !isEnded else { return }
-        isEnded = true
-        settle(false)
-        first.stateUpdateHandler = nil
-        second.stateUpdateHandler = nil
-        // Use `forceCancel` instead of graceful close to avoid bidirectional full-buffer deadlocks.
-        first.forceCancel()
-        second.forceCancel()
-        retained = nil
     }
 }
 

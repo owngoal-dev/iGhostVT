@@ -129,7 +129,11 @@ enum NewTabMenuElements {
                 for: host,
                 listing: RemoteSessionCatalog.shared.listing(of: host.id),
             ) {
-                let action = UIAction(title: host.displayName, image: UIImage(systemName: "network"), attributes: .disabled) { _ in }
+                let action = UIAction(
+                    title: host.displayName,
+                    image: UIImage(systemName: "network"),
+                    attributes: .disabled
+                ) { _ in }
                 if #available(iOS 16.0, *) {
                     action.subtitle = unavailable
                 } else {

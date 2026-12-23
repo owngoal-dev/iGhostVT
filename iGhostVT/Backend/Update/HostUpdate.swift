@@ -116,7 +116,12 @@ final class HostUpdateFlow {
         let key = Self.key(endpoint)
         guard !running.contains(key) else { return }
         running.insert(key)
-        let flow = HostUpdateFlow(endpoint: endpoint, hostName: endpoint.remoteHostName, window: window, unsupported: unsupported) {
+        let flow = HostUpdateFlow(
+            endpoint: endpoint,
+            hostName: endpoint.remoteHostName,
+            window: window,
+            unsupported: unsupported
+        ) {
             running.remove(key)
             finished()
         }
@@ -174,7 +179,11 @@ final class HostUpdateFlow {
         keepsSessions = status.keepsSessions
         switch status.state {
         case .unsupported:
-            conclude(title: String(localized: "Updates Not Available"), message: status.message ?? "", orUnsupported: true)
+            conclude(
+                title: String(localized: "Updates Not Available"),
+                message: status.message ?? "",
+                orUnsupported: true
+            )
         case .upToDate:
             conclude(
                 title: String(localized: "No Update Available"),
@@ -230,34 +239,34 @@ final class HostUpdateFlow {
         // link or a fresh helper that knows of no update (`idle`) — a fast
         // download gets there between two asks. What the host runs now
         // decides.
-        if status?.state != .installed, status.map({ $0.state == .idle }) ?? true {
-            showProgress(String(localized: "Installing iGhostVT \(version)"), progress: .indeterminate, cancellable: false)
+        if (status?.state ?? .idle) == .idle {
+            showProgress(
+                String(localized: "Installing iGhostVT \(version)"),
+                progress: .indeterminate,
+                cancellable: false
+            )
             if let settled = await settledVersion(version) {
                 status = settled
             }
         }
         guard !isCancelled else { return end() }
-        if let status, status.state != .installed, status.isRunning(version) {
+        if let status, status.state == .installed || status.isRunning(version) {
             return closeProgress { self.showInstalled(version: version) }
         }
-        switch status?.state {
-        case .installed:
-            closeProgress { self.showInstalled(version: version) }
-        case nil:
+        guard let status else {
             // The host stopped answering after the swap: its helper is
             // restarting, which is the end of a good install too.
-            conclude(
+            return conclude(
                 title: String(localized: "Update Sent"),
                 message: keepsSessions
                     ? String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
                     : String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
             )
-        default:
-            conclude(
-                title: String(localized: "Unable to Install the Update"),
-                message: status?.message ?? String(localized: "Unable to complete this action. Try again."),
-            )
         }
+        conclude(
+            title: String(localized: "Unable to Install the Update"),
+            message: status.message ?? String(localized: "Unable to complete this action. Try again."),
+        )
     }
 
     private func showInstalled(version: String) {

@@ -94,7 +94,9 @@ final class ServiceListener {
             DaemonFileLog.log("listener: \(name) was not handed to this process in \(refusals) attempt(s) (\(reason))")
             return onLost()
         }
-        DaemonFileLog.log("listener: \(name) was not handed to this process (\(reason)), attempt \(refusals); asking again")
+        DaemonFileLog.log(
+            "listener: \(name) was not handed to this process (\(reason)), attempt \(refusals); asking again"
+        )
         queue.asyncAfter(deadline: .now() + Self.retryDelays[refusals - 1]) { [weak self] in
             guard let self, connection == nil else { return }
             if !start() {

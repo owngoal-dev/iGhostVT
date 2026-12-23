@@ -186,7 +186,6 @@ private struct NewTabRowsTaker: ViewModifier {
     struct NewTabMenuContent: View {
         let tabManager: TabManager
         let choices: NewTabDirectoryChoices
-        var onOpen: () -> Void = {}
 
         var body: some View {
             if !AppEdition.isRemoteOnly {
@@ -262,7 +261,6 @@ private struct NewTabRowsTaker: ViewModifier {
                     for session in closed {
                         tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
                     }
-                    onOpen()
                 } label: {
                     SwiftUI.Label("Open All", systemImage: "square.stack")
                 }
@@ -308,7 +306,6 @@ private struct NewTabRowsTaker: ViewModifier {
             ForEach(sessions) { session in
                 Button {
                     tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
-                    onOpen()
                 } label: {
                     SwiftUI.Label {
                         Text(verbatim: session.menuTitle)
@@ -326,7 +323,6 @@ private struct NewTabRowsTaker: ViewModifier {
         ) -> some View {
             Button {
                 tabManager.newTab(origin)
-                onOpen()
             } label: {
                 SwiftUI.Label {
                     Text(verbatim: title)

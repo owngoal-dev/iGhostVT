@@ -37,11 +37,11 @@ enum RelayStoreFile {
                     attributes: [.posixPermissions: 0o700],
                 )
             } catch {
-                throw CLIError.relayStoreFailed(directory)
+                throw CLIError.storeFailed(directory)
             }
             var template = Array((directory + "/.Relay.XXXXXX").utf8CString)
             let descriptor = mkstemp(&template)
-            guard descriptor >= 0 else { throw CLIError.relayStoreFailed(directory) }
+            guard descriptor >= 0 else { throw CLIError.storeFailed(directory) }
             let temporary = String(cString: template)
             let data = configuration.encoded()
             let written = data.withUnsafeBytes { writeAll(fd: descriptor, bytes: $0) } && fsync(descriptor) == 0
@@ -49,14 +49,14 @@ enum RelayStoreFile {
             // `rename` replaces a symlink rather than following it.
             guard written, rename(temporary, path) == 0 else {
                 unlink(temporary)
-                throw CLIError.relayStoreFailed(path)
+                throw CLIError.storeFailed(path)
             }
             announce()
         }
 
         static func remove() throws {
             guard unlink(path) == 0 || errno == ENOENT else {
-                throw CLIError.relayStoreFailed(path)
+                throw CLIError.storeFailed(path)
             }
             announce()
         }

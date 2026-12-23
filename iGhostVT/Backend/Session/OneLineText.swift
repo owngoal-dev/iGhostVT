@@ -19,7 +19,13 @@ enum OneLineText {
                 line = trimmingTrailingBlanks(line)
                 let gap = index > previous.index + 1
                     ? " "
-                    : separator(after: previous.raw, isFirst: previous.index == 0, before: raw, width: width, line: &line)
+                    : separator(
+                        after: previous.raw,
+                        isFirst: previous.index == 0,
+                        before: raw,
+                        width: width,
+                        line: &line
+                    )
                 line += gap
             }
             line += content

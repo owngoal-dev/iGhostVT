@@ -4,22 +4,15 @@ import Foundation
 
 /// The host's identity and the devices paired with it, in one file only the
 /// helper's user can read (`RemoteAccess.stateDirectory`, 0700, the file
-/// 0600). A device key is a secret: whoever holds it is that device.
-struct RemoteStore {
+/// 0600). A device key is a secret: whoever holds it is that device. The
+/// property names are the keys of `state.json`: renaming one loses its value.
+struct RemoteStore: Codable {
     struct Device: Codable, Equatable {
         var id: String
         var name: String
         var key: Data
         var pairedAt: Date
         var lastSeen: Date?
-    }
-
-    private struct File: Codable {
-        var hostID: String
-        var hostName: String?
-        var devices: [Device]
-        var relay: Data?
-        var relayHostKey: Data?
     }
 
     private(set) var hostID: String
@@ -47,15 +40,9 @@ struct RemoteStore {
     /// device pairs again).
     static func load() -> RemoteStore {
         if let data = FileManager.default.contents(atPath: path),
-           let file = try? JSONDecoder().decode(File.self, from: data)
+           let store = try? JSONDecoder().decode(RemoteStore.self, from: data)
         {
-            return RemoteStore(
-                hostID: file.hostID,
-                hostName: file.hostName,
-                devices: file.devices,
-                relay: file.relay,
-                relayHostKey: file.relayHostKey,
-            )
+            return store
         }
         let store = RemoteStore(hostID: UUID().uuidString, hostName: nil, devices: [], relay: nil, relayHostKey: nil)
         store.save()
@@ -121,8 +108,7 @@ struct RemoteStore {
             mkdir(current, 0o700)
         }
         chmod(directory, 0o700)
-        let file = File(hostID: hostID, hostName: hostName, devices: devices, relay: relay, relayHostKey: relayHostKey)
-        guard let data = try? JSONEncoder().encode(file) else { return }
+        guard let data = try? JSONEncoder().encode(self) else { return }
         let temporary = Self.path + ".tmp"
         let descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else {

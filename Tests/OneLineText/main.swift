@@ -100,7 +100,9 @@ check("one row", columns: 80, nil, "a single row has nothing to join")
 check("   \n   ", columns: 80, nil, "blank rows have no text")
 
 print("one-line: widths")
-let wide: [(Character, Bool)] = [("a", false), ("中", true), ("한", true), ("ア", true), ("😀", true), ("é", false), ("─", false)]
+let wide: [(Character, Bool)] = [
+    ("a", false), ("中", true), ("한", true), ("ア", true), ("😀", true), ("é", false), ("─", false)
+]
 for (character, isWide) in wide {
     if OneLineText.isWide(character) == isWide {
         print("  ok   \(character) is \(isWide ? "wide" : "narrow")")

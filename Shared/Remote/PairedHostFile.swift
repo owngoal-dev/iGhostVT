@@ -80,23 +80,12 @@ enum PairedHostFile {
     static func read(at url: URL) -> (hosts: [PairedRemoteHost], stamp: Stamp?) {
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { return ([], nil) }
-        defer { close(descriptor) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_size <= maximumFileByteCount
         else { return ([], nil) }
-        var data = Data(count: Int(info.st_size))
-        let complete = data.withUnsafeMutableBytes { buffer -> Bool in
-            var offset = 0
-            while offset < buffer.count {
-                let count = Darwin.read(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { return false }
-                offset += count
-            }
-            return true
-        }
-        guard complete else { return ([], Stamp(info)) }
+        let data = (try? file.readToEnd()) ?? Data()
         var hosts = (try? JSONDecoder().decode([PairedRemoteHost].self, from: data)) ?? []
         // Only IPv4 addresses are cached for direct reconnect; strip non-IPv4 values.
         for index in hosts.indices {
@@ -110,7 +99,7 @@ enum PairedHostFile {
     /// Runs `body` holding the directory's lock, which every writer of the
     /// file takes; the directory is made (0700) if it is missing. Nil when
     /// the directory cannot be made or locked.
-    static func withLock<T>(at url: URL, _ body: () throws -> T) rethrows -> T? {
+    static func withLock<T>(at url: URL, _ body: () -> T) -> T? {
         let directory = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(
             at: directory,
@@ -124,7 +113,7 @@ enum PairedHostFile {
             guard errno == EINTR else { return nil }
         }
         defer { flock(descriptor, LOCK_UN) }
-        return try body()
+        return body()
     }
 
     /// Replaces the file with `hosts`, sorted by name; the stamp of the
@@ -133,8 +122,16 @@ enum PairedHostFile {
     static func write(_ hosts: [PairedRemoteHost], at url: URL) -> Stamp? {
         let sorted = hosts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard let data = try? JSONEncoder().encode(sorted) else { return nil }
+        return replace(url, with: data, synced: true)
+    }
+
+    /// Replaces the file at `url` with a temporary one beside it, renamed
+    /// over the name and, when `synced`, flushed to disk first; the stamp of
+    /// the new file, nil when it could not be written. Call inside `withLock`.
+    static func replace(_ url: URL, with data: Data, synced: Bool) -> Stamp? {
         let directory = url.deletingLastPathComponent().path
-        var template = Array((directory + "/.RemoteHosts.XXXXXX").utf8CString)
+        let stem = url.deletingPathExtension().lastPathComponent
+        var template = Array("\(directory)/.\(stem).XXXXXX".utf8CString)
         // 0600 from the first byte: the keys are never readable by anyone
         // else, not even for a moment.
         let descriptor = mkstemp(&template)
@@ -145,19 +142,13 @@ enum PairedHostFile {
             // the background after a reboot-and-unlock still reads it.
             _ = fcntl(descriptor, F_SETPROTECTIONCLASS, 3)
         #endif
-        let written = data.withUnsafeBytes { buffer in
-            var offset = 0
-            while offset < buffer.count {
-                let count = Darwin.write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { return false }
-                offset += count
-            }
-            return fsync(descriptor) == 0
-        }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let written = (try? file.write(contentsOf: data)) != nil && (!synced || fsync(descriptor) == 0)
         var info = stat()
         let stated = fstat(descriptor, &info) == 0
-        close(descriptor)
+        // Closed only here: a handle released after its last use would
+        // close `descriptor` under the calls above.
+        try? file.close()
         // `rename` replaces a symlink left at the name rather than
         // following it.
         guard written, stated, rename(temporary, url.path) == 0 else {
@@ -236,7 +227,6 @@ final class PairedHostCache: @unchecked Sendable {
 
     /// Once, from the first load.
     private func watchLocked() {
-        guard watcher == nil else { return }
         let directory = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(
             at: directory,

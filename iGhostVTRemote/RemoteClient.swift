@@ -157,7 +157,9 @@ final class RemoteClient {
     /// Keeps the daemon peer alive during `reconnectGraceSeconds` while dropping output (reattach replays).
     private func linger() {
         isLingering = true
-        RemoteLog.log("keeping \(heldSessions.count) terminal(s) of \(address) for \(Int(RemoteAccess.reconnectGraceSeconds)) s")
+        RemoteLog.log(
+            "keeping \(heldSessions.count) terminal(s) of \(address) for \(Int(RemoteAccess.reconnectGraceSeconds)) s"
+        )
         service.clientLingering(self)
         service.queue.asyncAfter(deadline: .now() + RemoteAccess.reconnectGraceSeconds) { [weak self] in
             self?.endLinger()
@@ -279,7 +281,9 @@ final class RemoteClient {
     private func isSameVersion(_ message: xpc_object_t, tag: UInt64) -> Bool {
         let theirs = RemoteXPC.string(iGhostVTWireKey.appVersion, in: message)
         guard !RemoteAccess.isCompatible(theirs) else { return true }
-        RemoteLog.log("refused \(address): it runs iGhostVT \(theirs ?? "older than 1.4"), this host \(RemoteAccess.appVersion)")
+        RemoteLog.log(
+            "refused \(address): it runs iGhostVT \(theirs ?? "older than 1.4"), this host \(RemoteAccess.appVersion)"
+        )
         reply(
             .unsupportedVersion,
             tag: tag,
@@ -333,7 +337,11 @@ final class RemoteClient {
         xpc_connection_activate(daemon)
         // Forward a clean `hello` to the daemon without device auth fields.
         let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_uint64(message, iGhostVTWireKey.version, xpc_dictionary_get_uint64(hello, iGhostVTWireKey.version))
+        xpc_dictionary_set_uint64(
+            message,
+            iGhostVTWireKey.version,
+            xpc_dictionary_get_uint64(hello, iGhostVTWireKey.version)
+        )
         xpc_dictionary_set_uint64(message, iGhostVTWireKey.operation, iGhostVTOperation.hello.rawValue)
         forward(message, tag: tag, operation: .hello)
     }

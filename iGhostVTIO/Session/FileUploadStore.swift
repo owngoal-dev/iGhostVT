@@ -241,7 +241,9 @@ final class FileUploadStore {
     private func expireIdle() {
         let cutoff = Date().addingTimeInterval(-Self.idleLifetime)
         for (id, upload) in uploads where upload.lastProgress < cutoff {
-            DaemonFileLog.log("upload \(String(id, radix: 16)) given up: idle at \(upload.received) of \(upload.size) byte(s)")
+            DaemonFileLog.log(
+                "upload \(String(id, radix: 16)) given up: idle at \(upload.received) of \(upload.size) byte(s)"
+            )
             cancel(id)
         }
         if uploads.isEmpty {
@@ -310,7 +312,8 @@ final class FileUploadStore {
 
     static func safeName(_ raw: String) -> String {
         var name = String(raw.map { character -> Character in
-            character == "/" || character.unicodeScalars.contains { $0.value < 0x20 || (0x7F ... 0x9F).contains($0.value) }
+            character == "/"
+                || character.unicodeScalars.contains { $0.value < 0x20 || (0x7F ... 0x9F).contains($0.value) }
                 ? "_" : character
         })
         if name.isEmpty || name == "." || name == ".." {

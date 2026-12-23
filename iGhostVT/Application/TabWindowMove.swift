@@ -39,7 +39,10 @@ enum TabWindowMove {
         }
         let options = UIScene.ActivationRequestOptions()
         options.requestingScene = tabManager.windowScene
-        AppLog.info(.tabs, "tab \(tab.id) asks for a new window, session \(tab.daemonSessionID.map(String.init) ?? "none")")
+        AppLog.info(
+            .tabs,
+            "tab \(tab.id) asks for a new window, session \(tab.daemonSessionID.map(String.init) ?? "none")"
+        )
         UIApplication.shared.requestSceneSessionActivation(
             nil,
             userActivity: activity,

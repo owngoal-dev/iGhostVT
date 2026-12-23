@@ -116,10 +116,7 @@ enum RemoteAccess {
     }
 
     static func makePairingCode() -> String {
-        var generator = SystemRandomNumberGenerator()
-        let value = UInt32.random(in: 0 ..< 1_000_000, using: &generator)
-        let digits = String(value)
-        return String(repeating: "0", count: pairingCodeLength - digits.count) + digits
+        (0 ..< pairingCodeLength).map { _ in String(Int.random(in: 0 ... 9)) }.joined()
     }
 
     static func sanitizedName(_ name: String) -> String {
@@ -143,7 +140,12 @@ enum RemoteXPC {
     static func setData(_ data: Data, for key: String, in dictionary: xpc_object_t) {
         data.withUnsafeBytes { buffer in
             // Pass a non-null sentinel pointer when empty so `xpc_dictionary_set_data` records a 0-byte value.
-            xpc_dictionary_set_data(dictionary, key, buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, buffer.count)
+            xpc_dictionary_set_data(
+                dictionary,
+                key,
+                buffer.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!,
+                buffer.count
+            )
         }
     }
 
@@ -158,33 +160,22 @@ enum RemoteXPC {
     static func string(_ key: String, in dictionary: xpc_object_t) -> String? {
         xpc_dictionary_get_string(dictionary, key).map { String(cString: $0) }
     }
-
-    static func date(_ key: String, in dictionary: xpc_object_t) -> Date? {
-        guard xpc_dictionary_get_value(dictionary, key) != nil else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(xpc_dictionary_get_int64(dictionary, key)))
-    }
-
-    static func dictionaries(_ key: String, in dictionary: xpc_object_t) -> [xpc_object_t] {
-        guard let array = xpc_dictionary_get_value(dictionary, key),
-              xpc_get_type(array) == iGhostVTXPC.typeArray
-        else { return [] }
-        return (0 ..< xpc_array_get_count(array)).map { xpc_array_get_value(array, $0) }
-            .filter { xpc_get_type($0) == iGhostVTXPC.typeDictionary }
-    }
 }
 
 /// Session-bound HMAC under a device's key proving identity over the current TLS exporter secret.
 enum RemoteDeviceProof {
     static func make(key: Data, exporterSecret: Data, deviceID: String) -> Data {
-        var message = exporterSecret
-        message.append(Data(deviceID.utf8))
+        let message = message(exporterSecret: exporterSecret, deviceID: deviceID)
         let code = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: key))
         return Data(code)
     }
 
     static func verify(_ proof: Data, key: Data, exporterSecret: Data, deviceID: String) -> Bool {
-        var message = exporterSecret
-        message.append(Data(deviceID.utf8))
+        let message = message(exporterSecret: exporterSecret, deviceID: deviceID)
         return HMAC<SHA256>.isValidAuthenticationCode(proof, authenticating: message, using: SymmetricKey(data: key))
+    }
+
+    private static func message(exporterSecret: Data, deviceID: String) -> Data {
+        exporterSecret + Data(deviceID.utf8)
     }
 }

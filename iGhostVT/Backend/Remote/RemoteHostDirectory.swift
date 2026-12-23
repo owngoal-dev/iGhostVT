@@ -22,13 +22,6 @@ struct DiscoveredRemoteHost: Identifiable, Equatable, Sendable {
     var viaRelay = false
 }
 
-/// A host registered at this device's relay, as the relay's list says.
-struct RelayHost: Equatable, Sendable {
-    var id: String
-    var name: String
-    var appVersion: String
-}
-
 /// The hosts nearby, from an `NWBrowser` on `_ighostvt._tcp`.
 ///
 /// Browsing is what asks for the local-network permission, so it starts
@@ -44,14 +37,13 @@ final class RemoteHostDirectory: ObservableObject {
     /// The hosts at the relay, by id, this device's own left out. Kept
     /// apart from `hosts`: those are on this network and are dialled at
     /// the address Bonjour gives, these only through the relay.
-    @Published private(set) var relayHosts: [String: RelayHost] = [:]
+    @Published private(set) var relayHosts: [String: RelayHostEntry] = [:]
     /// Why the relay could not be asked, nil when it answered (or there is
     /// none).
     @Published private(set) var relayProblem: RelayError?
     /// The relay this device uses (`RelayConfigurationStore`), for the
     /// settings to show.
     @Published private(set) var relay: RelayConfiguration? = RelayConfigurationStore.current
-    private var relayObserver: NSObjectProtocol?
     private var relayAskedAt: Date?
     private var relayRequest: Task<Void, Never>?
 
@@ -78,7 +70,6 @@ final class RemoteHostDirectory: ObservableObject {
 
     private var browser: NWBrowser?
     private var results: [DiscoveredRemoteHost] = []
-    private var observer: NSObjectProtocol?
 
     private nonisolated static let lock = NSLock()
     private nonisolated(unsafe) static var endpoints: [String: NWEndpoint] = [:]
@@ -86,7 +77,7 @@ final class RemoteHostDirectory: ObservableObject {
     private nonisolated(unsafe) static var versions: [String: String] = [:]
 
     private init() {
-        relayObserver = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: RelayConfigurationStore.didChange,
             object: nil,
             queue: .main,
@@ -95,7 +86,7 @@ final class RemoteHostDirectory: ObservableObject {
                 self?.relay = RelayConfigurationStore.current
             }
         }
-        observer = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: PairedRemoteHostStore.didChange,
             object: nil,
             queue: .main,
@@ -158,7 +149,15 @@ final class RemoteHostDirectory: ObservableObject {
         let known = Set(paired.map(\.id)).union(hosts.map(\.id))
         return relayHosts.values.filter { !known.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { DiscoveredRemoteHost(id: $0.id, name: $0.name, endpoint: relay.endpoint, appVersion: $0.appVersion, viaRelay: true) }
+            .map {
+                DiscoveredRemoteHost(
+                    id: $0.id,
+                    name: $0.name,
+                    endpoint: relay.endpoint,
+                    appVersion: $0.appVersion,
+                    viaRelay: true
+                )
+            }
     }
 
     /// Asks the relay which hosts it has. At most every few seconds unless
@@ -200,7 +199,7 @@ final class RemoteHostDirectory: ObservableObject {
                 relayProblem = nil
                 let found = Dictionary(
                     entries.filter { $0.id != ownHostID }
-                        .map { ($0.id, RelayHost(id: $0.id, name: $0.name, appVersion: $0.appVersion)) },
+                        .map { ($0.id, $0) },
                     uniquingKeysWith: { first, _ in first },
                 )
                 if found != relayHosts {
@@ -242,7 +241,10 @@ final class RemoteHostDirectory: ObservableObject {
         guard browser == nil else { return }
         let parameters = NWParameters()
         parameters.includePeerToPeer = false
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil), using: parameters)
+        let browser = NWBrowser(
+            for: .bonjourWithTXTRecord(type: RemoteAccess.serviceType, domain: nil),
+            using: parameters
+        )
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap(Self.host(from:))
             Task { @MainActor in
@@ -324,6 +326,12 @@ final class RemoteHostDirectory: ObservableObject {
         }
         let address = record[RemoteAccess.TXTKey.address].flatMap { $0.isEmpty ? nil : $0 }
         let version = record[RemoteAccess.TXTKey.appVersion].flatMap { $0.isEmpty ? nil : $0 }
-        return DiscoveredRemoteHost(id: id, name: name, endpoint: result.endpoint, address: address, appVersion: version)
+        return DiscoveredRemoteHost(
+            id: id,
+            name: name,
+            endpoint: result.endpoint,
+            address: address,
+            appVersion: version
+        )
     }
 }

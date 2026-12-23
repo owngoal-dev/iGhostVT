@@ -178,7 +178,10 @@ final class ZmodemEngine: @unchecked Sendable {
             let generation = dismissGeneration
             queue.asyncAfter(deadline: .now() + Self.discardLimit) { [weak self] in
                 guard let self, mode == .discarding, dismissGeneration == generation else { return }
-                AppLog.warning(.zmodem, "interrupted transfer: no end seen in \(Int(Self.discardLimit)) s, showing output again")
+                AppLog.warning(
+                    .zmodem,
+                    "interrupted transfer: no end seen in \(Int(Self.discardLimit)) s, showing output again"
+                )
                 mode = .idle
             }
         }
@@ -498,15 +501,8 @@ final class ZmodemEngine: @unchecked Sendable {
             teardown(notify: true)
             return
         }
-        let confirmation = info.map {
-            ZmodemTransferInfo(
-                direction: $0.direction,
-                name: $0.name,
-                transferred: $0.transferred,
-                total: $0.total,
-                phase: ok ? .done : .cancelled,
-            )
-        }
+        var confirmation = info
+        confirmation?.phase = ok ? .done : .cancelled
         teardown(notify: false)
         guard let confirmation else {
             self.onState(nil)

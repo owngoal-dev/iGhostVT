@@ -15,10 +15,6 @@ enum TabDragHover {
 
     private static var pending: (tabID: UUID, switch: Task<Void, Never>)?
 
-    static func answers(_ info: DropInfo) -> Bool {
-        !info.hasItemsConforming(to: [TabReorder.itemType])
-    }
-
     static func enter(_ tab: TerminalTab, in tabManager: TabManager) {
         guard pending?.tabID != tab.id else { return }
         pending?.switch.cancel()
@@ -43,7 +39,7 @@ struct TabDragHoverDelegate: DropDelegate {
     let tabManager: TabManager
 
     func validateDrop(info: DropInfo) -> Bool {
-        TabDragHover.answers(info)
+        !info.hasItemsConforming(to: [TabReorder.itemType])
     }
 
     func dropEntered(info _: DropInfo) {

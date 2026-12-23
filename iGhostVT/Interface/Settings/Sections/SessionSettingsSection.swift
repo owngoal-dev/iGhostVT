@@ -22,7 +22,10 @@ import SwiftUI
                     Toggle("Recent Directories", isOn: $recents.isEnabled)
                     Toggle(
                         "Background Activities",
-                        isOn: SessionKeepAlive.toggleBinding(keepAlive: $keepAlive, heldByRemoteAccess: heldByRemoteAccess),
+                        isOn: SessionKeepAlive.toggleBinding(
+                            keepAlive: $keepAlive,
+                            heldByRemoteAccess: heldByRemoteAccess
+                        ),
                     )
                     .disabled(heldByRemoteAccess)
                     remoteAccessLink

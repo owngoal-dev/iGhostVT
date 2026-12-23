@@ -135,7 +135,10 @@ import SwiftUI
         static func hotKeys() -> Set<KeyChord> {
             typealias IsEnabled = @convention(c) (Int32) -> Bool
             typealias Value = @convention(c) (
-                Int32, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt32>,
+                Int32,
+                UnsafeMutablePointer<UInt16>,
+                UnsafeMutablePointer<UInt16>,
+                UnsafeMutablePointer<UInt32>,
             ) -> Int32
             guard let enabledSymbol = dlsym(handle, "CGSIsSymbolicHotKeyEnabled"),
                   let valueSymbol = dlsym(handle, "CGSGetSymbolicHotKeyValue")
@@ -163,7 +166,12 @@ import SwiftUI
         static func chordsHeldElsewhere(among chords: Set<KeyChord>) -> Set<KeyChord> {
             typealias Target = @convention(c) () -> OpaquePointer?
             typealias Register = @convention(c) (
-                UInt32, UInt32, UInt64, OpaquePointer?, UInt32, UnsafeMutablePointer<OpaquePointer?>,
+                UInt32,
+                UInt32,
+                UInt64,
+                OpaquePointer?,
+                UInt32,
+                UnsafeMutablePointer<OpaquePointer?>,
             ) -> Int32
             typealias Unregister = @convention(c) (OpaquePointer?) -> Int32
             guard let targetSymbol = dlsym(handle, "GetApplicationEventTarget"),
@@ -178,7 +186,12 @@ import SwiftUI
                 guard let keyCode = keyCodes[chord.input] else { return false }
                 var hotKey: OpaquePointer?
                 let status = register(
-                    keyCode, carbonModifiers(chord.modifiers), probeHotKeyID, target, exclusiveHotKey, &hotKey,
+                    keyCode,
+                    carbonModifiers(chord.modifiers),
+                    probeHotKeyID,
+                    target,
+                    exclusiveHotKey,
+                    &hotKey,
                 )
                 if let hotKey {
                     _ = unregister(hotKey)
@@ -202,8 +215,16 @@ import SwiftUI
             typealias Property = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
             typealias KeyboardType = @convention(c) () -> UInt8
             typealias Translate = @convention(c) (
-                UnsafeRawPointer?, UInt16, UInt16, UInt32, UInt32, UInt32,
-                UnsafeMutablePointer<UInt32>, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<UInt16>,
+                UnsafeRawPointer?,
+                UInt16,
+                UInt16,
+                UInt32,
+                UInt32,
+                UInt32,
+                UnsafeMutablePointer<UInt32>,
+                Int,
+                UnsafeMutablePointer<Int>,
+                UnsafeMutablePointer<UInt16>,
             ) -> Int32
             var codes: [String: UInt32] = [:]
             for (keyCode, name) in MacKeyDownMonitor.namedKeys.sorted(by: { $0.key < $1.key }) where codes[name] == nil {
@@ -229,8 +250,16 @@ import SwiftUI
                     var length = 0
                     var characters = [UInt16](repeating: 0, count: 4)
                     let status = translate(
-                        bytes.baseAddress, keyCode, display, 0, keyboardType, noDeadKeys,
-                        &deadKeys, characters.count, &length, &characters,
+                        bytes.baseAddress,
+                        keyCode,
+                        display,
+                        0,
+                        keyboardType,
+                        noDeadKeys,
+                        &deadKeys,
+                        characters.count,
+                        &length,
+                        &characters,
                     )
                     guard status == 0, length > 0 else { continue }
                     let key = String(utf16CodeUnits: characters, count: length).lowercased()
@@ -274,7 +303,9 @@ import SwiftUI
             if hotKeys != systemHotKeys {
                 systemHotKeys = hotKeys
             }
-            let held = MacSystemKeys.chordsHeldElsewhere(among: Set(KeyShortcuts.all.compactMap { $0.chord?.normalized }))
+            let held = MacSystemKeys.chordsHeldElsewhere(
+                among: Set(KeyShortcuts.all.compactMap { $0.chord?.normalized })
+            )
             if held != chordsHeldElsewhere {
                 chordsHeldElsewhere = held
             }

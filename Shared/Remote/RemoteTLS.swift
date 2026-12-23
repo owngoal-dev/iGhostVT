@@ -84,18 +84,13 @@ enum RemoteTLS {
     static func exporterSecret(of connection: NWConnection) -> Data? {
         guard let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
         else { return nil }
-        let label = Array(RemoteAccess.exporterLabel.utf8)
-        let secret = label.withUnsafeBufferPointer { buffer -> DispatchData? in
-            guard let base = buffer.baseAddress else { return nil }
-            return base.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
-                sec_protocol_metadata_create_secret(
-                    metadata.securityProtocolMetadata,
-                    buffer.count,
-                    $0,
-                    RemoteAccess.exporterByteCount,
-                ) as DispatchData?
-            }
-        }
+        let label = RemoteAccess.exporterLabel
+        let secret = sec_protocol_metadata_create_secret(
+            metadata.securityProtocolMetadata,
+            label.utf8.count,
+            label,
+            RemoteAccess.exporterByteCount,
+        ) as DispatchData?
         return secret.map { Data($0) }
     }
 }
