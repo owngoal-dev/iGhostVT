@@ -251,7 +251,7 @@ struct TabStripBar: View {
         case .newWindow:
             TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
         case let .window(target):
-            TabWindowMove.merge(tab, from: tabManager, into: target)
+            TabWindowMove.merge(.init(tab: tab, window: tabManager), into: target)
         }
     }
 

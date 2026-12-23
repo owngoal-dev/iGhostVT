@@ -233,7 +233,7 @@ private struct TabMoveButton: View {
     }
 
     var body: some View {
-        if attributes.sessionID != nil, tabManager.tabs.count >= 2 {
+        if attributes.sessionID != nil, TabWindowMove.canMove(tab, in: tabManager) {
             Button(action: { TabWindowMove.moveToNewWindow(tab, from: tabManager) }) {
                 Label("Move to New Window", systemImage: "macwindow.on.rectangle")
             }

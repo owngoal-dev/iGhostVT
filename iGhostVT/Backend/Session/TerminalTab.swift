@@ -66,13 +66,18 @@ final class TerminalTab: ObservableObject, Identifiable {
         remoteHostID != nil
     }
 
+    /// The session on whichever device runs it; only together with `remoteHostID` does it name one.
+    var sessionID: UInt64? {
+        daemonSession.id
+    }
+
     /// Local daemon session ID (`nil` for remote tabs so local-only flows never mistake them).
     var daemonSessionID: UInt64? {
-        isRemote ? nil : daemonSession.id
+        isRemote ? nil : sessionID
     }
 
     var remoteSessionID: UInt64? {
-        isRemote ? daemonSession.id : nil
+        isRemote ? sessionID : nil
     }
 
     var currentDirectory: TerminalDirectory? {
@@ -487,12 +492,13 @@ final class TerminalTab: ObservableObject, Identifiable {
         else { return }
         daemonSession.id = id
         daemonSession.closesIfGone = false
-        // Only local tabs populate `attributes.sessionID` (drives Move to New Window).
-        if remoteHostID != nil {
-            return
+        // A reconnect to the same session must not rebuild an open menu.
+        if attributes.sessionID != id {
+            attributes.sessionID = id
         }
-        attributes.sessionID = id
-        DaemonSessionDirectory.shared.refresh()
+        if !isRemote {
+            DaemonSessionDirectory.shared.refresh()
+        }
     }
 }
 

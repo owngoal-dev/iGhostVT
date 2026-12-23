@@ -61,9 +61,10 @@ final class TabManager: ObservableObject {
         }
     }
 
-    func populate(movingSession movedSessionID: UInt64?, isOnlyWindow: Bool) {
-        if let movedSessionID {
-            openTab(attachingTo: movedSessionID)
+    func populate(moving moved: TabWindowMove.Source?, isOnlyWindow: Bool) {
+        if let moved {
+            take(moved)
+            TabWindowMove.closeIfEmpty(moved.window)
             return
         }
         reopenRemoteTabs()
@@ -179,6 +180,22 @@ final class TabManager: ObservableObject {
         return adopt(tab)
     }
 
+    /// Shows a tab of another window here instead. That window detaches first, so the session is never in two tabs.
+    func take(_ source: TabWindowMove.Source) {
+        let tab = source.tab
+        guard let sessionID = tab.sessionID else { return }
+        // A session another device took stays there: moving its tab is not asking for it back.
+        let isHeldElsewhere = tab.store.isHeldElsewhere
+        let moved = makeTab(
+            resume: sessionID,
+            closesIfSessionIsGone: isHeldElsewhere,
+            remoteHostID: tab.remoteHostID,
+        )
+        moved.store.takesOverOnFirstConnect = tab.isRemote && !isHeldElsewhere
+        source.window.detach(tab, reason: "handing off")
+        adopt(moved)
+    }
+
     /// Mirrors a session a device holds. The device may end it before this
     /// tab attaches, so a session gone by then closes the tab rather than
     /// opening a fresh shell in it.
@@ -285,6 +302,7 @@ final class TabManager: ObservableObject {
         return tab
     }
 
+    @discardableResult
     private func adopt(_ tab: TerminalTab, afterActiveTab: Bool = false) -> TerminalTab {
         withAnimation(Self.tabTransition) {
             insert([tab], afterActiveTab: afterActiveTab)
@@ -433,7 +451,7 @@ final class TabManager: ObservableObject {
         }
     }
 
-    private static func describeSession(of tab: TerminalTab) -> String {
+    static func describeSession(of tab: TerminalTab) -> String {
         if let remoteHostID = tab.remoteHostID {
             return "remote \(remoteHostID)#\(tab.remoteSessionID.map(String.init) ?? "none")"
         }
