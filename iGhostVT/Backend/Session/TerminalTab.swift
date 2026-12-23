@@ -489,6 +489,7 @@ final class TerminalTab: ObservableObject, Identifiable {
         daemonSession.closesIfGone = false
         // Only local tabs populate `attributes.sessionID` (drives Move to New Window).
         if remoteHostID != nil {
+            RemoteTabLedger.noteChange()
             return
         }
         attributes.sessionID = id

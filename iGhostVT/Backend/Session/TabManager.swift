@@ -12,9 +12,15 @@ import SwiftUI
 @MainActor
 final class TabManager: ObservableObject {
     static let tabTransition = DS.Motion.structure
-    @Published private(set) var tabs: [TerminalTab] = []
+    @Published private(set) var tabs: [TerminalTab] = [] {
+        didSet { RemoteTabLedger.noteChange() }
+    }
+
     @Published var activeTabID: UUID? {
-        didSet { syncSurfaceVisibility() }
+        didSet {
+            syncSurfaceVisibility()
+            RemoteTabLedger.noteChange()
+        }
     }
 
     enum TabCloseOrigin: String {
@@ -42,7 +48,14 @@ final class TabManager: ObservableObject {
             }
         pairedHostsSubscription = NotificationCenter.default.publisher(for: PairedRemoteHostStore.didChange)
             .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.rearrange() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.owesRemoteTabs {
+                        self.reopenRemoteTabs()
+                    }
+                    self.rearrange()
+                    RemoteTabLedger.noteChange()
+                }
             }
         if TabGrouping.isAvailable {
             groupingSubscription = UserDefaults.observeChanges({ TabGrouping.isEnabled }) { [weak self] enabled in
@@ -76,18 +89,20 @@ final class TabManager: ObservableObject {
         resumeLeftovers(openingFreshTab: !isOnlyWindow || SessionLaunch.opensNewSession, unasked: isOnlyWindow)
     }
 
+    /// The paired devices could not be read when this window opened; its remote tabs come once they can.
+    private var owesRemoteTabs = false
+
     private func reopenRemoteTabs() {
-        let (entries, activeIndex) = RemoteTabLedger.claim()
-        guard !entries.isEmpty else { return }
-        AppLog.info(.tabs, "reopening \(entries.count) remote terminal(s) from the last run")
-        let restored = entries.map { entry in
+        let claimed = RemoteTabLedger.claim()
+        owesRemoteTabs = claimed == nil
+        guard let claimed, !claimed.entries.isEmpty else { return }
+        AppLog.info(.tabs, "reopening \(claimed.entries.count) remote terminal(s) left open")
+        let restored = claimed.entries.map { entry in
             let tab = makeTab(resume: entry.sessionID, remoteHostID: entry.hostID)
             tab.store.takesOverOnFirstConnect = true
             return tab
         }
-        insert(restored)
-        activeTabID = activeIndex.map { restored[$0].id } ?? restored.last?.id
-        SessionActivityController.shared.refresh()
+        adoptBatch(restored, activating: claimed.activeIndex.map { restored[$0] })
     }
 
     private var owedFreshTabIsUnasked: Bool?
@@ -126,10 +141,10 @@ final class TabManager: ObservableObject {
         newTab(.home)
     }
 
-    private func adoptBatch(_ added: [TerminalTab]) {
+    private func adoptBatch(_ added: [TerminalTab], activating front: TerminalTab? = nil) {
         withAnimation(Self.tabTransition) {
             insert(added)
-            activeTabID = activeTabID ?? added.last?.id
+            activeTabID = activeTabID ?? (front ?? added.last)?.id
         }
         if isSceneActive {
             for tab in tabs {
@@ -447,6 +462,8 @@ final class TabManager: ObservableObject {
             "scene gone, detaching \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))"
         )
         Self.detachedLocalSessionIDs.formUnion(tabs.compactMap(\.daemonSessionID))
+        RemoteTabLedger.windowLeft(self)
+        owesRemoteTabs = false
         for tab in tabs {
             tab.detach()
         }
