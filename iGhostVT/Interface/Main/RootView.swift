@@ -113,6 +113,8 @@ struct RootView: View {
 
     private var terminalColumn: some View {
         panes
+            // UIKit moves a docked keyboard; animating the bottom gap away as well would resize the grid twice.
+            .animation(nil, value: isRegularWidth && keyboard.isVisible)
             .overlay {
                 if isRegularWidth, let tab = tabManager.activeTab {
                     GeometryReader { proxy in
