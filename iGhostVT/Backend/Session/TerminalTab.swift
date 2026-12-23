@@ -179,7 +179,6 @@ final class TerminalTab: ObservableObject, Identifiable {
             self?.applyScrollBehavior(behavior)
         }
         KeyboardBarStore.shared.apply(to: terminal)
-        attributes.sessionID = resumeDaemonSessionID
         AppLog.info(
             .tabs,
             "tab \(id) created, resume id \(resumeDaemonSessionID.map(String.init) ?? "none"); waiting for the surface's first viewport",

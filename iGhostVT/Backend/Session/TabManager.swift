@@ -195,18 +195,14 @@ final class TabManager: ObservableObject {
         return adopt(tab)
     }
 
-    /// Shows a tab of another window here instead. That window detaches first, so the session is never in two tabs.
+    /// Shows a tab of another window here instead. That window detaches first, so the session is never in two tabs. The
+    /// tab was attached to it (`TabWindowMove.canMerge`), so taking it over takes it from no other device.
     func take(_ source: TabWindowMove.Source, inSlotOf neighbor: TerminalTab? = nil) {
         let tab = source.tab
         guard let sessionID = tab.sessionID else { return }
-        // A session another device took stays there: moving its tab is not asking for it back.
-        let isHeldElsewhere = tab.store.isHeldElsewhere
-        let moved = makeTab(
-            resume: sessionID,
-            closesIfSessionIsGone: isHeldElsewhere,
-            remoteHostID: tab.remoteHostID,
-        )
-        moved.store.takesOverOnFirstConnect = tab.isRemote && !isHeldElsewhere
+        let moved = makeTab(resume: sessionID, remoteHostID: tab.remoteHostID)
+        moved.store.takesOverOnFirstConnect = tab.isRemote
+        moved.attributes.keepDroppedFiles(of: tab.attributes)
         source.window.detach(tab, reason: "handing off")
         adopt(moved, at: TabDrop.slot(of: neighbor?.id, in: tabs.map(\.id)))
     }

@@ -27,10 +27,13 @@ enum TabWindowMove {
         UIApplication.shared.supportsMultipleScenes
     }
 
-    /// Whether another window could attach to the tab's session. A device no longer paired answers only the
-    /// connection it already has.
+    /// Only a tab attached to its session right now changes windows: one still reaching for it, or that sees it in use
+    /// on another device, would take it from there. A transfer under way would be cut off, and a device no longer
+    /// paired answers only the connection it already has.
     static func canMerge(_ tab: TerminalTab) -> Bool {
-        guard isAvailable, tab.sessionID != nil else { return false }
+        guard isAvailable, tab.sessionID != nil, tab.store.status == .connected,
+              tab.store.zmodemTransfer?.phase != .active
+        else { return false }
         return tab.remoteHostID.map { PairedRemoteHostStore.host(id: $0) != nil } ?? true
     }
 
@@ -83,7 +86,7 @@ enum TabWindowMove {
             guard let id = (activity.userInfo?[tabKey] as? String).flatMap(UUID.init(uuidString:)),
                   let source = source(ofTab: id), canMerge(source.tab)
             else {
-                AppLog.info(.tabs, "the tab a new window was asked for is gone")
+                AppLog.info(.tabs, "the tab a new window was asked for is gone or cannot move now")
                 continue
             }
             return source

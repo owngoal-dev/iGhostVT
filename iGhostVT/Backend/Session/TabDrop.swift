@@ -11,7 +11,7 @@ enum TabDrop: Equatable {
     case reorder
     /// Another window's tab: it moves over.
     case join
-    /// A tab that closed since it was lifted, or that another window has nothing to attach to.
+    /// A tab that closed since it was lifted, or that cannot change windows now.
     case refuse
 
     /// `source`: the window the tab is open in, nil once it closed.
