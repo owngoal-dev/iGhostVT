@@ -315,7 +315,13 @@ final class PairedHostCache: @unchecked Sendable {
     private func readLocked() -> Bool {
         let reading = PairedHostFile.reading(at: url)
         guard reading != .unreadable else { return false }
-        held = reading
+        if case let .damaged(stamp) = reading, case let .hosts(hosts, _) = held {
+            // Damaged since it was read, it says nothing against the hosts held here. They stand in for it, under its
+            // stamp: the next change starts from them and writes them all back.
+            held = .hosts(hosts, stamp)
+        } else {
+            held = reading
+        }
         return true
     }
 

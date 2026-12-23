@@ -102,14 +102,16 @@ final class RemoteHostDirectory: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let paired = PairedRemoteHostStore.hosts
+                let known = PairedRemoteHostStore.knownHosts
+                let paired = known ?? []
                 let hadNone = self.paired.isEmpty
                 self.paired = paired
                 if hadNone {
                     self.startIfPaired()
                 }
-                // An unpaired device takes its recent directories with it.
-                let kept = Set(paired.map(\.id))
+                // An unpaired device takes its recent directories with it; a file that does not tell unpairs none.
+                guard let known else { return }
+                let kept = Set(known.map(\.id))
                 for hostID in RecentDirectoryStore.shared.remoteEntries.keys where !kept.contains(hostID) {
                     RecentDirectoryStore.shared.forget(host: hostID)
                 }

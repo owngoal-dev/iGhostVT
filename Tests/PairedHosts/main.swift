@@ -245,5 +245,43 @@ check(
     "and the damaged file is kept beside the new one"
 )
 
+// Damaged by someone else while the app runs, which has read it already.
+let overwritten = directory.appendingPathComponent("overwritten/" + PairedHostFile.fileName)
+add(["held-1", "held-2"], at: overwritten)
+let emptied = Counter()
+let holdingCache = PairedHostCache(url: overwritten) { emptied.increment() }
+check(holdingCache.hosts.count == 2, "read before it is damaged")
+try! damage.write(to: overwritten)
+holdingCache.recheck()
+settle()
+check(
+    holdingCache.knownHosts?.map(\.id) == ["held-1", "held-2"] && emptied.count == 0,
+    "its hosts stay, and nothing is announced (\(emptied.count))"
+)
+let isSaved = holdingCache.modify { hosts in
+    hosts.append(host("held-new"))
+    return true
+}
+settle()
+check(
+    isSaved && PairedHostFile.read(at: overwritten).hosts.map(\.id) == ["held-1", "held-2", "held-new"],
+    "a change writes back every host held, not only the new one"
+)
+check(
+    (try? Data(contentsOf: PairedHostFile.damagedURL(for: overwritten))) == damage,
+    "with the damaged file kept beside it"
+)
+// The same, before anything has looked at the damaged file.
+try! damage.write(to: overwritten)
+holdingCache.modify { hosts in
+    hosts.removeAll { $0.id == "held-1" }
+    return true
+}
+settle()
+check(
+    PairedHostFile.read(at: overwritten).hosts.map(\.id) == ["held-2", "held-new"] && emptied.count == 0,
+    "also when the change is the first to find it so (\(emptied.count))"
+)
+
 print(failures == 0 ? "paired hosts: all checks passed" : "paired hosts: \(failures) failed")
 exit(failures == 0 ? 0 : 1)
