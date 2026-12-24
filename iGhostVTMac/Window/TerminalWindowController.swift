@@ -82,9 +82,7 @@ final class TerminalWindowController: NSWindowController {
         if let origin {
             window.setFrameTopLeftPoint(origin)
         } else if let front {
-            let corner = NSPoint(x: front.frame.minX, y: front.frame.maxY)
-            window.setFrameTopLeftPoint(corner)
-            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: corner))
+            window.setFrameTopLeftPoint(front.cascadeTopLeft(from: .zero))
         } else if !window.setFrameUsingName(Self.frameName) {
             window.center()
         }
@@ -199,14 +197,15 @@ final class TerminalWindowController: NSWindowController {
 extension TerminalWindowController: NSWindowDelegate {
     func windowDidBecomeKey(_: Notification) {
         AppWindows.noteFront(self)
-        noteActive()
         focus.update()
+        guard !lentKeyboard else {
+            lentKeyboard = false
+            return
+        }
+        noteActive()
         // The person came to this window, from another app or another window. Its front tab alone may take its session
         // back: armed too, one behind would do so whenever it came to the front, with nobody here.
-        if !lentKeyboard {
-            activeTab?.store.armForegroundTakeover()
-        }
-        lentKeyboard = false
+        activeTab?.store.armForegroundTakeover()
     }
 
     func windowDidDeminiaturize(_: Notification) {
@@ -229,6 +228,10 @@ extension TerminalWindowController: NSWindowDelegate {
         AppWindows.remove(self)
         tabManager.detachAllTabs()
         prompts = nil
+        // AppKit is not done with the window yet.
+        DispatchQueue.main.async {
+            withExtendedLifetime(self) {}
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 
 final class TerminalWindow: NSWindow {
     private static let preferredSize = NSSize(width: 908, height: 600)
@@ -12,6 +13,7 @@ final class TerminalWindow: NSWindow {
 
     private let interface: WindowInterfaceState
     private let focus: FocusKeeper
+    private var buttonMoves: [AnyCancellable] = []
 
     init(interface: WindowInterfaceState, focus: FocusKeeper) {
         self.interface = interface
@@ -33,15 +35,38 @@ final class TerminalWindow: NSWindow {
         isReleasedWhenClosed = false
         // Or a press on a tab, in the title bar's band, would move the window. The bare chrome moves it by itself.
         isMovable = false
+        observeButtons()
     }
 
-    /// In the middle of the tab strip. AppKit puts them back whenever it lays the title bar out.
+    // MARK: - Close, minimize, zoom
+
+    private var windowButtons: [NSButton] {
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(standardWindowButton)
+    }
+
+    /// AppKit puts them back whenever it lays the title bar out.
+    private func observeButtons() {
+        for button in windowButtons {
+            button.postsFrameChangedNotifications = true
+            buttonMoves.append(NotificationCenter.default
+                .publisher(for: NSView.frameDidChangeNotification, object: button)
+                .sink { [weak self] _ in self?.placeButtons() })
+        }
+    }
+
+    /// In the middle of the tab strip. A full-screen window has them in the menu bar's own band.
     func placeButtons() {
+        guard !styleMask.contains(.fullScreen) else { return }
         let topInset = (TabStripView.height - Self.buttonHeight) / 2
-        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = standardWindowButton(kind), let bar = button.superview else { continue }
-            let y = bar.isFlipped ? topInset : bar.bounds.height - topInset - button.frame.height
-            button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y))
+        for button in windowButtons {
+            guard let bar = button.superview else { continue }
+            let origin = NSPoint(
+                x: button.frame.minX,
+                y: bar.isFlipped ? topInset : bar.bounds.height - topInset - button.frame.height,
+            )
+            if button.frame.origin != origin {
+                button.setFrameOrigin(origin)
+            }
         }
     }
 

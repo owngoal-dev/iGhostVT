@@ -39,6 +39,7 @@ final class ViewSlide {
             }
         }
         for move in moves {
+            move.view.wantsLayer = true
             let spring = DS.Spring.smooth
             let animation = CASpringAnimation(keyPath: "transform.translation")
             animation.mass = spring.mass
