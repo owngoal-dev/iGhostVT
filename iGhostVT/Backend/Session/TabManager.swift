@@ -6,20 +6,63 @@
 import Combine
 import Foundation
 import GhosttyTerminal
-import SwiftUI
 
-/// Owns the tabs of one window scene and wraps mutations in `tabTransition` so all views animate together.
+/// How a change of the tab list moves on screen.
+enum TabMotion {
+    /// Tabs come and go.
+    case structure
+    /// Tabs trade places.
+    case smooth
+}
+
+/// Owns the tabs of one window and announces each change of them once, so all views animate together.
 @MainActor
 final class TabManager: ObservableObject {
-    static let tabTransition = DS.Motion.structure
     @Published private(set) var tabs: [TerminalTab] = [] {
-        didSet { RemoteTabLedger.noteChange() }
+        didSet {
+            RemoteTabLedger.noteChange()
+            noteChanged()
+        }
     }
 
     @Published var activeTabID: UUID? {
         didSet {
             syncSurfaceVisibility()
             RemoteTabLedger.noteChange()
+            if activeTabID != oldValue {
+                noteChanged()
+            }
+        }
+    }
+
+    /// Sent once `tabs` and `activeTabID` hold their new values (`$tabs` publishes before); nil is not animated.
+    let didChange = PassthroughSubject<TabMotion?, Never>()
+    /// SwiftUI animates what is written inside it.
+    static var animate: (TabMotion, () -> Void) -> Void = { _, body in body() }
+
+    private var isChanging = false
+    private var hasUnsentChange = false
+
+    /// Announces everything `body` does to the tabs as one change.
+    private func change(_ motion: TabMotion?, _ body: () -> Void) {
+        isChanging = true
+        if let motion {
+            Self.animate(motion, body)
+        } else {
+            body()
+        }
+        isChanging = false
+        if hasUnsentChange {
+            hasUnsentChange = false
+            didChange.send(motion)
+        }
+    }
+
+    private func noteChanged() {
+        if isChanging {
+            hasUnsentChange = true
+        } else {
+            didChange.send(nil)
         }
     }
 
@@ -145,7 +188,7 @@ final class TabManager: ObservableObject {
     }
 
     private func adoptBatch(_ added: [TerminalTab], activating front: TerminalTab? = nil) {
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             insert(added)
             activeTabID = activeTabID ?? (front ?? added.last)?.id
         }
@@ -314,7 +357,7 @@ final class TabManager: ObservableObject {
 
     @discardableResult
     private func adopt(_ tab: TerminalTab, at index: Int? = nil) -> TerminalTab {
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             insert([tab], at: index)
             activeTabID = tab.id
         }
@@ -344,7 +387,7 @@ final class TabManager: ObservableObject {
     private func rearrange() {
         let rearranged = arranged(tabs)
         guard rearranged.map(\.id) != tabs.map(\.id) else { return }
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             tabs = rearranged
         }
     }
@@ -424,7 +467,7 @@ final class TabManager: ObservableObject {
         if tabs.count == 1 {
             releaseKeyboard(of: [tabs[index]])
         }
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             tabs.remove(at: index)
             if activeTabID == id {
                 activeTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
@@ -476,8 +519,10 @@ final class TabManager: ObservableObject {
         for tab in tabs {
             tab.detach()
         }
-        tabs.removeAll()
-        activeTabID = nil
+        change(nil) {
+            tabs.removeAll()
+            activeTabID = nil
+        }
         DaemonSessionDirectory.shared.releaseResumableClaim()
         notifyTabsRemoved()
     }
@@ -500,7 +545,7 @@ final class TabManager: ObservableObject {
             }
         }
         releaseKeyboard(of: tabs)
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             tabs.removeAll()
             activeTabID = nil
         }
@@ -526,8 +571,10 @@ final class TabManager: ObservableObject {
             let to = tabs.firstIndex(where: { $0.id == destination.id }),
             from != to
         else { return }
-        withAnimation(DS.Motion.smooth) {
-            tabs.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: from), at: to)
+        change(.smooth) {
+            tabs = reordered
         }
     }
 

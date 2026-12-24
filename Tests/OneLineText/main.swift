@@ -112,6 +112,21 @@ for (character, isWide) in wide {
     }
 }
 
+print("one-line: titles that show nothing")
+let titles: [(String, Bool)] = [
+    ("", false), (" \t\n", false), ("\u{200B}", false), ("\u{FEFF}\u{200D} ", false), ("\u{1B}\u{7}", false),
+    ("\u{FE0F}", false), ("\u{202E}", false), ("~", true), ("\u{200B}zsh", true), ("终端", true), ("👩‍💻", true)
+]
+for (title, isVisible) in titles {
+    let name = title.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ")
+    if OneLineText.hasVisibleText(title) == isVisible {
+        print("  ok   [\(name)] \(isVisible ? "shows" : "shows nothing")")
+    } else {
+        print("  FAIL [\(name)] \(isVisible ? "shows" : "shows nothing")")
+        failures.append("title [\(name)]")
+    }
+}
+
 checkTitleGlyphs()
 
 if failures.isEmpty {

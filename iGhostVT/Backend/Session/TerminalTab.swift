@@ -20,6 +20,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     let fontSize: TabFontSize
     let attributes: TabAttributes
     let lockedTouches = PassthroughSubject<Void, Never>()
+    /// Sent once the title or the subtitle has changed; whether the new text may fade in.
+    let retitles = PassthroughSubject<Bool, Never>()
 
     var lock: TabLock? {
         get { attributes.lock }
@@ -363,13 +365,8 @@ final class TerminalTab: ObservableObject, Identifiable {
         let now = Date()
         animatesRetitle = now.timeIntervalSince(lastRetitle) >= 1
         lastRetitle = now
-        guard animatesRetitle else {
-            objectWillChange.send()
-            return
-        }
-        withAnimation(DS.Motion.smooth) {
-            objectWillChange.send()
-        }
+        objectWillChange.send()
+        retitles.send(animatesRetitle)
     }
 
     var displayTitle: String {
@@ -397,8 +394,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     }
 
     var reportedTitle: String {
-        let raw = terminal.title.isEmpty ? store.inferredTitle : terminal.title
-        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        [terminal.title, store.inferredTitle].first(where: OneLineText.hasVisibleText)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     var hasLiveSession: Bool {

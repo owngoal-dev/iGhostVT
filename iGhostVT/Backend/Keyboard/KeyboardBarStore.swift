@@ -277,8 +277,11 @@ final class KeyboardBarStore: ObservableObject {
         entries.map(\.key.code) == Self.defaultCodes
     }
 
-    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        entries.move(fromOffsets: source, toOffset: destination)
+    /// `destination` is the index the entry ends up at.
+    func move(from source: Int, to destination: Int) {
+        var reordered = entries
+        reordered.insert(reordered.remove(at: source), at: destination)
+        entries = reordered
         persist()
     }
 
