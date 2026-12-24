@@ -12,7 +12,7 @@ import UIKit
 final class FocusCoordinator {
     private let tabManager: TabManager
     private let interface: WindowInterfaceState
-    private let isKeyboardVisible: () -> Bool
+    private let isKeyboardUp: () -> Bool
     /// Settings or the tab overview is over the terminals, or on its way there.
     let isCovered: () -> Bool
 
@@ -23,12 +23,12 @@ final class FocusCoordinator {
     init(
         tabManager: TabManager,
         interface: WindowInterfaceState,
-        isKeyboardVisible: @escaping () -> Bool,
+        isKeyboardUp: @escaping () -> Bool,
         isCovered: @escaping () -> Bool,
     ) {
         self.tabManager = tabManager
         self.interface = interface
-        self.isKeyboardVisible = isKeyboardVisible
+        self.isKeyboardUp = isKeyboardUp
         self.isCovered = isCovered
     }
 
@@ -72,7 +72,7 @@ final class FocusCoordinator {
         if case .failed = status {
             restore()
         } else {
-            restoreAfterTabSwitch(keyboardWasVisible: isKeyboardVisible())
+            restoreAfterTabSwitch(keyboardWasVisible: isKeyboardUp())
         }
     }
 
@@ -93,7 +93,11 @@ final class FocusCoordinator {
             return
         }
         // From iOS 27 the keys can be put away with the terminal still focused; focusing it again would raise them.
-        isOwedKeyboard = isKeyboardVisible() || tab.isKeyboardLocked || GCKeyboard.coalesced != nil
+        guard #available(iOS 27.0, *) else {
+            isOwedKeyboard = true
+            return
+        }
+        isOwedKeyboard = isKeyboardUp() || tab.isKeyboardLocked || GCKeyboard.coalesced != nil
     }
 
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
@@ -116,6 +120,6 @@ final class FocusCoordinator {
     var keyboardBeforeTabSwitch: Bool {
         interface.showsSwitcher
             ? interface.keyboardVisibleBeforeSwitcher
-            : isOwedKeyboard ?? isKeyboardVisible()
+            : isOwedKeyboard ?? isKeyboardUp()
     }
 }

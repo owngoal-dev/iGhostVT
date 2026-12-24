@@ -32,6 +32,7 @@ final class TerminalRootController: UIViewController {
 
     private var layout: PaneLayout?
     private var layoutInput: PaneLayout.Input?
+    private var layoutCount = 0
     private var controlInsets = WindowControlInsets()
     /// Set while the window turns, folds or is resized: size class, size and safe area do not change together.
     private var isInTransition = false
@@ -55,7 +56,7 @@ final class TerminalRootController: UIViewController {
         focus = FocusCoordinator(
             tabManager: tabManager,
             interface: interface,
-            isKeyboardVisible: { [keyboard] in keyboard.cover.isVisible },
+            isKeyboardUp: { [keyboard] in keyboard.isUp },
             isCovered: { [weak interface] in
                 interface.map { $0.showsSettingsSheet || $0.isSwitcherShowing } ?? true
             },
@@ -147,7 +148,7 @@ final class TerminalRootController: UIViewController {
         interface.focusActiveTerminal = { [weak self] in self?.focus.focusForKeyPress() }
         interface.willShowSwitcher = { [weak self] in
             guard let self else { return }
-            interface.keyboardVisibleBeforeSwitcher = keyboard.cover.isVisible
+            interface.keyboardVisibleBeforeSwitcher = keyboard.isUp
             tabManager.capturePreviews()
         }
         interface.didHideSwitcher = { [weak self] in self?.focus.overviewDidClose() }
@@ -440,6 +441,7 @@ final class TerminalRootController: UIViewController {
         let isFirst = layout == nil
         let layout = PaneLayout(input)
         layoutInput = input
+        layoutCount += 1
         self.layout = layout
 
         UIView.performWithoutAnimation {
@@ -453,10 +455,13 @@ final class TerminalRootController: UIViewController {
             prepareSidebar(for: layout, input)
         }
         if let spring, !isFirst {
+            let count = layoutCount
             DS.animate(spring) {
                 self.placeChrome(layout, input)
             } completion: { [weak self] in
-                self?.hideClosedSidebar()
+                // Closed, opened and closed again, the sidebar is still on its way out when the first animation ends.
+                guard let self, layoutCount == count else { return }
+                hideClosedSidebar()
             }
         } else {
             placeChrome(layout, input)

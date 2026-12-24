@@ -54,6 +54,13 @@ final class KeyboardState: ObservableObject {
         #endif
     }
 
+    /// Whether a terminal has the software keyboard, or another field a docked one. A floating keyboard is no part of
+    /// `cover`, but goes down like any other when its terminal loses the focus.
+    var isUp: Bool {
+        cover.isVisible
+            || LockableTerminalView.softwareKeysOnScreen && window?.firstResponderView is LockableTerminalView
+    }
+
     /// The window moved, was resized, lost a terminal or came back to the front: the keyboard covers another part of it
     /// now.
     func remeasure() {
