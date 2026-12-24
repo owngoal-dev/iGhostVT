@@ -930,6 +930,8 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
     allowed_start_files = {
         'iGhostVT/Interface/Settings/Remote/RemoteAccessView.swift',
         'iGhostVT/Interface/Settings/Mac/MacRemotePane.swift',
+        'iGhostVT/Interface/Preferences/Remote/RemoteAccessController.swift',
+        'iGhostVTMac/Settings/RemotePane.swift',
         'iGhostVT/Backend/Remote/RemoteHostDirectory.swift',
     }
     direct_start = re.compile(r'\bRemoteHostDirectory\s*\.\s*shared\s*\.\s*start\s*\(')

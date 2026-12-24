@@ -513,6 +513,10 @@ harness:
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		$$(find "$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules" "$(ROOT_DIR)/Tests/InterfaceRules" -name '*.swift' | sort) \
+		-o "$$harness_dir/interface-rules" && \
+	"$$harness_dir/interface-rules" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \

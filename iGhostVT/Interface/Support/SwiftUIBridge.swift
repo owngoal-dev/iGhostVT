@@ -155,3 +155,21 @@ extension SessionKeepAlive {
         }
     }
 #endif
+
+#if !targetEnvironment(macCatalyst)
+    struct NewTabMenuAnchor: UIViewRepresentable {
+        let tabManager: TabManager
+        let onOpen: () -> Void
+
+        func makeUIView(context _: Context) -> UIButton {
+            let button = UIButton(type: .custom)
+            button.showsMenuAsPrimaryAction = true
+            button.accessibilityLabel = String(localized: "New Tab")
+            return button
+        }
+
+        func updateUIView(_ button: UIButton, context _: Context) {
+            button.menu = UIMenu(children: [NewTabMenuElements.deferred(tabManager: tabManager, onOpen: onOpen)])
+        }
+    }
+#endif
