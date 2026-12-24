@@ -517,6 +517,7 @@ harness:
 	"$$harness_dir/sidebar-state" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		$$(find "$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules" "$(ROOT_DIR)/Tests/InterfaceRules" -name '*.swift' | sort) \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/DesignTokens.swift" "$(ROOT_DIR)/iGhostVTMac/Window/WindowLayout.swift" \
 		-o "$$harness_dir/interface-rules" && \
 	"$$harness_dir/interface-rules" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \

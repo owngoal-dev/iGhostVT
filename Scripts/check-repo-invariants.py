@@ -359,6 +359,7 @@ def check_08_ipad_and_catalyst_ui_invariants(repo: RepoCache, violations: list[s
     for rel, call in (
         ('iGhostVT/Backend/Presentation/WindowPrompts.swift', 'PromptAlerts.clipboard('),
         ('iGhostVT/Interface/Shell/TerminalRootController.swift', 'WindowPrompts('),
+        ('iGhostVTMac/Window/TerminalWindowController.swift', 'WindowPrompts('),
     ):
         path = repo.root / rel
         if not path.is_file():
