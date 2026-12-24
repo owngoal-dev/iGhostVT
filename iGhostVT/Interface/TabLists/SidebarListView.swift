@@ -38,12 +38,7 @@ final class SidebarListView: UIView {
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let newTabBar = UIView()
     private let newTabButton = TextSizedButton(type: .custom)
-    private let settingsButton = BarButton(
-        symbol: "gearshape",
-        label: String(localized: "Settings"),
-        side: SidebarLayout.buttonSide,
-        hasGlass: false,
-    )
+    private let settingsButton: BarButton
     private let hairline = UIView()
 
     private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(
@@ -74,16 +69,20 @@ final class SidebarListView: UIView {
     init(tabManager: TabManager, interface: WindowInterfaceState) {
         self.tabManager = tabManager
         self.interface = interface
+        settingsButton = Self.button(
+            "gearshape",
+            label: String(localized: "Settings"),
+        ) { [weak interface] in
+            interface?.showsSettingsSheet = true
+        }
         super.init(frame: .zero)
         clipsToBounds = true
         buildHeader()
         buildList()
         buildNewTab()
-        settingsButton.tintColor = .secondaryLabel
-        settingsButton.addAction(
-            UIAction { [weak interface] _ in interface?.showsSettingsSheet = true },
-            for: .primaryActionTriggered,
-        )
+        // `layoutSubviews` places it, at a size that agrees with the button's own.
+        settingsButton.translatesAutoresizingMaskIntoConstraints = true
+        settingsButton.frame.size = CGSize(width: SidebarLayout.buttonSide, height: SidebarLayout.buttonSide)
         addSubview(settingsButton)
         hairline.alpha = 0.5
         hairline.isUserInteractionEnabled = false
@@ -102,22 +101,27 @@ final class SidebarListView: UIView {
 
     // MARK: - Parts
 
+    private static func button(_ symbol: String, label: String, action: @escaping () -> Void) -> BarButton {
+        let button = BarButton(symbol: symbol, label: label, side: SidebarLayout.buttonSide, hasGlass: false)
+        // Quieter than the bars' own, which are in the label's color and fade when pressed.
+        button.configuration?.imageColorTransformer = UIConfigurationColorTransformer { color in
+            color.cgColor.alpha < 1 ? .tertiaryLabel : .secondaryLabel
+        }
+        button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
+        return button
+    }
+
     private func buildHeader() {
         name.text = AppEdition.displayName
         name.accessibilityTraits = .header
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let toggle = BarButton(
-            symbol: "sidebar.leading",
+        let toggle = Self.button(
+            "sidebar.leading",
             label: String(localized: "Toggle Sidebar"),
-            side: SidebarLayout.buttonSide,
-            hasGlass: false,
-        )
-        toggle.tintColor = .secondaryLabel
-        toggle.addAction(
-            UIAction { [weak interface] _ in interface?.showsSidebar.toggle() },
-            for: .primaryActionTriggered,
-        )
+        ) { [weak interface] in
+            interface?.showsSidebar.toggle()
+        }
         header.addArrangedSubview(name)
         header.addArrangedSubview(toggle)
         header.alignment = .center

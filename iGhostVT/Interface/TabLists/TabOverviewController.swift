@@ -92,8 +92,8 @@ final class TabOverviewController: UIViewController {
     private func buildBar() {
         let settings = BarButton(symbol: "gearshape", label: String(localized: "Settings"))
         settings.addAction(
-            // Over the overview: closing that first would set two transitions against each other.
-            UIAction { [weak self] _ in self?.present(SettingsController(onDismiss: {}), animated: true) },
+            // The window opens it over the overview: closing that first would set two transitions against each other.
+            UIAction { [weak interface] _ in interface?.showsSettingsSheet = true },
             for: .primaryActionTriggered,
         )
         closeAll.contentView.fill(with: Self.textButton(
