@@ -54,8 +54,10 @@ private final class NewTabButtonState {
         .eraseToAnyPublisher()
     }
 
+    /// Without a device to open one on, Ghost Remote shows Settings instead. `onOpen` closes what the button is on, the
+    /// tab overview, and would take Settings down with it.
     func openTab() {
-        tabManager?.newTab()
+        guard tabManager?.newTab() != nil else { return }
         onOpen()
     }
 
