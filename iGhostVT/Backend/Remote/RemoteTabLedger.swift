@@ -46,7 +46,7 @@ enum RemoteTabLedger {
     }
 
     private static var windows: [RemoteTabRecord] {
-        ShortcutBridge.tabManagers().map(record(of:))
+        AppWindows.tabManagers().map(record(of:))
     }
 
     private static func record(of manager: TabManager) -> RemoteTabRecord {

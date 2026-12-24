@@ -5,37 +5,8 @@
 
 import UIKit
 
-/// Main-menu actions resolved through the responder chain by `TerminalWindow`.
-@MainActor
-@objc protocol AppCommandResponder {
-    func newTab(_ sender: Any?)
-    func newWindow(_ sender: Any?)
-    func closeTab(_ sender: Any?)
-    func closeWindow(_ sender: Any?)
-    func exportTabText(_ sender: Any?)
-    func showSettings(_ sender: Any?)
-    func toggleTabSidebar(_ sender: Any?)
-    func toggleTabSwitcher(_ sender: Any?)
-    func increaseFontSize(_ sender: Any?)
-    func decreaseFontSize(_ sender: Any?)
-    func resetFontSize(_ sender: Any?)
-    func clearScreen(_ sender: Any?)
-    func showNextTab(_ sender: Any?)
-    func showPreviousTab(_ sender: Any?)
-    /// `propertyList` is the tab index, or `AppMenus.lastTabIndex` for the last tab.
-    func selectTab(_ sender: Any?)
-    func toggleTabLock(_ sender: Any?)
-    func toggleKeyboardLock(_ sender: Any?)
-    func findInTerminal(_ sender: Any?)
-    func findNextMatch(_ sender: Any?)
-    func findPreviousMatch(_ sender: Any?)
-    func findSelection(_ sender: Any?)
-}
-
 @MainActor
 enum AppMenus {
-    nonisolated static let lastTabIndex = -1
-
     static func install(into builder: UIMenuBuilder) {
         removeReplacedItems(from: builder)
         KeyShortcuts.systemChords = systemChords(in: builder)
@@ -120,7 +91,7 @@ enum AppMenus {
     private static func remoteTabMenu() -> UIMenu {
         let devices = UIDeferredMenuElement.uncached { completion in
             MainActor.assumeIsolated {
-                NewTabMenuElements.askRemoteDevices()
+                NewTabDirectoryChoices.askRemoteDevices()
                 completion(remoteTabMenuItems())
             }
         }
@@ -152,7 +123,7 @@ enum AppMenus {
                 },
             ]
         }
-        let tabManagers = ShortcutBridge.tabManagers()
+        let tabManagers = AppWindows.tabManagers()
         return NewTabMenuElements.remoteHostElements(
             hosts: hosts,
             isOpenHere: { host, session in
@@ -276,7 +247,7 @@ enum AppMenus {
         var gotoChildren: [UIMenuElement] = (1 ... KeyShortcuts.numberedTabCount).map { number in
             command(#selector(AppCommandResponder.selectTab(_:)), propertyList: number - 1)
         }
-        gotoChildren.append(command(#selector(AppCommandResponder.selectTab(_:)), propertyList: lastTabIndex))
+        gotoChildren.append(command(#selector(AppCommandResponder.selectTab(_:)), propertyList: KeyShortcuts.lastTabIndex))
         let navigation = UIMenu(
             title: "",
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.tabs"),

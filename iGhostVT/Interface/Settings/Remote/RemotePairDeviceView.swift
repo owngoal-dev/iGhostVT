@@ -97,7 +97,7 @@ struct RemotePairDeviceView: View {
     private func showFailure(_ message: String) {
         isCodeFocused = false
         let alert = AlertViewController(
-            content: AlertViewController.Content(title: String(localized: "Unable to Pair"), message: message),
+            content: AlertContent(title: String(localized: "Unable to Pair"), message: message),
             actions: [AlertAction("Done", kind: .highlighted) { isCodeFocused = true }],
         )
         alert.present(in: window)

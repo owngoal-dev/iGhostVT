@@ -7,18 +7,11 @@ import Combine
 import SwiftUI
 import UIKit
 
-#if targetEnvironment(macCatalyst)
-    @MainActor
-    enum SettingsSheet {
-        static let remoteAccessRequest = CurrentValueSubject<Bool, Never>(false)
-    }
-#else
+#if !targetEnvironment(macCatalyst)
     /// iPhone and iPad settings sheet, stacking one section per file under `Sections/`.
     struct SettingsSheet: View {
         @Environment(\.dismiss) private var dismiss
         @State private var isShowingRemoteAccess = false
-        /// Value subject so a sheet appearing after `WindowInterfaceState.showRemoteAccess` still opens Remote Access.
-        static let remoteAccessRequest = CurrentValueSubject<Bool, Never>(false)
 
         var body: some View {
             NavigationView {
@@ -41,9 +34,9 @@ import UIKit
                         isShowingRemoteAccess = true
                     }
                 }
-                .onReceive(Self.remoteAccessRequest) { requested in
+                .onReceive(SettingsRequest.remoteAccess) { requested in
                     guard requested else { return }
-                    Self.remoteAccessRequest.send(false)
+                    SettingsRequest.remoteAccess.send(false)
                     if RelayImport.remoteAccessOnScreen == 0 {
                         isShowingRemoteAccess = true
                     }

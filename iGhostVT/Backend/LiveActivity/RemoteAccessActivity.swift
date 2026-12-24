@@ -3,24 +3,24 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 
 /// Polls local remote-access status while active on iOS so the Live Activity stays up to date.
 @MainActor
 enum RemoteAccessActivity {
     static func start() {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             guard observers.isEmpty else { return }
             let center = NotificationCenter.default
             observers.append(center.addObserver(
-                forName: UIApplication.didBecomeActiveNotification,
+                forName: AppActivity.didBecomeActive,
                 object: nil,
                 queue: .main,
             ) { _ in
                 MainActor.assumeIsolated { resume() }
             })
             observers.append(center.addObserver(
-                forName: UIApplication.willResignActiveNotification,
+                forName: AppActivity.willResignActive,
                 object: nil,
                 queue: .main,
             ) { _ in
@@ -37,7 +37,7 @@ enum RemoteAccessActivity {
         HostSessionWatcher.shared.update(status)
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         private static var poll: Task<Void, Never>?
         private static var observers: [NSObjectProtocol] = []
 

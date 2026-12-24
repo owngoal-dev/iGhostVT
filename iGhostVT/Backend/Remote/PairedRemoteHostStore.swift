@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import UIKit
 
 /// This device as a remote-access client: one id for every host it pairs
 /// with, made once, and the name it introduces itself by.
@@ -23,8 +22,13 @@ enum RemoteDeviceIdentity {
     /// main thread only. Called as the app launches.
     @MainActor
     static func noteSystemName() {
+        #if os(macOS)
+            let assigned: String? = nil
+        #else
+            let assigned = UIDevice.current.name
+        #endif
         UserDefaults.standard.set(
-            RemoteAccess.sanitizedName(DeviceNaming.meaningful(UIDevice.current.name)),
+            RemoteAccess.sanitizedName(DeviceNaming.meaningful(assigned)),
             forKey: systemNameKey,
         )
     }
@@ -160,7 +164,7 @@ enum PairedRemoteHostStore {
 
     private static var fileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             // Unsandboxed on the Mac: Application Support is the user's own.
             return base.appendingPathComponent("iGhostVT/" + PairedHostFile.fileName)
         #else
