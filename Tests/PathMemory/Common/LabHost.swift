@@ -84,13 +84,14 @@ final class LabHost: @unchecked Sendable {
     private let listener: NWListener
     /// Confined to `queue`.
     private var connections: [RemoteFrameConnection] = []
-    private var accepted: [Date] = []
     private var isListening = false
     private var handshakeDelay: TimeInterval = 0
     private var handshakeEvent: (() -> Bool)?
     private var answerEvent: (() -> Bool)?
     private var closesUnanswered = false
     private var closesUnused = false
+    /// Not confined to it, so that another host's event can ask.
+    private let accepted = Locked<[Date]>([])
     /// Over every connection: the requests that came in, those answered,
     /// the connections through TLS, those open now, and those this host
     /// closed as unused.
@@ -170,7 +171,7 @@ final class LabHost: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        accepted.append(Date())
+        accepted.mutate { $0.append(Date()) }
         let frames = RemoteFrameConnection(connection: connection, queue: queue)
         connections.append(frames)
         open.mutate { $0 += 1 }
@@ -215,7 +216,7 @@ final class LabHost: @unchecked Sendable {
 
     /// When each connection came in, in order.
     var acceptedAt: [Date] {
-        queue.sync { accepted }
+        accepted.value
     }
 
     /// Returns once the port is free for another to listen on.

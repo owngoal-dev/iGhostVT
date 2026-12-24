@@ -652,9 +652,12 @@ do {
     forget()
     let closing = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
     closing.closeUnanswered()
-    closing.answerHandshakes(after: headStart + 0.1)
+    let relayed = relay.acceptedAt.count
+    // Direct waits until the relay is dialled, and the relay until direct
+    // is asked.
+    closing.answerHandshakes(once: { relay.acceptedAt.count > relayed })
+    relay.answerHandshakes(once: { closing.requests.value > 0 })
     Lab.paired = pairedHost(lastAddress: "127.0.0.1")
-    relay.answerHandshakes(after: 5 * headStart)
     RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
     _ = connect(relay: relay)
     check(closing.acceptedAt.count == 2 && closing.requests.value == 1, "direct is asked over its second connection")
@@ -662,7 +665,7 @@ do {
     RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
     RemoteDaemonLink.falseStarts = true
     Lab.paired = host
-    relay.answerHandshakes(after: 0)
+    relay.answerHandshakes(once: nil)
     closing.stop()
 }
 
@@ -670,17 +673,29 @@ print("path-memory: no secret until the host's Finished, and direct, dialled aga
 do {
     forget()
     let newer = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
-    newer.answerHandshakes(after: headStart + 0.1)
+    let relayed = relay.acceptedAt.count
+    let answers = relay.answers.value
+    // By events, as delays fall due together where the machine pauses:
+    // direct waits until the relay is dialled, the relay until direct is
+    // dialled again, and that second connection until the relay answers.
+    newer.answerHandshakes(once: {
+        newer.acceptedAt.count == 1 ? relay.acceptedAt.count > relayed : relay.answers.value > answers
+    })
+    relay.answerHandshakes(once: { newer.acceptedAt.count == 2 })
     Lab.paired = pairedHost(lastAddress: "127.0.0.1")
-    relay.answerHandshakes(after: headStart)
     RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
-    _ = connect(relay: relay)
-    check(newer.acceptedAt.count == 2 && newer.requests.value == 0, "direct was dialled twice, and asked nothing")
+    var link: RemoteDaemonLink?
+    _ = connect(relay: relay) { link = $0 }
+    // Long enough for direct to get through now, and be asked.
+    let isAsked = waitUntil(0.3) { newer.requests.value > 0 }
+    check(newer.acceptedAt.count == 2 && !isAsked, "direct was dialled twice, and asked nothing")
     check(stamp() == nil, "and nothing is noted against it: it had no head start")
     RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
     RemoteDaemonLink.falseStarts = true
     Lab.paired = host
-    relay.answerHandshakes(after: 0)
+    relay.answerHandshakes(once: nil)
+    newer.answerHandshakes(once: nil)
+    link?.cancel()
     newer.stop()
 }
 
