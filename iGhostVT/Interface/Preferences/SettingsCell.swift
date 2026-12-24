@@ -142,7 +142,10 @@ class SettingsCell: UITableViewCell {
             row.setCustomSpacing(control == nil ? UIStackView.spacingUseDefault : DS.Padding.s, after: valueLabel)
         }
         let isRightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        valueLabel.textAlignment = isStacked ? .natural : isRightToLeft ? .left : .right
+        // Under the title, or without one, text starts where the title would.
+        let alignment: NSTextAlignment = isStacked || texts.isHidden ? .natural : isRightToLeft ? .left : .right
+        valueLabel.textAlignment = alignment
+        (control as? UITextField)?.textAlignment = alignment
         // Moving a view drops its constraints.
         valueMargin.isActive = !isStacked
         if let control {
@@ -359,10 +362,6 @@ final class SettingsFieldCell: SettingsCell, UITextFieldDelegate {
         field.setContentHuggingPriority(.defaultLow - 1, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        if title != nil {
-            let isRightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
-            field.textAlignment = isRightToLeft ? .left : .right
-        }
     }
 
     func textFieldDidBeginEditing(_: UITextField) {

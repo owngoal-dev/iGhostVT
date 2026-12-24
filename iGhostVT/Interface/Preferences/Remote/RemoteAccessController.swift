@@ -162,8 +162,8 @@ final class RemoteAccessController: SettingsPageController {
             await model.beginPairing()
             guard let self else { return }
             isBeginningPairing = false
-            guard view.window != nil else {
-                // Left while the code was on its way: nobody would see it.
+            guard view.window != nil, presentedViewController == nil else {
+                // The page was left or covered while the code was on its way: nobody would see it.
                 model.endPairing()
                 return
             }

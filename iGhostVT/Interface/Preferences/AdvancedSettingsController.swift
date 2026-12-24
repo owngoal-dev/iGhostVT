@@ -280,7 +280,9 @@ private final class AddressCell: UITableViewCell {
             bottom: SettingsCell.verticalMargin + 2,
             right: 0
         )
-        text.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.delegate = self
+        text.addGestureRecognizer(tap)
         text.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(text)
         let margins = contentView.layoutMarginsGuide
@@ -297,6 +299,14 @@ private final class AddressCell: UITableViewCell {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The text view has taps of its own, for the selection.
+    override func gestureRecognizer(
+        _ gesture: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
+    ) -> Bool {
+        gesture.view is UITextView
     }
 
     @objc private func tapped() {

@@ -76,6 +76,8 @@ final class SettingsController: UINavigationController {
             self?.relayRequest = nil
             RelayImport.pending.send(nil)
         }
+        // Another alert took its place: not an answer. It is asked again when the sheet next comes up.
+        question.onDismissUnanswered = question.onDismissUnanswered ?? { [weak self] in self?.relayQuestion = nil }
         relayQuestion = question
         question.present(in: window)
     }
