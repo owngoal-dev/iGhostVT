@@ -90,18 +90,3 @@ struct AppearancePreferenceItems: View {
         }
     }
 }
-
-extension AppearancePreference {
-    static func title(for rawValue: String) -> String {
-        (Self(rawValue: rawValue) ?? .system).title
-    }
-}
-
-extension TerminalFontSize {
-    static func formatted(_ size: Int) -> String {
-        String.localizedStringWithFormat(
-            NSLocalizedString("%lld pt", comment: "A font size in points"),
-            size,
-        )
-    }
-}

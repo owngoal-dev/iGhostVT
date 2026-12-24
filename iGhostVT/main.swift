@@ -3,8 +3,7 @@
 //  iGhostVT
 //
 
-@_exported import Foundation
-@_exported import UIKit
+import UIKit
 
 #if targetEnvironment(macCatalyst)
     // Before any scene exists: it hooks the scene's window creation.

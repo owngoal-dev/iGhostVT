@@ -50,29 +50,3 @@ import SwiftUI
         }
     }
 #endif
-
-extension SessionKeepAlive {
-    @MainActor
-    static func toggleBinding(keepAlive: Binding<Bool>, heldByRemoteAccess: Bool) -> Binding<Bool> {
-        Binding(
-            get: { keepAlive.wrappedValue || heldByRemoteAccess },
-            set: { keepAlive.wrappedValue = $0 },
-        )
-    }
-
-    static func note(heldByRemoteAccess: Bool) -> LocalizedStringKey {
-        if heldByRemoteAccess {
-            """
-            Background Activities keeps your sessions running after you quit \
-            the app. It stays on while Remote Access is on, so paired devices \
-            can reach them.
-            """
-        } else {
-            """
-            Background Activities keeps your sessions running after you quit \
-            the app. With it off, shells and the tasks they run end when the \
-            app quits.
-            """
-        }
-    }
-}

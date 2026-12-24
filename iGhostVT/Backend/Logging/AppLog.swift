@@ -53,7 +53,7 @@ enum AppLog {
         let logs = fileManager
             .urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/iGhostVT/Journal", isDirectory: true)
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             return logs
         #else
             let data = fileManager

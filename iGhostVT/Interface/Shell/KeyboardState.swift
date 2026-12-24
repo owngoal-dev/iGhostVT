@@ -1,26 +1,23 @@
 import Combine
-import SwiftUI
 import UIKit
 
 /// Tracks software keyboard visibility and window overlap above the bottom safe area.
 /// Excludes hardware-keyboard accessory bars from `isVisible` so compact bottom controls stay reachable.
 @MainActor
 final class KeyboardState: ObservableObject {
-    @Published private(set) var isVisible = false
-    @Published private(set) var overlap: CGFloat = 0
-    /// True when `overlap` reflects only a docked accessory bar that is not left to SwiftUI:
-    /// that of a floating/split keyboard, and from iOS 27 on any bar of this window.
-    @Published private(set) var isUndocked = false
+    @Published private(set) var cover = KeyboardCover()
 
-    var showsAccessoryBarOnly: Bool {
-        !isVisible && overlap > 0
-    }
+    /// Runs once `cover` holds its new value; whether to move along with the keyboard.
+    var onChange: ((_ animated: Bool) -> Void)?
+    /// SwiftUI animates what is written inside it.
+    static var animate: (_ animated: Bool, () -> Void) -> Void = { _, body in body() }
 
     /// Re-measures the last announced frame when the window attaches after an early launch keyboard notification.
     weak var window: UIWindow? {
         didSet {
-            guard window !== oldValue, let lastScreenFrame else { return }
-            (isVisible, overlap, isUndocked) = measure(lastScreenFrame, isSettled: true)
+            if window !== oldValue {
+                remeasure()
+            }
         }
     }
 
@@ -57,69 +54,77 @@ final class KeyboardState: ObservableObject {
         #endif
     }
 
+    /// The window moved, was resized or came back to the front: the keyboard covers another part of it now.
+    func remeasure() {
+        guard let lastScreenFrame else { return }
+        let measured = measure(lastScreenFrame, isSettled: true)
+        if #available(iOS 27.0, *), !measured.isVisible, window?.firstResponderView?.inputAccessoryView != nil {
+            update(keyBar(), animated: false)
+        } else {
+            update(measured, animated: false)
+        }
+    }
+
+    private func update(_ measured: KeyboardCover, animated: Bool) {
+        guard measured != cover else { return }
+        Self.animate(animated) { cover = measured }
+        onChange?(animated)
+    }
+
     private func keyboardFrameChanged(_ notification: Notification, isSettled: Bool) {
         let info = notification.userInfo
         guard let screenFrame = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         lastScreenFrame = screenFrame
-        var (visible, overlap, undocked) = measure(screenFrame, isSettled: isSettled)
-        if #available(iOS 27.0, *), !visible, window?.firstResponderView?.inputAccessoryView != nil {
+        var measured = measure(screenFrame, isSettled: isSettled)
+        if #available(iOS 27.0, *), !measured.isVisible, window?.firstResponderView?.inputAccessoryView != nil {
             // A bar already up is followed by `keyBarMoved`: a turn of the screen may announce the place it had before.
-            guard !isUndocked else { return }
-            if overlap == 0, isSettled {
-                overlap = measure(.zero, isSettled: true).overlap
+            guard !cover.isUndocked else { return }
+            if measured.overlap == 0, isSettled {
+                measured.overlap = measure(.zero, isSettled: true).overlap
             }
-            undocked = overlap > 0
+            measured.isUndocked = measured.overlap > 0
         }
-        guard visible != isVisible || overlap != self.overlap || undocked != isUndocked else { return }
         let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(Self.keyboardAnimation(duration: duration)) {
-            isVisible = visible
-            self.overlap = overlap
-            isUndocked = undocked
-        }
+        update(measured, animated: duration > 0)
     }
 
     /// A keyboard dismissed while still coming up keeps announcing the frame it was heading for.
     private func keyboardDidHide() {
-        guard isVisible else { return }
+        guard cover.isVisible else { return }
         lastScreenFrame = .zero
-        let (visible, overlap, undocked) = measure(.zero, isSettled: true)
-        withAnimation(Self.keyboardAnimation(duration: 0.25)) {
-            isVisible = visible
-            self.overlap = overlap
-            isUndocked = undocked
-        }
+        update(measure(.zero, isSettled: true), animated: true)
     }
 
     /// From its second showing on, iOS 27 puts a hardware keyboard's bar up and takes it down unannounced.
     private func keyBarMoved() {
-        let measured = measure(.zero, isSettled: true).overlap
-        guard !isVisible, isUndocked ? measured != overlap : measured > 0 else { return }
-        withAnimation(Self.keyboardAnimation(duration: 0.25)) {
-            overlap = measured
-            isUndocked = measured > 0
-        }
+        let measured = keyBar()
+        guard !cover.isVisible, cover.isUndocked || measured.isUndocked else { return }
+        update(measured, animated: true)
+    }
+
+    private func keyBar() -> KeyboardCover {
+        let overlap = measure(.zero, isSettled: true).overlap
+        return KeyboardCover(overlap: overlap, isUndocked: overlap > 0)
     }
 
     private func measure(
         _ screenFrame: CGRect,
         isSettled: Bool,
-    ) -> (isVisible: Bool, overlap: CGFloat, isUndocked: Bool) {
-        guard let window, let screen = window.windowScene?.screen else { return (false, 0, false) }
+    ) -> KeyboardCover {
+        guard let window, let screen = window.windowScene?.screen else { return KeyboardCover() }
         if isDocked(screenFrame, on: screen) {
             guard !ownBarWasTakenDown(screenFrame, isSettled: isSettled, in: window, on: screen) else {
-                return (false, 0, false)
+                return KeyboardCover()
             }
-            return (
-                isSoftwareKeyboard(screenFrame, on: screen),
-                overlap(of: includingAccessoryBar(screenFrame, in: window, on: screen), in: window, on: screen),
-                false,
+            return KeyboardCover(
+                isVisible: isSoftwareKeyboard(screenFrame, on: screen),
+                overlap: overlap(of: includingAccessoryBar(screenFrame, in: window, on: screen), in: window, on: screen),
             )
         }
         guard let bar = dockedAccessoryBar(under: screenFrame, isSettled: isSettled, in: window, on: screen) else {
-            return (false, 0, false)
+            return KeyboardCover()
         }
-        return (false, overlap(of: bar, in: window, on: screen), true)
+        return KeyboardCover(overlap: overlap(of: bar, in: window, on: screen), isUndocked: true)
     }
 
     private func isDocked(_ screenFrame: CGRect, on screen: UIScreen) -> Bool {
@@ -179,12 +184,6 @@ final class KeyboardState: ObservableObject {
         // While the system snapshots a background window rotated, the keyboard lies sideways from its top edge.
         guard frame.width > 0, frame.height > 0, covered > 0, frame.minY > window.bounds.minY else { return 0 }
         return max(0, covered - window.safeAreaInsets.bottom)
-    }
-
-    /// Matches UIKit's private keyboard spring (curve 7); zero duration disables animation.
-    private static func keyboardAnimation(duration: Double) -> Animation? {
-        guard duration > 0 else { return nil }
-        return .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0)
     }
 
     /// Clips against the window's screen (never `UIScreen.main`, which can differ on dual-display phones).

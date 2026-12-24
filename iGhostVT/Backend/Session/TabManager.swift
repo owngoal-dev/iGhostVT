@@ -6,20 +6,67 @@
 import Combine
 import Foundation
 import GhosttyTerminal
-import SwiftUI
 
-/// Owns the tabs of one window scene and wraps mutations in `tabTransition` so all views animate together.
+/// How a change of the tab list moves on screen.
+enum TabMotion {
+    /// Tabs come and go.
+    case structure
+    /// Tabs trade places.
+    case smooth
+}
+
+/// Owns the tabs of one window and announces each change of them once, so all views animate together.
 @MainActor
 final class TabManager: ObservableObject {
-    static let tabTransition = DS.Motion.structure
     @Published private(set) var tabs: [TerminalTab] = [] {
-        didSet { RemoteTabLedger.noteChange() }
+        didSet {
+            RemoteTabLedger.noteChange()
+            noteChanged()
+        }
     }
 
     @Published var activeTabID: UUID? {
         didSet {
             syncSurfaceVisibility()
             RemoteTabLedger.noteChange()
+            if activeTabID != oldValue {
+                noteChanged()
+            }
+        }
+    }
+
+    /// Sent once `tabs` and `activeTabID` hold their new values (`$tabs` publishes before); nil is not animated.
+    let didChange = PassthroughSubject<TabMotion?, Never>()
+    /// SwiftUI animates what is written inside it.
+    static var animate: (TabMotion, () -> Void) -> Void = { _, body in body() }
+    #if os(iOS)
+        /// SwiftUI takes the keyboard down before the last tab goes, or its accessory bar would stay behind.
+        static var willRemoveLastTabs: ([TerminalTab]) -> Void = { _ in }
+    #endif
+
+    private var isChanging = false
+    private var hasUnsentChange = false
+
+    /// Announces everything `body` does to the tabs as one change.
+    private func change(_ motion: TabMotion?, _ body: () -> Void) {
+        isChanging = true
+        if let motion {
+            Self.animate(motion, body)
+        } else {
+            body()
+        }
+        isChanging = false
+        if hasUnsentChange {
+            hasUnsentChange = false
+            didChange.send(motion)
+        }
+    }
+
+    private func noteChanged() {
+        if isChanging {
+            hasUnsentChange = true
+        } else {
+            didChange.send(nil)
         }
     }
 
@@ -118,7 +165,7 @@ final class TabManager: ObservableObject {
         guard MacLaunchAgent.shared.status != .rebinding else { return }
         DaemonSessionDirectory.shared.claimResumable { [weak self] resumable, answered in
             guard let self, answered || MacLaunchAgent.shared.status != .rebinding else { return }
-            let held = Set(ShortcutBridge.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
+            let held = Set(AppWindows.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
                 .union(tabs.compactMap(\.daemonSessionID))
             let resumable = resumable.filter { !held.contains($0.id) }
             guard !resumable.isEmpty else { return openOwedFreshTab() }
@@ -145,7 +192,7 @@ final class TabManager: ObservableObject {
     }
 
     private func adoptBatch(_ added: [TerminalTab], activating front: TerminalTab? = nil) {
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             insert(added)
             activeTabID = activeTabID ?? (front ?? added.last)?.id
         }
@@ -161,7 +208,9 @@ final class TabManager: ObservableObject {
         tabs.first { $0.id == activeTabID }
     }
 
-    weak var windowScene: UIWindowScene?
+    #if os(iOS)
+        weak var windowScene: UIWindowScene?
+    #endif
 
     func activate(_ tab: TerminalTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
@@ -175,12 +224,12 @@ final class TabManager: ObservableObject {
 
     @discardableResult
     func openRemoteTab(attachingTo sessionID: UInt64, hostID: String) -> TerminalTab {
-        for manager in ShortcutBridge.tabManagers() {
+        for manager in AppWindows.tabManagers() {
             guard let tab = manager.tabs.first(where: { $0.remoteHostID == hostID && $0.remoteSessionID == sessionID })
             else { continue }
             manager.activate(tab)
-            if manager !== self, let scene = manager.windowScene {
-                TerminalWindow.bringForward(scene)
+            if manager !== self {
+                AppWindows.bringForward(manager)
             }
             if tab.store.isHeldElsewhere {
                 tab.store.takeOver()
@@ -312,7 +361,7 @@ final class TabManager: ObservableObject {
 
     @discardableResult
     private func adopt(_ tab: TerminalTab, at index: Int? = nil) -> TerminalTab {
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             insert([tab], at: index)
             activeTabID = tab.id
         }
@@ -342,7 +391,7 @@ final class TabManager: ObservableObject {
     private func rearrange() {
         let rearranged = arranged(tabs)
         guard rearranged.map(\.id) != tabs.map(\.id) else { return }
-        withAnimation(Self.tabTransition) {
+        change(.structure) {
             tabs = rearranged
         }
     }
@@ -367,15 +416,11 @@ final class TabManager: ObservableObject {
         }
     }
 
-    private var terminalWindow: TerminalWindow? {
-        windowScene?.windows.lazy.compactMap { $0 as? TerminalWindow }.first
-    }
-
     @discardableResult
     func newTab(_ origin: Origin = .activeTab, besideActiveTab: Bool = false) -> TerminalTab? {
         if AppEdition.isRemoteOnly, !origin.isRemote {
             guard let hostID = activeTab?.remoteHostID ?? RemoteTabDefaults.preferredHostID else {
-                terminalWindow?.interface.showRemoteAccess()
+                AppWindows.showRemoteAccess(in: self)
                 return nil
             }
             let tab = if case .activeTab = origin, let activeTab, activeTab.remoteHostID == hostID {
@@ -423,10 +468,12 @@ final class TabManager: ObservableObject {
 
     private func remove(at index: Int) {
         let id = tabs[index].id
-        if tabs.count == 1 {
-            releaseKeyboard(of: [tabs[index]])
-        }
-        withAnimation(Self.tabTransition) {
+        #if os(iOS)
+            if tabs.count == 1 {
+                Self.willRemoveLastTabs(tabs)
+            }
+        #endif
+        change(.structure) {
             tabs.remove(at: index)
             if activeTabID == id {
                 activeTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
@@ -478,8 +525,10 @@ final class TabManager: ObservableObject {
         for tab in tabs {
             tab.detach()
         }
-        tabs.removeAll()
-        activeTabID = nil
+        change(nil) {
+            tabs.removeAll()
+            activeTabID = nil
+        }
         DaemonSessionDirectory.shared.releaseResumableClaim()
         notifyTabsRemoved()
     }
@@ -501,20 +550,14 @@ final class TabManager: ObservableObject {
                 tab.close()
             }
         }
-        releaseKeyboard(of: tabs)
-        withAnimation(Self.tabTransition) {
+        #if os(iOS)
+            Self.willRemoveLastTabs(tabs)
+        #endif
+        change(.structure) {
             tabs.removeAll()
             activeTabID = nil
         }
         notifyTabsRemoved()
-    }
-
-    /// Resign first responder before removing the last tab so the keyboard and accessory bar dismiss together.
-    private func releaseKeyboard(of leaving: [TerminalTab]) {
-        for tab in leaving {
-            guard let view = tab.terminal.attachedPlatformView, view.isFirstResponder else { continue }
-            _ = view.resignFirstResponder()
-        }
     }
 
     var hasRunningPrograms: Bool {
@@ -528,8 +571,10 @@ final class TabManager: ObservableObject {
             let to = tabs.firstIndex(where: { $0.id == destination.id }),
             from != to
         else { return }
-        withAnimation(DS.Motion.smooth) {
-            tabs.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: from), at: to)
+        change(.smooth) {
+            tabs = reordered
         }
     }
 

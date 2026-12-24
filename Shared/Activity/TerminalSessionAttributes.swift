@@ -6,12 +6,12 @@
 //  payload contract between the two.
 //
 
-#if canImport(ActivityKit)
+#if os(iOS) && !targetEnvironment(macCatalyst)
     import ActivityKit
 #endif
 
 /// Live Activity payload shared by the app and widget extension.
-/// `ActivityAttributes` conformance is excluded on Catalyst, where ActivityKit imports but `ActivityAttributes` is unavailable.
+/// `ActivityAttributes` conformance is left out on the Mac, where ActivityKit imports but `ActivityAttributes` is unavailable.
 @available(iOS 16.2, *)
 struct TerminalSessionAttributes {
     /// Presentation-ready tab snapshot (resolved before encoding to keep the ActivityKit payload small).
@@ -56,7 +56,7 @@ struct TerminalSessionAttributes {
     }
 }
 
-#if !targetEnvironment(macCatalyst) && canImport(ActivityKit)
+#if os(iOS) && !targetEnvironment(macCatalyst)
     @available(iOS 16.2, *)
     extension TerminalSessionAttributes: ActivityAttributes {}
 #endif

@@ -9,15 +9,12 @@ import UniformTypeIdentifiers
 
 /// Tab drags between the slots of a tab list and between windows (built on iOS 15 `onDrag`/`onDrop`).
 enum TabReorder {
-    /// Process-private type conforming to nothing (declared in Info.plist) so `TerminalDropDelegate` ignores tab drags.
-    static let itemType = UTType(exportedAs: "wiki.qaq.ighostvt.tab")
-
     /// Encodes the tab ID as a dynamic UTI so `dropEntered` can read it synchronously across macOS pasteboard bridges.
     @MainActor
     static func itemProvider(for tab: TerminalTab, in tabManager: TabManager) -> NSItemProvider {
         let provider = NSItemProvider()
         let payload = Data(tab.id.uuidString.utf8)
-        for type in [itemType.identifier, identityType(for: tab)] {
+        for type in [TabItemType.type.identifier, identityType(for: tab)] {
             provider.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { completion in
                 completion(payload, nil)
                 return nil
@@ -32,8 +29,8 @@ enum TabReorder {
     /// Reads the dragged tab from the provider's type identifiers (macOS `onDrag` closures can fire out of order).
     @MainActor
     static func source(draggedIn info: DropInfo) -> TabWindowMove.Source? {
-        let prefix = "\(itemType.identifier)."
-        for provider in info.itemProviders(for: [itemType]) {
+        let prefix = "\(TabItemType.type.identifier)."
+        for provider in info.itemProviders(for: [TabItemType.type]) {
             for type in provider.registeredTypeIdentifiers where type.hasPrefix(prefix) {
                 guard let id = UUID(uuidString: String(type.dropFirst(prefix.count))) else { continue }
                 return TabWindowMove.source(ofTab: id)
@@ -43,7 +40,7 @@ enum TabReorder {
     }
 
     static func isTab(_ info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [itemType])
+        info.hasItemsConforming(to: [TabItemType.type])
     }
 
     @MainActor
@@ -72,7 +69,7 @@ enum TabReorder {
     }
 
     private static func identityType(for tab: TerminalTab) -> String {
-        "\(itemType.identifier).\(tab.id.uuidString)"
+        "\(TabItemType.type.identifier).\(tab.id.uuidString)"
     }
 }
 
@@ -128,7 +125,7 @@ extension View {
     /// A dragged tab takes this tab's slot; any other drag resting here brings the tab forward.
     func tabDropSlot(_ tab: TerminalTab, in tabManager: TabManager, pacing: TabReorderPacing) -> some View {
         onDrop(
-            of: [TabReorder.itemType] + TabDragHover.types,
+            of: [TabItemType.type] + TabDragHover.types,
             delegate: TabReorderSlotDelegate(tab: tab, tabManager: tabManager, pacing: pacing),
         )
     }
@@ -159,14 +156,14 @@ extension View {
 
     /// Accepts drops on container padding so the preview settles instead of springing back.
     func tabReorderContainer(_ tabManager: TabManager) -> some View {
-        onDrop(of: [TabReorder.itemType], delegate: TabReorderEndDelegate(tabManager: tabManager, settlesOwnTabs: true))
+        onDrop(of: [TabItemType.type], delegate: TabReorderEndDelegate(tabManager: tabManager, settlesOwnTabs: true))
     }
 
     /// A tab of another window let go anywhere else in this one joins it, last: a narrow window shows no tab list to
     /// aim at. This window's own springs back.
     func acceptsTabsFromOtherWindows(_ tabManager: TabManager) -> some View {
         onDrop(
-            of: [TabReorder.itemType],
+            of: [TabItemType.type],
             delegate: TabReorderEndDelegate(tabManager: tabManager, settlesOwnTabs: false),
         )
     }

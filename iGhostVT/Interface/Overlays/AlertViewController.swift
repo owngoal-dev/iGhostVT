@@ -8,18 +8,7 @@ import UIKit
 
 /// Modal replacement for `UIAlertController`, hosting `AlertCardView` over `AlertBackdrop`.
 final class AlertViewController: OverlayPanelController {
-    /// Observable text/progress for alerts updated in place while a task runs.
-    final class Content: ObservableObject {
-        @Published var title: String
-        @Published var message: String
-        @Published var progress: AlertProgress?
-
-        init(title: String, message: String = "", progress: AlertProgress? = nil) {
-            self.title = title
-            self.message = message
-            self.progress = progress
-        }
-    }
+    typealias Content = AlertContent
 
     private let content: Content
     private let actions: [AlertAction]
@@ -108,7 +97,7 @@ final class AlertViewController: OverlayPanelController {
 }
 
 private struct AlertPane: View {
-    @ObservedObject var content: AlertViewController.Content
+    @ObservedObject var content: AlertContent
     let actions: [AlertAction]
 
     var body: some View {

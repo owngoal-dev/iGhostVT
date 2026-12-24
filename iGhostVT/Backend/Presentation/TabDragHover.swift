@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 @MainActor
 enum TabDragHover {
     static let dwellNanoseconds: UInt64 = 400_000_000
-    /// `.item` matches external drags while excluding `TabReorder.itemType`, which conforms to nothing.
+    /// `.item` matches external drags while excluding `TabItemType.type`, which conforms to nothing.
     static let types: [UTType] = [.item]
 
     private static var pending: (tabID: UUID, switch: Task<Void, Never>)?

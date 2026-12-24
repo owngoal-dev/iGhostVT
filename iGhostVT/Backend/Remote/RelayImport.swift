@@ -1,6 +1,5 @@
 import Combine
-import SwiftUI
-import UIKit
+import Foundation
 
 /// Handles opened `.vtrpsc` relay configs by validating and prompting inside Settings ▸ Remote Access
 /// (never over a terminal, where alerts do not stack and would dismiss active prompts).
@@ -18,13 +17,13 @@ enum RelayImport {
         url.isFileURL && url.pathExtension.lowercased() == RelayConfiguration.fileExtension
     }
 
-    static func open(_ url: URL, in window: UIWindow?) {
+    static func open(_ url: URL, in window: PlatformWindow?) {
         let request = read(url)
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             pending.send(request)
-            SettingsWindow.open(showing: .remote)
+            AppWindows.showRemoteAccess(in: nil)
         #else
-            guard let window = (window ?? keyWindow) as? TerminalWindow else { return }
+            guard let window = (window ?? AppWindows.keyWindow ?? UIApplication.shared.connectedWindows.first) as? TerminalWindow else { return }
             waiting = request
             waitingWindow = window
             deliver()
@@ -55,7 +54,7 @@ enum RelayImport {
         }
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         /// A request whose window is busy asking something else, and that
         /// window; a window closed meanwhile takes the request with it.
         private static var waiting: Request?
@@ -102,17 +101,12 @@ enum RelayImport {
                 }
                 return
             }
-            interface.showsSettingsSheet = true
-        }
-
-        private static var keyWindow: UIWindow? {
-            let windows = UIApplication.shared.connectedWindows
-            return windows.first(where: \.hasKeyboard) ?? windows.first
+            AppWindows.showRemoteAccess(in: window.tabManager)
         }
     #endif
 
     /// The question for `request`. Every answer calls `finish`.
-    fileprivate static func alert(for request: Request, finish: @escaping () -> Void) -> AlertViewController {
+    static func alert(for request: Request, finish: @escaping () -> Void) -> AlertViewController {
         let configuration: RelayConfiguration
         switch request {
         case let .unusable(message):
@@ -167,19 +161,5 @@ enum RelayImport {
                 actions: [cancel, save],
             )
         }
-    }
-}
-
-extension View {
-    /// Asks about the relay file opened last (`RelayImport.pending`), in
-    /// this view's window. One per settings presentation — the iPhone and
-    /// iPad sheet, the Mac's Remote pane — so a file is asked about once
-    /// however deep the sheet's navigation is.
-    func relayImportPrompt() -> some View {
-        modifier(WindowAlertPresenter(
-            requests: RelayImport.pending,
-            onFinish: { RelayImport.pending.send(nil) },
-            makeAlert: { request, finish in RelayImport.alert(for: request, finish: finish) },
-        ))
     }
 }
