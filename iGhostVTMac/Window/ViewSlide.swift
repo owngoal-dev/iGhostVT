@@ -45,8 +45,8 @@ final class ViewSlide {
             animation.stiffness = spring.stiffness
             animation.damping = spring.damping
             animation.duration = animation.settlingDuration
-            animation.fromValue = move.from
-            animation.toValue = move.to
+            animation.fromValue = NSValue(size: move.from)
+            animation.toValue = NSValue(size: move.to)
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false
             move.view.layer?.add(animation, forKey: Self.key)
