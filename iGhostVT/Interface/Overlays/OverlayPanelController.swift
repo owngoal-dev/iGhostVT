@@ -35,7 +35,8 @@ class OverlayPanelController: UIViewController {
 
     /// Presents on the window's front-most context, waiting on in-flight transitions so UIKit doesn't drop it.
     func present(in window: UIWindow?) {
-        guard wantsPresentation, var presenter = window?.rootViewController else { return }
+        // A try can be taken late. The next one would find this very alert in front, and dismiss it to make room.
+        guard wantsPresentation, presentingViewController == nil, var presenter = window?.rootViewController else { return }
         while let presented = presenter.presentedViewController {
             guard !presented.isBeingDismissed else {
                 if let coordinator = presented.transitionCoordinator {
@@ -48,6 +49,13 @@ class OverlayPanelController: UIViewController {
             }
             // Never stack alerts: dismiss the active one first so its unanswered handler runs.
             if self is AlertViewController, presented is AlertViewController {
+                // UIKit drops a dismissal while that one is still coming up.
+                if presented.isBeingPresented, let coordinator = presented.transitionCoordinator {
+                    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                        self?.present(in: window)
+                    }
+                    return
+                }
                 presented.dismiss(animated: true) { [weak self] in
                     self?.present(in: window)
                 }
