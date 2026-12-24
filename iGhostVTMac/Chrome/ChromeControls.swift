@@ -6,6 +6,17 @@
 import AppKit
 import Combine
 
+/// Holds other views, placed from the top.
+class FlippedView: NSView {
+    override var isFlipped: Bool {
+        true
+    }
+
+    override var mouseDownCanMoveWindow: Bool {
+        false
+    }
+}
+
 /// A symbol in one of the interface's text roles; it follows the interface text size and never takes a click.
 final class GlyphView: NSImageView {
     private let role: DS.TextRole

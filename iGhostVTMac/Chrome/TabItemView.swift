@@ -45,6 +45,14 @@ class TabItemView: NSView {
         true
     }
 
+    override var mouseDownCanMoveWindow: Bool {
+        false
+    }
+
+    override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
+        true
+    }
+
     func show(_ tab: TerminalTab) {
         guard tab !== self.tab else { return }
         self.tab = tab
@@ -140,22 +148,5 @@ class TabItemView: NSView {
         guard let tab else { return false }
         return TabMenu.menu(for: tab, in: tabManager, interface: interface)
             .popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.midY), in: self)
-    }
-}
-
-extension TabManager {
-    /// The slots a tab of this window can be dragged to. Grouped by device, a tab stays among its device's.
-    func slots(for tab: TerminalTab) -> ClosedRange<Int>? {
-        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return nil }
-        guard TabGrouping.isEnabled else { return 0 ... tabs.count - 1 }
-        var first = index
-        while first > 0, tabs[first - 1].remoteHostID == tab.remoteHostID {
-            first -= 1
-        }
-        var last = index
-        while last + 1 < tabs.count, tabs[last + 1].remoteHostID == tab.remoteHostID {
-            last += 1
-        }
-        return first ... last
     }
 }

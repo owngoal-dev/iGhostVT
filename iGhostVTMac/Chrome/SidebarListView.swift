@@ -18,7 +18,7 @@ final class SidebarListView: NSView {
     private let footer = WindowDragView()
     private let toggle: BarButton
     private let gear: BarButton
-    private let table: SidebarTableView
+    private let rows: SidebarRowsView
     private let scrollView = NSScrollView()
     private let newTabRow = PlainButton(label: String(localized: "New Tab"))
     private var observations: Set<AnyCancellable> = []
@@ -26,7 +26,7 @@ final class SidebarListView: NSView {
     init(tabManager: TabManager, interface: WindowInterfaceState) {
         self.tabManager = tabManager
         self.interface = interface
-        table = SidebarTableView(tabManager: tabManager, interface: interface)
+        rows = SidebarRowsView(tabManager: tabManager, interface: interface)
         toggle = BarButton(
             symbol: "sidebar.leading",
             label: String(localized: "Toggle Sidebar"),
@@ -45,10 +45,11 @@ final class SidebarListView: NSView {
         header.addSubview(toggle)
         footer.addSubview(gear)
 
-        scrollView.documentView = table
+        scrollView.documentView = rows
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: DS.Padding.m, left: 0, bottom: 0, right: 0)
 
@@ -58,25 +59,13 @@ final class SidebarListView: NSView {
             addSubview(view)
         }
 
-        tabManager.didChange.sink { [weak self] motion in
-            self?.update(motion)
-        }.store(in: &observations)
-        interface.$sidebar.map(\.collapsedDevices).removeDuplicates().dropFirst().sink { [weak self] collapsed in
-            self?.table.collapsedDevices = collapsed
-            self?.update(.smooth)
-        }.store(in: &observations)
-        UserDefaults.observeChanges({ TabGrouping.isEnabled }) { [weak self] _ in
-            self?.update(.smooth)
-        }.store(in: &observations)
-        UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) { [weak self] _ in
-            self?.table.textSizeDidChange()
-            self?.needsLayout = true
-        }.store(in: &observations)
-        table.onExtraHeightChange = { [weak self] in
-            DS.animate(.smooth) { self?.placeList() }
+        rows.collapsedDevices = interface.sidebar.collapsedDevices
+        rows.onArrange = { [weak self] in
+            self?.rows.placeHeaders()
+            self?.placeList()
         }
-        table.collapsedDevices = interface.sidebar.collapsedDevices
-        table.update(animated: false)
+        observe()
+        rows.update(nil)
     }
 
     @available(*, unavailable)
@@ -86,6 +75,29 @@ final class SidebarListView: NSView {
 
     override var isFlipped: Bool {
         true
+    }
+
+    private func observe() {
+        tabManager.didChange.sink { [weak self] motion in
+            self?.rows.update(motion)
+        }.store(in: &observations)
+        interface.$sidebar.map(\.collapsedDevices).removeDuplicates().dropFirst().sink { [weak self] collapsed in
+            self?.rows.collapsedDevices = collapsed
+            self?.rows.update(.smooth)
+        }.store(in: &observations)
+        UserDefaults.observeChanges({ TabGrouping.isEnabled }) { [weak self] _ in
+            self?.rows.update(.smooth)
+        }.store(in: &observations)
+        UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) { [weak self] _ in
+            self?.rows.update(nil)
+        }.store(in: &observations)
+        UserDefaults.observeChanges({ UserDefaults.standard.string(forKey: RemoteDeviceIdentity.chosenNameKey) }) {
+            [weak self] _ in self?.rows.updateDeviceNames()
+        }.store(in: &observations)
+        // Published before the new list is there to be read.
+        RemoteHostDirectory.shared.$paired.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.rows.updateDeviceNames()
+        }.store(in: &observations)
     }
 
     private func fillNewTabRow() {
@@ -106,18 +118,6 @@ final class SidebarListView: NSView {
     }
 
     // MARK: - Layout
-
-    private func update(_ motion: TabMotion?) {
-        guard bounds.width > 0 else {
-            table.update(animated: false)
-            needsLayout = true
-            return
-        }
-        TabMotion.run(motion) {
-            self.table.update(animated: motion != nil)
-            self.placeList()
-        }
-    }
 
     override func layout() {
         super.layout()
@@ -144,25 +144,24 @@ final class SidebarListView: NSView {
     /// New Tab follows the last tab until the tabs no longer fit; then it stays at the bottom and only the tabs scroll,
     /// ending above it.
     private func placeList() {
-        let top = header.frame.maxY
-        let bottom = footer.frame.minY
-        let end = top + DS.Padding.m + table.contentHeight
-        let lowest = bottom - DS.Padding.m - Self.newTabHeight
-        let fits = end <= lowest
-        let row = NSRect(
-            x: DS.Padding.m,
-            y: min(end, lowest),
-            width: bounds.width - DS.Padding.m * 2,
-            height: Self.newTabHeight,
+        let top = header.frame.maxY, bottom = footer.frame.minY
+        guard bottom > top else { return }
+        // Another width lays the rows out again, and ends up here once more.
+        rows.setFrameSize(NSSize(width: bounds.width, height: rows.frame.height))
+        let content = DS.Padding.m + rows.contentHeight
+        let room = bottom - DS.Padding.m - Self.newTabHeight - top
+        let fits = content <= room
+        scrollView.frame = NSRect(x: 0, y: top, width: bounds.width, height: fits ? bottom - top : room)
+        rows.setFrameSize(NSSize(width: bounds.width, height: rows.contentHeight))
+        newTabRow.frame = backingAlignedRect(
+            NSRect(
+                x: DS.Padding.m,
+                y: top + min(content, room),
+                width: bounds.width - DS.Padding.m * 2,
+                height: Self.newTabHeight,
+            ),
+            options: .alignAllEdgesNearest,
         )
-        newTabRow.frame = backingAlignedRect(row, options: .alignAllEdgesNearest)
-        scrollView.frame = NSRect(
-            x: 0,
-            y: top,
-            width: bounds.width,
-            height: max(0, (fits ? bottom : lowest) - top),
-        )
-        scrollView.verticalScrollElasticity = fits ? .none : .allowed
     }
 
     // MARK: - Actions

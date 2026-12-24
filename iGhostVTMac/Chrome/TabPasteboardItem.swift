@@ -66,3 +66,19 @@ enum TabPasteboardItem {
         )
     }
 }
+
+extension TabManager {
+    /// The slots a tab of this window can be dragged to: grouped by device, it stays among its device's.
+    func slots(for tab: TerminalTab) -> ClosedRange<Int>? {
+        guard tabs.contains(where: { $0 === tab }) else { return nil }
+        return slots(ofDevice: tab.remoteHostID)
+    }
+
+    /// The slots that hold the tabs of a device, or all of them while the tabs are not grouped.
+    func slots(ofDevice hostID: String?) -> ClosedRange<Int>? {
+        let isGrouped = TabGrouping.isEnabled
+        let slots = tabs.indices.filter { !isGrouped || tabs[$0].remoteHostID == hostID }
+        guard let first = slots.first, let last = slots.last else { return nil }
+        return first ... last
+    }
+}

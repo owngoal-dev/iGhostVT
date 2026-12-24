@@ -25,9 +25,8 @@ final class TabChipView: TabItemView {
 
     static let height: CGFloat = 25
     private static let closeSize: CGFloat = 15
-    private static let liftedScale: CGFloat = 1.04
     /// How far a press may wander before it is the window that moves.
-    private static let windowDragDistance: CGFloat = 3
+    private static let windowDragDistance: CGFloat = 4
 
     weak var strip: TabChipsView?
 
@@ -110,18 +109,8 @@ final class TabChipView: TabItemView {
 
     /// Call inside the animation that carries the lift.
     func applyLiftedLook() {
-        let isLifted = lift != nil
-        liftedPlate.alphaValue = isLifted ? 1 : 0
-        // AppKit keeps a layer's anchor in its corner, so growing around the middle takes a shift as well.
-        let scale = isLifted ? Self.liftedScale : 1
-        var transform = CATransform3DMakeTranslation(
-            bounds.width * (1 - scale) / 2,
-            bounds.height * (1 - scale) / 2,
-            0,
-        )
-        transform = CATransform3DScale(transform, scale, scale, 1)
-        layer?.transform = transform
-        layer?.zPosition = isLifted ? 1 : 0
+        liftedPlate.alphaValue = lift == nil ? 0 : 1
+        layer?.zPosition = lift == nil ? 0 : 1
     }
 
     func prepareLiftedPlate() {
