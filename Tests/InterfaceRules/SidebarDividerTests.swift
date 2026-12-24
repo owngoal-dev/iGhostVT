@@ -19,6 +19,17 @@ func sidebarDividerTests() {
     check(accepts(-12, strip: true), true, "left of the line the strip's height makes no difference")
     check(accepts(0, strip: true), true, "nor on the line")
 
+    print("sidebar-divider: which way a drag goes")
+    func isAcross(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        SidebarDividerRules.isAcross(from: CGPoint(x: 316, y: 146), to: CGPoint(x: 316 + x, y: 146 + y))
+    }
+    check(isAcross(10, 0), true, "a slow drag, recognized after exactly 10 points, moves the line")
+    check(isAcross(-10, 0), true, "to the left too")
+    check(isAcross(9, -5), true, "and one that is not quite level")
+    check(isAcross(0, 10), false, "straight down scrolls the list")
+    check(isAcross(-5, 9), false, "and so does mostly down")
+    check(isAcross(0, 0), false, "a finger that has not moved does neither")
+
     print("sidebar-divider: how wide it gets")
     func width(_ translation: CGFloat, from start: CGFloat = 320, rightToLeft: Bool = false) -> CGFloat {
         SidebarDividerRules.width(start: start, translation: translation, isRightToLeft: rightToLeft)

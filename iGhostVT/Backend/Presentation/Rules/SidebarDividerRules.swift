@@ -23,7 +23,13 @@ enum SidebarDividerRules {
         return distance >= -reachOverSidebar
     }
 
-    /// Always counted from the width the drag began at, so going past an end and back stays under the finger.
+    /// Whether a finger that went from `start` to `point` drags the line rather than scrolls what is beside it.
+    static func isAcross(from start: CGPoint, to point: CGPoint) -> Bool {
+        abs(point.x - start.x) > abs(point.y - start.y)
+    }
+
+    /// `translation` counts from where the finger went down, so that the line is under it all the way, past an end and
+    /// back included.
     static func width(start: CGFloat, translation: CGFloat, isRightToLeft: Bool) -> CGFloat {
         let width = start + (isRightToLeft ? -translation : translation)
         return min(max(width, widthRange.lowerBound), widthRange.upperBound)

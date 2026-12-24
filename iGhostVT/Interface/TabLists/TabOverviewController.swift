@@ -370,6 +370,26 @@ extension TabOverviewController: UICollectionViewDelegateFlowLayout {
         menu(at: indexPath)
     }
 
+    /// iOS 15.
+    func collectionView(
+        _: UICollectionView,
+        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
+    ) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    /// iOS 15.
+    func collectionView(
+        _: UICollectionView,
+        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
+    ) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    private func menuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        (configuration.identifier as? UUID).flatMap { dataSource.indexPath(for: .tab($0)) }.flatMap(menuPreview(at:))
+    }
+
     private func menu(at indexPath: IndexPath) -> UIContextMenuConfiguration? {
         guard let tab = tab(at: indexPath) else { return nil }
         return UIContextMenuConfiguration(
@@ -425,9 +445,9 @@ extension TabOverviewController: UICollectionViewDragDelegate, UICollectionViewD
         guard let outcome = tabDrop.update(session, over: resting) else {
             return UICollectionViewDropProposal(operation: .cancel)
         }
-        // The new-tab card stays last, so there is no gap to open where it is.
+        // The new-tab card stays last, so there is no gap to open where it is. Between the cards the last one stays open.
         let last = tabManager.tabs.count - (outcome == .reorder ? 1 : 0)
-        guard let destination, destination.item <= last else {
+        if let destination, destination.item > last {
             return UICollectionViewDropProposal(operation: .move, intent: .unspecified)
         }
         return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
@@ -512,7 +532,7 @@ private final class NewTabCardCell: UICollectionViewCell {
         configuration.baseForegroundColor = .secondaryLabel
         button.configuration = configuration
         button.configurationUpdateHandler = { button in
-            button.configuration?.preferredSymbolConfigurationForImage = .init(font: DS.font(.symbol))
+            button.configuration?.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.symbol)
         }
         button.accessibilityLabel = String(localized: "New Tab")
         contentView.fill(with: button)

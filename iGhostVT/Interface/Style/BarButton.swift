@@ -42,7 +42,7 @@ final class BarButton: UIButton {
         }
         configuration.cornerStyle = .capsule
         configuration.contentInsets = .zero
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(font: DS.font(.control))
+        configuration.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.control)
         return configuration
     }
 
@@ -54,7 +54,7 @@ final class BarButton: UIButton {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(font: DS.font(.control))
+            configuration?.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.control)
         }
     }
 }

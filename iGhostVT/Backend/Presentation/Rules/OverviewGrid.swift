@@ -51,10 +51,18 @@ struct SidebarLayout: Equatable {
     /// Empty content above the first row.
     static let listHeaderHeight = listPadding - rowSpacing / 2
 
+    /// The row a tab held at `y` in the list's content is to take. It changes as the finger goes from one row onto the
+    /// next, not at a row's middle, and above the first row or below the last it is that one.
+    static func row(at y: CGFloat, rowHeight: CGFloat, count: Int) -> Int {
+        max(0, min(count - 1, Int(((y - listHeaderHeight) / rowHeight).rounded(.down))))
+    }
+
     var listTop: CGFloat
     var listBottom: CGFloat
-    /// Room the list leaves under its last row for New Tab and whatever covers it.
+    /// How much of the list's bottom is covered.
     var listBottomInset: CGFloat
+    /// The list's content under its last row, all of what is left to see and never less than New Tab needs.
+    var listFooterHeight: CGFloat
     var newTabTop: CGFloat
     var settingsCenter: CGFloat
 
@@ -68,7 +76,11 @@ struct SidebarLayout: Equatable {
 
         let uncoveredBottom = max(listTop, min(listBottom, input.height - input.safeBottom - input.listCover))
         let newTabRoom = input.newTabHeight + Self.listPadding
-        listBottomInset = Self.rowSpacing / 2 + newTabRoom + listBottom - uncoveredBottom
+        listBottomInset = listBottom - uncoveredBottom
+        listFooterHeight = max(
+            Self.rowSpacing / 2 + newTabRoom,
+            uncoveredBottom - listTop - Self.listHeaderHeight - input.rowsHeight,
+        )
         let rowsEnd = listTop + Self.listHeaderHeight + input.rowsHeight - input.scrolled
         newTabTop = min(rowsEnd + Self.rowSpacing / 2, max(listTop, uncoveredBottom - newTabRoom))
     }

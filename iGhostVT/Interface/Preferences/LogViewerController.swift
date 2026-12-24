@@ -106,7 +106,7 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
 
     private func addEmptyView() {
         emptyIcon.tintColor = .secondaryLabel
-        emptyIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: DS.font(.heroSymbol))
+        emptyIcon.preferredSymbolConfiguration = DS.symbolConfiguration(.heroSymbol)
         for label in [emptyLabel, locationLabel] {
             label.numberOfLines = 0
             label.textAlignment = .center

@@ -80,7 +80,7 @@ final class FindDockView: UIView {
     }
 
     private func scaleSymbols() {
-        let symbols = UIImage.SymbolConfiguration(font: DS.font(.label))
+        let symbols = DS.symbolConfiguration(.label)
         older.setImage(UIImage(systemName: "chevron.up", withConfiguration: symbols), for: .normal)
         newer.setImage(UIImage(systemName: "chevron.down", withConfiguration: symbols), for: .normal)
         history.scaleSymbols()
@@ -223,7 +223,7 @@ private final class FindHistoryButton: UIButton {
     }
 
     func scaleSymbols() {
-        magnifier.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: DS.font(.label))
+        magnifier.preferredSymbolConfiguration = DS.symbolConfiguration(.label)
         chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: DS.font(.captionEmphasis), scale: .small)
     }
 
