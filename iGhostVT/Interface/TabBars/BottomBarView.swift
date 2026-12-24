@@ -7,7 +7,7 @@ import Combine
 import UIKit
 
 /// The floating bar at compact width: the active tab's title, ⋯ and the overview, or + and the settings with no tab.
-final class BottomBarView: UIView {
+final class BottomBarView: TabBarView {
     static let height: CGFloat = 52
     private static let controlSide: CGFloat = 44
 
@@ -118,8 +118,7 @@ final class BottomBarView: UIView {
         setNeedsLayout()
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    override func placeControls() {
         glass.frame = bounds
         let side = Self.controlSide
         let gap = DS.Padding.m

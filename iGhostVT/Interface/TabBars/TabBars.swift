@@ -106,6 +106,34 @@ enum TabBars {
     }
 }
 
+/// A bar with its controls placed by frame. One that comes in has them in place from the start, whatever moves with it:
+/// they would otherwise fly in from where they were at the bar's last size.
+class TabBarView: UIView {
+    private var isComingIn = true
+
+    override var isHidden: Bool {
+        didSet {
+            if isHidden {
+                isComingIn = true
+            }
+        }
+    }
+
+    override final func layoutSubviews() {
+        super.layoutSubviews()
+        guard isComingIn, !isHidden, bounds.width > 0 else { return placeControls() }
+        isComingIn = false
+        UIView.performWithoutAnimation {
+            placeControls()
+            for view in subviews {
+                view.layoutIfNeeded()
+            }
+        }
+    }
+
+    func placeControls() {}
+}
+
 /// Labels VoiceOver reads as one stop. They are asked at that moment: a retitle has nothing to keep in step here.
 class LabelGroupView: UIView {
     var labels: [UIView] = []

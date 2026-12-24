@@ -8,7 +8,7 @@ import UIKit
 
 /// The top strip stood on end, in the column an unfolded Duo keeps beside the window for the status bar. The terminal
 /// has the top strip's height back. With the sidebar open only ⋯ is left: the rest is in there.
-final class SideStripView: UIView {
+final class SideStripView: TabBarView {
     /// Where the column is free, from the window's top: the time, the signal and the battery end at about 95.
     static let topReserve: CGFloat = 104
     private static let controlSide: CGFloat = 40
@@ -105,8 +105,7 @@ final class SideStripView: UIView {
         TabBars.show(shown, of: [newTabButton, strip, moreButton], spring, alongside: layout)
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    override func placeControls() {
         if laidOutSize != bounds.size {
             laidOutSize = bounds.size
             showWhatFits(nil) {}

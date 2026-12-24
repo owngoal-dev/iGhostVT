@@ -8,7 +8,7 @@ import UIKit
 
 /// The bar over the terminal at regular width: the tabs while the sidebar is closed, the active one's title while it
 /// is open and lists them itself.
-final class TabStripView: UIView {
+final class TabStripView: TabBarView {
     static let height: CGFloat = 56
     private static let controlSide: CGFloat = 40
 
@@ -122,8 +122,7 @@ final class TabStripView: UIView {
         }
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    override func placeControls() {
         glass.frame = bounds
         let side = Self.controlSide
         let gap = DS.Padding.s
