@@ -70,6 +70,6 @@ struct SidebarLayout: Equatable {
         let newTabRoom = input.newTabHeight + Self.listPadding
         listBottomInset = Self.rowSpacing / 2 + newTabRoom + listBottom - uncoveredBottom
         let rowsEnd = listTop + Self.listHeaderHeight + input.rowsHeight - input.scrolled
-        newTabTop = min(rowsEnd + Self.rowSpacing / 2, uncoveredBottom - newTabRoom)
+        newTabTop = min(rowsEnd + Self.rowSpacing / 2, max(listTop, uncoveredBottom - newTabRoom))
     }
 }

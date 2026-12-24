@@ -35,8 +35,11 @@ class TabNameStack: UIStackView {
         [title.text, subtitle.text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// As tall as Auto Layout makes the two labels, each a whole number of pixels.
     static func height(_ role: DS.TextRole, spacing: CGFloat) -> CGFloat {
-        DS.font(role).lineHeight + spacing + DS.font(.caption).lineHeight
+        let scale = max(1, UITraitCollection.current.displayScale)
+        let lines = [role, .caption].map { (DS.font($0).lineHeight * scale).rounded(.up) / scale }
+        return lines[0] + spacing + lines[1]
     }
 }
 

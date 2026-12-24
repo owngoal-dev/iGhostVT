@@ -66,6 +66,9 @@ final class TabCardCell: UICollectionViewCell {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
+        // Gives way: the cell's own height, set from the same numbers, rounds differently.
+        let previewHeight = preview.heightAnchor.constraint(equalToConstant: Self.previewHeight)
+        previewHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: card.topAnchor),
             header.leadingAnchor.constraint(equalTo: card.leadingAnchor),
@@ -74,7 +77,7 @@ final class TabCardCell: UICollectionViewCell {
             preview.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             preview.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             preview.bottomAnchor.constraint(equalTo: card.bottomAnchor),
-            preview.heightAnchor.constraint(equalToConstant: Self.previewHeight),
+            previewHeight,
         ])
     }
 

@@ -35,7 +35,7 @@ final class TabOverviewController: UIViewController {
     private lazy var barBottom = bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
     private weak var heading: OverviewHeading?
     private lazy var tabDrop = TabListDrop(tabManager: tabManager)
-    private var cardSize = CGSize.zero
+    private var cardSize = CGSize(width: cardWidth.lowerBound, height: TabCardCell.height)
     private var observations: Set<AnyCancellable> = []
 
     init(tabManager: TabManager, interface: WindowInterfaceState, onClose: @escaping () -> Void) {
@@ -130,6 +130,7 @@ final class TabOverviewController: UIViewController {
     ) -> UIButton {
         var configuration = UIButton.Configuration.plain()
         configuration.title = title
+        configuration.titleLineBreakMode = .byTruncatingTail
         configuration.baseForegroundColor = color
         configuration.contentInsets = NSDirectionalEdgeInsets(
             top: 0,

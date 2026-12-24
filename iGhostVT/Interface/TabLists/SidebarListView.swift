@@ -33,11 +33,13 @@ final class SidebarListView: UIView {
     private let tabManager: TabManager
     private let interface: WindowInterfaceState
 
-    private let header = UIStackView()
     private let name = StyledLabel(.title)
+    /// Keeps New Tab, which moves with the rows, from going over the header when they are pulled up.
+    private let list = UIView()
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let newTabBar = UIView()
     private let newTabButton = TextSizedButton(type: .custom)
+    private let toggle: BarButton
     private let settingsButton: BarButton
     private let hairline = UIView()
 
@@ -69,6 +71,12 @@ final class SidebarListView: UIView {
     init(tabManager: TabManager, interface: WindowInterfaceState) {
         self.tabManager = tabManager
         self.interface = interface
+        toggle = Self.button(
+            "sidebar.leading",
+            label: String(localized: "Toggle Sidebar"),
+        ) { [weak interface] in
+            interface?.showsSidebar.toggle()
+        }
         settingsButton = Self.button(
             "gearshape",
             label: String(localized: "Settings"),
@@ -77,12 +85,12 @@ final class SidebarListView: UIView {
         }
         super.init(frame: .zero)
         clipsToBounds = true
-        buildHeader()
+        name.text = AppEdition.displayName
+        name.accessibilityTraits = .header
+        addSubview(name)
+        addSubview(toggle)
         buildList()
         buildNewTab()
-        // `layoutSubviews` places it, at a size that agrees with the button's own.
-        settingsButton.translatesAutoresizingMaskIntoConstraints = true
-        settingsButton.frame.size = CGSize(width: SidebarLayout.buttonSide, height: SidebarLayout.buttonSide)
         addSubview(settingsButton)
         hairline.alpha = 0.5
         hairline.isUserInteractionEnabled = false
@@ -108,27 +116,10 @@ final class SidebarListView: UIView {
             color.cgColor.alpha < 1 ? .tertiaryLabel : .secondaryLabel
         }
         button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
+        // `layoutSubviews` places it, at the size its own constraints ask for.
+        button.translatesAutoresizingMaskIntoConstraints = true
+        button.frame.size = CGSize(width: SidebarLayout.buttonSide, height: SidebarLayout.buttonSide)
         return button
-    }
-
-    private func buildHeader() {
-        name.text = AppEdition.displayName
-        name.accessibilityTraits = .header
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let toggle = Self.button(
-            "sidebar.leading",
-            label: String(localized: "Toggle Sidebar"),
-        ) { [weak interface] in
-            interface?.showsSidebar.toggle()
-        }
-        header.addArrangedSubview(name)
-        header.addArrangedSubview(toggle)
-        header.alignment = .center
-        header.spacing = DS.Padding.s
-        header.isLayoutMarginsRelativeArrangement = true
-        header.insetsLayoutMarginsFromSafeArea = false
-        addSubview(header)
     }
 
     private func buildList() {
@@ -148,7 +139,9 @@ final class SidebarListView: UIView {
         // A focused row would take a hardware keyboard from the terminal.
         tableView.allowsFocus = false
         dataSource.defaultRowAnimation = .fade
-        addSubview(tableView)
+        list.clipsToBounds = true
+        list.addSubview(tableView)
+        addSubview(list)
     }
 
     private func buildNewTab() {
@@ -179,7 +172,7 @@ final class SidebarListView: UIView {
         newTabButton.accessibilityLabel = String(localized: "New Tab")
         NewTabControl.attach(to: newTabButton, tabManager: tabManager, onOpen: {})
         newTabBar.addSubview(newTabButton)
-        addSubview(newTabBar)
+        list.addSubview(newTabBar)
     }
 
     private func showTheme() {
@@ -194,12 +187,6 @@ final class SidebarListView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        header.directionalLayoutMargins = NSDirectionalEdgeInsets(
-            top: 0,
-            leading: 2 * DS.Padding.s + insets.leading,
-            bottom: 0,
-            trailing: DS.Padding.s,
-        )
         layoutInput = SidebarLayout.Input(
             height: bounds.height,
             top: insets.top,
@@ -215,36 +202,56 @@ final class SidebarListView: UIView {
             newTabHeight: (DS.font(.label).lineHeight + 2 * DS.Padding.m).rounded(.up),
         )
         let layout = SidebarLayout(layoutInput)
-        header.frame = CGRect(x: 0, y: insets.top, width: bounds.width, height: layoutInput.headerHeight)
-        tableView.frame = CGRect(
+        let side = SidebarLayout.buttonSide
+        let nameHeight = DS.font(.title).lineHeight.rounded(.up)
+        let nameStart = 2 * DS.Padding.s + insets.leading
+        name.frame = mirrored(CGRect(
+            x: nameStart,
+            y: insets.top + (layoutInput.headerHeight - nameHeight) / 2,
+            width: max(0, bounds.width - nameStart - side - 2 * DS.Padding.s),
+            height: nameHeight,
+        ))
+        toggle.frame = mirrored(CGRect(
+            x: bounds.width - DS.Padding.s - side,
+            y: insets.top + (layoutInput.headerHeight - side) / 2,
+            width: side,
+            height: side,
+        ))
+        list.frame = CGRect(
             x: 0,
             y: layout.listTop,
             width: bounds.width,
             height: layout.listBottom - layout.listTop,
         )
+        tableView.frame = list.bounds
         if tableView.contentInset.bottom != layout.listBottomInset {
             tableView.contentInset.bottom = layout.listBottomInset
             tableView.verticalScrollIndicatorInsets.bottom = layout.listBottomInset
         }
-        let isRightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let side = SidebarLayout.buttonSide
-        settingsButton.frame = CGRect(
-            x: isRightToLeft ? bounds.width - DS.Padding.m - side : DS.Padding.m,
+        settingsButton.frame = mirrored(CGRect(
+            x: DS.Padding.m,
             y: layout.settingsCenter - side / 2,
             width: side,
             height: side,
-        )
-        hairline.frame = CGRect(x: isRightToLeft ? 0 : bounds.width - 1, y: 0, width: 1, height: bounds.height)
+        ))
+        hairline.frame = mirrored(CGRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height))
         placeNewTab()
+    }
+
+    /// `frame`, given from the leading edge.
+    private func mirrored(_ frame: CGRect) -> CGRect {
+        guard effectiveUserInterfaceLayoutDirection == .rightToLeft else { return frame }
+        return CGRect(x: bounds.width - frame.maxX, y: frame.minY, width: frame.width, height: frame.height)
     }
 
     /// New Tab follows the last row, and stays at the bottom of the list once the rows no longer fit.
     private func placeNewTab() {
         layoutInput.rowsHeight = CGFloat(rowCount + (makesRoomForTab ? 1 : 0)) * tableView.rowHeight
         layoutInput.scrolled = tableView.contentOffset.y
+        let layout = SidebarLayout(layoutInput)
         newTabBar.frame = CGRect(
             x: 0,
-            y: SidebarLayout(layoutInput).newTabTop,
+            y: layout.newTabTop - layout.listTop,
             width: bounds.width,
             height: layoutInput.newTabHeight + SidebarLayout.listPadding,
         )
