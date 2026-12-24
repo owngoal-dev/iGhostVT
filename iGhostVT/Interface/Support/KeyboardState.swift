@@ -93,9 +93,12 @@ final class KeyboardState: ObservableObject {
     /// From its second showing on, iOS 27 puts a hardware keyboard's bar up and takes it down unannounced.
     private func keyBarMoved() {
         guard !isVisible else { return }
+        // Turning the screen with the bar up announces less than the bar covers, and SwiftUI stops avoiding it.
+        if overlap > 0, measure(.zero, isSettled: true).overlap > overlap {
+            holdsUnannouncedBar = true
+        }
+        guard overlap == 0 || holdsUnannouncedBar else { return }
         let measured = unannouncedBarOverlap()
-        // Turning the screen can announce a frame that covers less than the bar does.
-        guard overlap == 0 || holdsUnannouncedBar || measured > overlap else { return }
         holdsUnannouncedBar = measured > 0
         guard measured != overlap else { return }
         withAnimation(Self.keyboardAnimation(duration: 0.25)) {
@@ -104,10 +107,10 @@ final class KeyboardState: ObservableObject {
         }
     }
 
-    /// SwiftUI's own avoidance can miss this bar too, so regular width also goes by it.
+    /// Regular width leaves the bar to SwiftUI, whose own avoidance still hears of it unless the screen turns.
     private func unannouncedBarOverlap() -> CGFloat {
         guard #available(iOS 27.0, *),
-              let window,
+              let window, holdsUnannouncedBar || window.traitCollection.horizontalSizeClass == .compact,
               let screen = window.windowScene?.screen,
               let bar = dockedAccessoryBar(under: .zero, isSettled: true, in: window, on: screen)
         else { return 0 }
