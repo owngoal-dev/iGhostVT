@@ -1,0 +1,690 @@
+//
+//  TerminalRootController.swift
+//  iGhostVT
+//
+
+import Combine
+import UIKit
+
+/// A window's terminals and everything around them.
+///
+/// `layoutPanes()` is the only place that sizes a terminal, `removePane(_:)` the only one that takes it off the window,
+/// and `FocusCoordinator` the only one that moves the keyboard. Nothing here animates a terminal's size: each step on
+/// the way would be one more resize for the program running in it.
+final class TerminalRootController: UIViewController {
+    private let tabManager: TabManager
+    private let interface: WindowInterfaceState
+    private let keyboard = KeyboardState()
+    private let focus: FocusCoordinator
+    private var prompts: WindowPrompts?
+
+    private var panes: [TerminalTab.ID: TerminalPaneView] = [:]
+    private var frontPane: TerminalPaneView?
+    private let paneHost = UIView()
+    private let noTabs = NoTabsView()
+    private let findDock = FindDockView()
+    private let bottomBar: BottomBarView
+    private let topStrip: TabStripView
+    private let sideStrip: SideStripView
+    /// Made when it is first shown: a phone held upright never does.
+    private var sidebar: SidebarListView?
+    private var divider: SidebarDivider?
+
+    private var layout: PaneLayout?
+    private var layoutInput: PaneLayout.Input?
+    private var controlInsets = WindowControlInsets()
+    /// Set while the window turns, folds or is resized: size class, size and safe area do not change together.
+    private var isInTransition = false
+    /// How the next layout pass moves what is around the terminals, for a change that waits for one.
+    private var pendingSpring: DS.Spring?
+
+    private var sidebarState: SidebarState
+    /// The width under the finger, stored only when it lifts.
+    private var draggedSidebarWidth: CGFloat?
+    private var isFinding = false
+    private var findObservation: AnyCancellable?
+    private var rowCheck: DispatchWorkItem?
+    private var settings: UIViewController?
+    private var cancellables: Set<AnyCancellable> = []
+
+    init(tabManager: TabManager, interface: WindowInterfaceState) {
+        self.tabManager = tabManager
+        self.interface = interface
+        sidebarState = interface.sidebar
+        bottomBar = BottomBarView(tabManager: tabManager, interface: interface)
+        topStrip = TabStripView(tabManager: tabManager, interface: interface)
+        sideStrip = SideStripView(tabManager: tabManager, interface: interface)
+        focus = FocusCoordinator(
+            tabManager: tabManager,
+            interface: interface,
+            isKeyboardVisible: { [keyboard] in keyboard.cover.isVisible },
+            isCovered: { [weak interface] in
+                interface.map { $0.showsSettingsSheet || $0.isSwitcherShowing } ?? true
+            },
+        )
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        for view in [paneHost, noTabs, findDock, bottomBar, topStrip, sideStrip] {
+            self.view.addSubview(view)
+        }
+        noTabs.isHidden = true
+        topStrip.isHidden = true
+        sideStrip.isHidden = true
+        view.addInteraction(UIDropInteraction(delegate: self))
+        makeDivider()
+        applyTheme()
+        observe()
+        tabsDidChange(nil)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        focus.restore()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        paneHost.frame = view.bounds
+        if let window = view.window {
+            attach(to: window)
+        }
+        let spring = pendingSpring
+        pendingSpring = nil
+        layoutPanes(spring)
+    }
+
+    /// A full-screen page takes this view off the window for a while; the window it belongs to stays the same.
+    private func attach(to window: UIWindow) {
+        guard keyboard.window !== window else { return }
+        keyboard.window = window
+        prompts = WindowPrompts(tabManager: tabManager, window: window) { [weak self] in
+            self?.focus.alertsDidClose()
+        }
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        layOutOnce(with: coordinator)
+    }
+
+    override func willTransition(
+        to newCollection: UITraitCollection,
+        with coordinator: UIViewControllerTransitionCoordinator,
+    ) {
+        super.willTransition(to: newCollection, with: coordinator)
+        layOutOnce(with: coordinator)
+    }
+
+    /// Once everything about the window has its new value, inside the transition's own animation.
+    private func layOutOnce(with coordinator: UIViewControllerTransitionCoordinator) {
+        guard !isInTransition else { return }
+        isInTransition = true
+        let settle = { [weak self] in
+            guard let self, isInTransition else { return }
+            view.window?.layoutIfNeeded()
+            isInTransition = false
+            layoutPanes()
+        }
+        let isAnimated = coordinator.animate(alongsideTransition: { _ in settle() }, completion: { _ in settle() })
+        if !isAnimated {
+            settle()
+        }
+    }
+
+    /// The window moved or changed its size, which the keyboard's own notifications do not always follow.
+    func windowGeometryDidChange() {
+        guard !isInTransition else { return }
+        keyboard.remeasure()
+        view.setNeedsLayout()
+    }
+
+    // MARK: - What Happens Elsewhere
+
+    private func observe() {
+        interface.focusActiveTerminal = { [weak self] in self?.focus.focusForKeyPress() }
+        interface.willShowSwitcher = { [weak self] in
+            guard let self else { return }
+            interface.keyboardVisibleBeforeSwitcher = keyboard.cover.isVisible
+            tabManager.capturePreviews()
+        }
+        interface.didHideSwitcher = { [weak self] in
+            guard let self else { return }
+            focus.restoreAfterTabSwitch(keyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
+        }
+        keyboard.onChange = { [weak self] animated in self?.layoutPanes(animated ? .keyboard : nil) }
+
+        tabManager.didChange
+            .sink { [weak self] motion in self?.tabsDidChange(motion) }
+            .store(in: &cancellables)
+        // Published before they are stored: these three go by the value they are sent.
+        tabManager.$closeRequest
+            .sink { [weak self] request in
+                self?.panes.values.forEach { $0.isAwaitingClose = $0.tab === request }
+            }
+            .store(in: &cancellables)
+        interface.$sidebar
+            .dropFirst()
+            .sink { [weak self] state in self?.sidebarDidChange(state) }
+            .store(in: &cancellables)
+        interface.$showsSettingsSheet
+            .removeDuplicates()
+            .sink { [weak self] isShown in self?.settingsRequested(isShown) }
+            .store(in: &cancellables)
+
+        AppTheme.shared.didChange
+            .sink { [weak self] in self?.applyTheme() }
+            .store(in: &cancellables)
+        MacLaunchAgent.shared.$status
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.focus.restore() }
+            .store(in: &cancellables)
+
+        for (name, isActive) in [
+            (UIScene.willEnterForegroundNotification, false),
+            (UIScene.didActivateNotification, true),
+        ] {
+            NotificationCenter.default.publisher(for: name)
+                .sink { [weak self] notification in
+                    guard let self, let scene = view.window?.windowScene, notification.object as? UIScene === scene
+                    else { return }
+                    returned(isActive: isActive)
+                }
+                .store(in: &cancellables)
+        }
+        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.alertDidDisappear() }
+            .store(in: &cancellables)
+    }
+
+    /// Nothing is measured or resized in the background, where the system turns the window for its snapshots.
+    private func returned(isActive: Bool) {
+        keyboard.remeasure()
+        view.setNeedsLayout()
+        // The system took the keyboard away when the window left.
+        if isActive {
+            focus.restore()
+        }
+    }
+
+    private func applyTheme() {
+        let background = AppTheme.shared.backgroundColor
+        view.backgroundColor = background
+        // It slides over the terminals.
+        sidebar?.backgroundColor = background
+    }
+
+    // MARK: - Tabs
+
+    /// A new tab is shown first, then given the keyboard, and only then is the old one hidden or removed: the keyboard
+    /// passes from one terminal to the other without going down.
+    private func tabsDidChange(_ motion: TabMotion?) {
+        let keyboardWasVisible = if interface.showsSwitcher {
+            interface.keyboardVisibleBeforeSwitcher
+        } else {
+            focus.isOwedFocusAfterAlert ?? keyboard.cover.isVisible
+        }
+        let spring = motion.map { $0 == .structure ? DS.Spring.structure : .smooth }
+        let mounted = tabManager.tabs.filter { panes[$0.id] == nil }.map(mountPane(for:))
+        let previous = frontPane
+        let front = tabManager.activeTabID.flatMap { panes[$0] }
+        frontPane = front
+        if front !== previous {
+            observeFind(in: front?.tab.search)
+            show(front, fading: mounted.contains { $0 === front } ? spring : nil)
+        }
+        let open = Set(tabManager.tabs.map(\.id))
+        for pane in panes.values.filter({ !open.contains($0.tab.id) }) {
+            removePane(pane, wasFront: pane === previous, keyboardWasVisible: keyboardWasVisible, spring)
+        }
+        if front !== previous {
+            focus.restoreAfterTabSwitch(keyboardWasVisible: keyboardWasVisible)
+            previous?.setFront(false)
+        }
+        showNoTabs(front == nil, spring)
+        view.setNeedsLayout()
+        scheduleRowCheck()
+    }
+
+    private func mountPane(for tab: TerminalTab) -> TerminalPaneView {
+        let pane = TerminalPaneView(tab: tab) { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            tabManager.requestClose(tab, from: .statusCard)
+        }
+        // A tab behind can be locked from the sidebar, or lose its shell, and neither may move the keyboard.
+        pane.onStatusChange = { [weak self, weak pane] status in
+            guard let self, let pane, pane === frontPane else { return }
+            focus.statusDidChange(status)
+        }
+        pane.onLockChange = { [weak self, weak pane] in
+            guard let self, let pane, pane === frontPane else { return }
+            focus.restore()
+        }
+        pane.onFindDismiss = { [weak self, weak pane] terminalTakesFocus in
+            guard let self, let pane, pane === frontPane, terminalTakesFocus else { return }
+            focus.restore()
+        }
+        pane.onRowsChange = { [weak self] in self?.scheduleRowCheck() }
+        pane.isAwaitingClose = tabManager.closeRequest === tab
+        panes[tab.id] = pane
+        UIView.performWithoutAnimation {
+            paneHost.addSubview(pane)
+            if let layout {
+                pane.place(layout)
+            }
+        }
+        return pane
+    }
+
+    /// Only a new pane fades in, over the one it replaces rather than through it: two terminals drawing at once hold
+    /// twice the memory.
+    private func show(_ pane: TerminalPaneView?, fading spring: DS.Spring?) {
+        guard let pane else { return }
+        pane.setFront(true)
+        paneHost.bringSubviewToFront(pane)
+        guard let spring, layout != nil else { return }
+        pane.alpha = 0
+        DS.animate(spring) { pane.alpha = 1 }
+    }
+
+    /// Every way out of the window ends here: closed, detached, or moved to another window.
+    private func removePane(
+        _ pane: TerminalPaneView,
+        wasFront: Bool,
+        keyboardWasVisible: Bool,
+        _ spring: DS.Spring?,
+    ) {
+        // Only a picture of it leaves, taken while it is still in the window. A terminal behind draws nothing, and
+        // has no picture.
+        let picture = wasFront && spring != nil ? pane.terminal.picture() : nil
+        let hadFocus = pane.terminal.isFirstResponder
+        if hadFocus {
+            focus.restoreAfterTabSwitch(keyboardWasVisible: keyboardWasVisible)
+            // Nobody took over: the keyboard and its bar go down together now, not in two parts with the view.
+            if pane.terminal.isFirstResponder {
+                _ = pane.terminal.resignFirstResponder()
+            }
+        }
+        if let picture, let spring {
+            animateExit(picture, from: pane.terminal.convert(pane.terminal.bounds, to: paneHost), spring)
+        }
+        panes[pane.tab.id] = nil
+        pane.removeFromSuperview()
+        keyboard.remeasure()
+        if hadFocus {
+            checkKeyBar(of: pane.terminal)
+        }
+    }
+
+    private func animateExit(_ picture: UIImage, from frame: CGRect, _ spring: DS.Spring) {
+        let exit = UIImageView(image: picture)
+        exit.frame = frame
+        paneHost.addSubview(exit)
+        DS.animate(spring) {
+            exit.alpha = 0
+            exit.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+        } completion: {
+            exit.removeFromSuperview()
+        }
+    }
+
+    /// The system was seen to leave a removed terminal's key bar on screen. By now it had time to take it down.
+    private func checkKeyBar(of terminal: LockableTerminalView) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, terminal.window == nil, terminal.inputAccessoryView?.window != nil,
+                  view.window?.firstResponderView == nil
+            else { return }
+            AppLog.warning(.keyboard, "the key bar of a terminal that left the window is still on screen")
+            terminal.reloadInputViews()
+            keyboard.remeasure()
+        }
+    }
+
+    private func showNoTabs(_ isShown: Bool, _ spring: DS.Spring?) {
+        guard noTabs.isHidden == isShown else { return }
+        guard let spring, layout != nil else {
+            noTabs.isHidden = !isShown
+            noTabs.alpha = isShown ? 1 : 0
+            return
+        }
+        if isShown {
+            noTabs.isHidden = false
+            noTabs.alpha = 0
+        }
+        DS.animate(spring) {
+            self.noTabs.alpha = isShown ? 1 : 0
+        } completion: { [weak self] in
+            guard let self else { return }
+            noTabs.isHidden = !tabManager.tabs.isEmpty
+        }
+    }
+
+    private func observeFind(in search: TerminalSearch?) {
+        findDock.search?.isEditing = false
+        findDock.search = search
+        isFinding = false
+        findObservation = search?.$isPresented
+            .sink { [weak self] isPresented in
+                guard let self, isPresented != isFinding else { return }
+                isFinding = isPresented
+                // Opening it brings the keyboard too, in this same turn: one size for both.
+                setNeedsLayout(.snappy)
+            }
+    }
+
+    // MARK: - Layout
+
+    private func setNeedsLayout(_ spring: DS.Spring) {
+        pendingSpring = spring
+        view.setNeedsLayout()
+    }
+
+    /// Reads the window in this one place, for `PaneLayout` to work everything out from.
+    private func currentInput(of window: UIWindow) -> PaneLayout.Input {
+        let safeArea = window.safeAreaInsets
+        var safeRight = safeArea.right
+        #if DEBUG
+            // A Duo's status bar at the side, on a simulator that takes touches.
+            safeRight += UserDefaults.standard.double(forKey: "UITestTrailingInset")
+        #endif
+        let isRegular = traitCollection.usesRegularChrome
+        let sidebarWidth = draggedSidebarWidth ?? CGFloat(sidebarState.sidebarWidth)
+        return PaneLayout.Input(
+            windowSize: window.bounds.size,
+            safeTop: safeArea.top,
+            safeLeft: safeArea.left,
+            safeBottom: safeArea.bottom,
+            safeRight: safeRight,
+            isRegular: isRegular,
+            isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
+            sidebarWidth: isRegular && sidebarState.showsSidebar ? sidebarWidth : nil,
+            keyboard: keyboard.cover,
+            isFinding: isFinding,
+            statusBarCrossesTop: window.isCrossedByStatusBar,
+            hasHomeIndicator: UIDevice.current.userInterfaceIdiom == .phone && safeArea.bottom > 0,
+            windowControlsTop: controlInsets.top,
+        )
+    }
+
+    /// Terminals take their final size at once; `spring` moves what is around them. Without one, that follows whatever
+    /// animation this is called in.
+    private func layoutPanes(_ spring: DS.Spring? = nil) {
+        guard let window = view.window, !isInTransition else { return }
+        if layout != nil, window.windowScene?.activationState == .background {
+            return
+        }
+        let controls = WindowControlInsets(of: view)
+        let controlsMoved = controls != controlInsets
+        controlInsets = controls
+        let input = currentInput(of: window)
+        guard input != layoutInput || controlsMoved else { return }
+        let isFirst = layout == nil
+        let layout = PaneLayout(input)
+        layoutInput = input
+        self.layout = layout
+
+        UIView.performWithoutAnimation {
+            for pane in panes.values {
+                pane.place(layout)
+            }
+            noTabs.frame = layout.terminalArea
+            noTabs.showsCredit = input.isRegular
+            noTabs.layoutIfNeeded()
+            swapBars(for: layout)
+            prepareSidebar(for: layout)
+        }
+        if let spring, !isFirst {
+            DS.animate(spring) {
+                self.placeChrome(layout, input)
+            } completion: { [weak self] in
+                self?.hideClosedSidebar()
+            }
+        } else {
+            placeChrome(layout, input)
+            hideClosedSidebar()
+        }
+        scheduleRowCheck()
+    }
+
+    /// The bar that comes in starts from its own place, not from wherever it was last.
+    private func swapBars(for layout: PaneLayout) {
+        let shown: UIView = switch layout.placement {
+        case .bottomBar: bottomBar
+        case .topStrip: topStrip
+        case .sideStrip: sideStrip
+        }
+        for bar in [bottomBar, topStrip, sideStrip] as [UIView] where bar.isHidden != (bar !== shown) {
+            bar.isHidden = bar !== shown
+            if bar === shown {
+                bar.frame = layout.tabBar
+            }
+        }
+        if !isFinding {
+            findDock.frame = layout.findDock
+        }
+    }
+
+    private func placeChrome(_ layout: PaneLayout, _ input: PaneLayout.Input) {
+        findDock.frame = layout.findDock
+        switch layout.placement {
+        case .bottomBar:
+            bottomBar.frame = layout.tabBar
+            // In place behind the software keyboard, so that it is there when the keyboard goes.
+            let isCovered = input.keyboard.isVisible || input.isFinding
+            bottomBar.alpha = isCovered ? 0 : 1
+            bottomBar.isUserInteractionEnabled = !isCovered
+            bottomBar.accessibilityElementsHidden = isCovered
+        case .topStrip:
+            topStrip.frame = layout.tabBar
+            topStrip.leadingInset = layout.sidebar == nil ? controlInsets.leading : 0
+            topStrip.layoutIfNeeded()
+        case .sideStrip:
+            sideStrip.frame = layout.tabBar
+            sideStrip.bottomInset = layout.sideStripBottomInset
+            sideStrip.layoutIfNeeded()
+        }
+        placeSidebar(layout, input)
+        view.accessibilityElements = accessibilityOrder(for: layout)
+    }
+
+    /// The sidebar, the tabs, the terminal: the order they are read in is not the one they lie in.
+    private func accessibilityOrder(for layout: PaneLayout) -> [Any] {
+        let sidebarParts: [UIView?] = layout.sidebar == nil ? [] : [sidebar, divider?.handle]
+        let bars: [UIView] = [topStrip, sideStrip].filter { !$0.isHidden }
+        return sidebarParts.compactMap(\.self) + bars + [noTabs, paneHost, findDock, bottomBar].filter { !$0.isHidden }
+    }
+
+    // MARK: - Sidebar
+
+    private func sidebarDidChange(_ state: SidebarState) {
+        let isToggled = state.showsSidebar != sidebarState.showsSidebar
+        sidebarState = state
+        layoutPanes(isToggled ? .smooth : nil)
+    }
+
+    /// Puts a sidebar about to open outside the window, past the notch of a phone on its side.
+    private func prepareSidebar(for layout: PaneLayout) {
+        guard let frame = layout.sidebar else { return }
+        let sidebar = sidebar ?? makeSidebar()
+        guard sidebar.isHidden else { return }
+        sidebar.frame = closedSidebarFrame(width: frame.width)
+        sidebar.isHidden = false
+        sidebar.layoutIfNeeded()
+    }
+
+    private func placeSidebar(_ layout: PaneLayout, _ input: PaneLayout.Input) {
+        guard let sidebar, !sidebar.isHidden else { return }
+        guard let frame = layout.sidebar else {
+            sidebar.frame = closedSidebarFrame(width: sidebar.frame.width)
+            divider?.handle.isHidden = true
+            return
+        }
+        sidebar.frame = frame
+        sidebar.insets = SidebarListView.Insets(
+            top: input.safeTop,
+            leading: controlInsets.leading,
+            safeBottom: layout.sidebarSafeBottom,
+            bottomGap: layout.sidebarBottomGap,
+            footerLift: layout.sidebarFooterLift,
+            listCover: layout.sidebarListCover,
+        )
+        sidebar.layoutIfNeeded()
+        let line = input.isRightToLeft ? frame.minX : frame.maxX
+        divider?.handle.isHidden = false
+        divider?.handle.frame = CGRect(
+            x: line - SidebarDivider.Handle.width / 2,
+            y: 0,
+            width: SidebarDivider.Handle.width,
+            height: frame.height,
+        )
+    }
+
+    private func hideClosedSidebar() {
+        guard layout?.sidebar == nil else { return }
+        sidebar?.isHidden = true
+    }
+
+    private func closedSidebarFrame(width: CGFloat) -> CGRect {
+        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return CGRect(
+            x: isRightToLeft ? view.bounds.width : -width,
+            y: 0,
+            width: width,
+            height: view.bounds.height,
+        )
+    }
+
+    private func makeSidebar() -> SidebarListView {
+        let sidebar = SidebarListView(tabManager: tabManager, interface: interface)
+        sidebar.isHidden = true
+        sidebar.backgroundColor = AppTheme.shared.backgroundColor
+        view.insertSubview(sidebar, aboveSubview: sideStrip)
+        self.sidebar = sidebar
+        return sidebar
+    }
+
+    private func makeDivider() {
+        let divider = SidebarDivider(in: view)
+        divider.layout = { [weak self] in self?.layout }
+        divider.pane = { [weak self] in self?.frontPane }
+        divider.onDrag = { [weak self] width in
+            guard let self else { return }
+            draggedSidebarWidth = width
+            layoutPanes()
+        }
+        divider.onCommit = { [weak self] width in self?.interface.sidebarWidth = Double(width) }
+        divider.handle.isHidden = true
+        view.addSubview(divider.handle)
+        self.divider = divider
+    }
+
+    // MARK: - Settings and Alerts
+
+    /// How long a presentation waits for a menu or another page to be out of the way.
+    private static let presentationLimit: TimeInterval = 2
+
+    private func settingsRequested(_ isShown: Bool) {
+        if isShown {
+            guard settings == nil else { return }
+            let controller = SettingsController { [weak self] in self?.settingsDidClose() }
+            settings = controller
+            presentSettings(controller, until: CFAbsoluteTimeGetCurrent() + Self.presentationLimit)
+        } else if let settings, settings.presentingViewController != nil, !settings.isBeingDismissed {
+            settings.dismiss(animated: true)
+        }
+    }
+
+    /// Over whatever is on top, the tab overview included. UIKit drops a presentation begun while another ends, so this
+    /// tries again until it is taken.
+    private func presentSettings(_ controller: UIViewController, until deadline: CFAbsoluteTime) {
+        guard settings === controller, controller.presentingViewController == nil else { return }
+        guard CFAbsoluteTimeGetCurrent() < deadline else {
+            AppLog.warning(.app, "Settings was not presented: the window stayed busy")
+            return settingsDidClose()
+        }
+        var top: UIViewController = self
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        if view.window != nil || top !== self, !top.isBeingDismissed, !top.isBeingPresented {
+            top.present(controller, animated: true)
+        }
+        guard controller.presentingViewController == nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak controller] in
+            guard let controller else { return }
+            self?.presentSettings(controller, until: deadline)
+        }
+    }
+
+    private func settingsDidClose() {
+        settings = nil
+        interface.showsSettingsSheet = false
+        focus.restore()
+    }
+
+    /// Alerts are presented from here when nothing else is up, which is the only time they take the keyboard from a
+    /// terminal.
+    override func present(
+        _ viewControllerToPresent: UIViewController,
+        animated flag: Bool,
+        completion: (() -> Void)? = nil,
+    ) {
+        if viewControllerToPresent is AlertViewController {
+            focus.alertWillShow()
+        }
+        super.present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+
+    /// A turn after the alert left, by when its button did what it does and another alert may be up.
+    private func alertDidDisappear() {
+        guard let window = view.window, prompts?.isShowing != true, !AlertViewController.isShowing(in: window) else {
+            return
+        }
+        focus.alertsDidClose()
+    }
+
+    // MARK: - Checks
+
+    private func scheduleRowCheck() {
+        rowCheck?.cancel()
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, !isInTransition, view.window?.windowScene?.activationState == .foregroundActive else {
+                return
+            }
+            frontPane?.checkRows(keyboard: keyboard.cover)
+        }
+        rowCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: check)
+    }
+}
+
+// MARK: - Tabs of Other Windows
+
+/// A tab of another window let go anywhere but on a list of tabs joins this one, last: a narrow window shows no list to
+/// aim at. This window's own goes back to where it was.
+extension TerminalRootController: UIDropInteractionDelegate {
+    func dropInteraction(_: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        TabDragItem.outcome(of: session, in: tabManager) == .join
+    }
+
+    func dropInteraction(_: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+        let joins = TabDragItem.outcome(of: session, in: tabManager) == .join
+        return UIDropProposal(operation: joins ? .move : .cancel)
+    }
+
+    func dropInteraction(_: UIDropInteraction, performDrop session: UIDropSession) {
+        TabDragItem.drop(session, in: tabManager, inSlotOf: nil)
+    }
+}
