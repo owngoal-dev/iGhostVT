@@ -42,6 +42,11 @@ final class KeyboardState: ObservableObject {
                 }
                 .store(in: &cancellables)
         }
+        NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.keyboardDidHide() }
+            }
+            .store(in: &cancellables)
         #if !targetEnvironment(macCatalyst)
             if #available(iOS 27.0, *) {
                 NotificationCenter.default.publisher(for: KeyBarWatcher.barDidMove)
@@ -64,6 +69,19 @@ final class KeyboardState: ObservableObject {
         guard visible != isVisible || overlap != self.overlap || undocked != isUndocked else { return }
         let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(Self.keyboardAnimation(duration: duration)) {
+            isVisible = visible
+            self.overlap = overlap
+            isUndocked = undocked
+        }
+    }
+
+    /// A keyboard dismissed while still coming up keeps announcing the frame it was heading for.
+    private func keyboardDidHide() {
+        guard isVisible else { return }
+        lastScreenFrame = .zero
+        let (visible, overlap, undocked) = measure(.zero, isSettled: true)
+        holdsUnannouncedBar = unannouncedBarOverlap() > 0
+        withAnimation(Self.keyboardAnimation(duration: 0.25)) {
             isVisible = visible
             self.overlap = overlap
             isUndocked = undocked
