@@ -22,6 +22,12 @@ class SettingsCell: UITableViewCell {
         didSet { updateTitleColor() }
     }
 
+    /// Which of the title and the value takes more lines when they do not fit beside each other. The other one keeps
+    /// to one line and its own width: left to itself, a stack view gives labels that wrap half the row each.
+    var wrapsValue = true {
+        didSet { updateLines() }
+    }
+
     fileprivate var titleColor = UIColor.label {
         didSet { updateTitleColor() }
     }
@@ -64,10 +70,8 @@ class SettingsCell: UITableViewCell {
         super.init(style: .default, reuseIdentifier: nil)
         isAccessibilityElement = true
         titleLabel.text = title
-        titleLabel.numberOfLines = 0
         detailLabel.numberOfLines = 0
         detailLabel.isHidden = true
-        valueLabel.numberOfLines = 0
         valueLabel.isHidden = true
         valueLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         valueLabel.setContentCompressionResistancePriority(.defaultHigh - 1, for: .horizontal)
@@ -124,6 +128,7 @@ class SettingsCell: UITableViewCell {
         set {
             valueLabel.text = newValue
             valueLabel.isHidden = newValue == nil
+            updateLines()
         }
     }
 
@@ -135,6 +140,7 @@ class SettingsCell: UITableViewCell {
     private func stack(_ isStacked: Bool) {
         guard isStacked != self.isStacked else { return }
         self.isStacked = isStacked
+        updateLines()
         if isStacked {
             texts.addArrangedSubview(valueLabel)
         } else {
@@ -155,6 +161,14 @@ class SettingsCell: UITableViewCell {
                 row.addArrangedSubview(control)
             }
         }
+    }
+
+    private func updateLines() {
+        let isBeside = value != nil && isStacked == false
+        let keepsTitle = isBeside && wrapsValue
+        titleLabel.numberOfLines = keepsTitle ? 1 : 0
+        titleLabel.setContentHuggingPriority(keepsTitle ? .required - 1 : .defaultLow, for: .horizontal)
+        valueLabel.numberOfLines = isBeside && !wrapsValue ? 1 : 0
     }
 
     private func updateTitleColor() {

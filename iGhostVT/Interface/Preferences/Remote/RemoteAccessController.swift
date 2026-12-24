@@ -44,9 +44,9 @@ final class RemoteAccessController: SettingsPageController {
         super.viewDidLoad()
         name.field.placeholder = RemoteDeviceIdentity.systemName
         name.field.text = RemoteDeviceIdentity.chosenName
-        name.onBegin = { [name] in
-            if name.field.text?.isEmpty != false {
-                name.field.text = RemoteDeviceIdentity.systemName
+        name.onBegin = { [weak field = name.field] in
+            if field?.text?.isEmpty != false {
+                field?.text = RemoteDeviceIdentity.systemName
             }
         }
         name.onCommit = { [weak self] in self?.saveName() }
@@ -238,6 +238,9 @@ final class RemoteAccessController: SettingsPageController {
             return cell
         }
         let cell = make()
+        // The name gives way to the word at the end of its row.
+        cell.wrapsValue = false
+        cell.valueLabel.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
         devices[key] = cell
         return cell
     }

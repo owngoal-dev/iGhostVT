@@ -92,7 +92,7 @@ final class SettingsHomeController: SettingsPageController {
 
     private func themeLink(_ slot: ThemeSlot) -> SettingsCell {
         let cell = link(verbatim: slot.title) { ThemeListController(slot: slot) }
-        cell.valueLabel.numberOfLines = 1
+        cell.wrapsValue = false
         cell.valueLabel.lineBreakMode = .byTruncatingMiddle
         return cell
     }
