@@ -405,7 +405,7 @@ final class HostUpdateFlow {
         if alert.onDismissUnanswered == nil {
             alert.onDismissUnanswered = { [weak self] in self?.end() }
         }
-        guard let window = window ?? Self.keyWindow else {
+        guard let window = window ?? AppWindows.keyWindow else {
             AppLog.warning(.app, "update: no window to show the update in")
             return end()
         }
@@ -423,10 +423,5 @@ final class HostUpdateFlow {
             alert.close()
         }
         finished()
-    }
-
-    static var keyWindow: UIWindow? {
-        let windows = UIApplication.shared.connectedWindows
-        return windows.first(where: \.hasKeyboard) ?? windows.first(where: \.isKeyWindow)
     }
 }

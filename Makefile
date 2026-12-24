@@ -504,12 +504,12 @@ harness:
 		-o "$$harness_dir/path-memory-cli" && \
 	"$$harness_dir/path-memory-cli" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
-		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/KeyChord.swift" \
 		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \
 		-o "$$harness_dir/key-chord" && \
 	"$$harness_dir/key-chord" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
-		"$(ROOT_DIR)/iGhostVT/Application/SidebarState.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/SidebarState.swift" \
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \

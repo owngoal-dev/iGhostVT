@@ -287,7 +287,7 @@ struct TabOverflowMenuContent: View {
             }
         #endif
         if opensWindows {
-            Button(action: { TerminalWindow.requestNewWindow() }) {
+            Button(action: { AppWindows.openWindow() }) {
                 Label("New Window", systemImage: "macwindow.badge.plus")
             }
         }

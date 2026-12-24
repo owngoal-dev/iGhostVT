@@ -233,13 +233,8 @@ final class HostUpdateBatch: ObservableObject {
         )
         alert.onDismissUnanswered = { [weak self] in self?.finishAsking(ask) }
         // The Settings window may have closed while the devices checked.
-        let onScreen = window.flatMap { window -> UIWindow? in
-            switch window.windowScene?.activationState {
-            case .foregroundActive, .foregroundInactive: window
-            default: nil
-            }
-        }
-        guard let target = onScreen ?? HostUpdateFlow.keyWindow else {
+        let onScreen = window.flatMap { AppWindows.isFront($0) ? $0 : nil }
+        guard let target = onScreen ?? AppWindows.keyWindow else {
             finishAsking(ask)
             return
         }

@@ -165,41 +165,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         fatalError("init(coder:) has not been implemented")
     }
 
-    static func requestNewWindow() {
-        guard UIApplication.shared.supportsMultipleScenes else { return }
-        UIApplication.shared.requestSceneSessionActivation(
-            nil,
-            userActivity: nil,
-            options: nil,
-            errorHandler: nil,
-        )
-    }
-
-    /// Makes an open window the current one.
-    static func bringForward(_ scene: UIWindowScene) {
-        UIApplication.shared.requestSceneSessionActivation(
-            scene.session,
-            userActivity: nil,
-            options: forwardOptions(for: scene),
-            errorHandler: nil,
-        )
-    }
-
-    /// iPadOS 26 takes the current window off the screen when it, or nobody, is named as asking for another. A window
-    /// already on screen asks for itself, and both stay.
-    private static func forwardOptions(for scene: UIWindowScene) -> UIScene.ActivationRequestOptions? {
-        #if targetEnvironment(macCatalyst)
-            return nil
-        #else
-            guard scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
-                return nil
-            }
-            let options = UIScene.ActivationRequestOptions()
-            options.requestingScene = scene
-            return options
-        #endif
-    }
-
     // MARK: - Typing Without Focus
 
     private var forwardedPresses: [UIPress: UIResponder] = [:]
@@ -349,7 +314,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     private func tab(atCommandIndex index: Int) -> TerminalTab? {
         let tabs = tabManager.tabs
-        if index == AppMenus.lastTabIndex {
+        if index == KeyShortcuts.lastTabIndex {
             return tabs.last
         }
         return tabs.indices.contains(index) ? tabs[index] : nil
@@ -366,7 +331,7 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     func newWindow(_: Any?) {
-        Self.requestNewWindow()
+        AppWindows.openWindow()
     }
 
     func closeTab(_: Any?) {

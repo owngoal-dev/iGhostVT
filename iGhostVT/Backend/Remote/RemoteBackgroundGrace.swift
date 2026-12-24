@@ -38,7 +38,7 @@ enum RemoteBackgroundGrace {
         private static var observers: [NSObjectProtocol] = []
 
         private static var hasRemoteTab: Bool {
-            ShortcutBridge.tabManagers().contains { $0.tabs.contains(where: \.isRemote) }
+            AppWindows.tabManagers().contains { $0.tabs.contains(where: \.isRemote) }
         }
 
         private static func begin() {

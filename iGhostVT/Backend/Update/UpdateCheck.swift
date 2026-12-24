@@ -59,7 +59,7 @@ final class UpdateCheck: ObservableObject {
             phase = .checking
             HostUpdateFlow.run(
                 endpoint: .local,
-                in: window ?? HostUpdateFlow.keyWindow,
+                in: window ?? AppWindows.keyWindow,
                 unsupported: { [weak self] reason in
                     AppLog.info(
                         .app,
@@ -209,7 +209,7 @@ final class UpdateCheck: ObservableObject {
                 #endif
                 return
             }
-            Self.alert(for: outcome).present(in: window ?? HostUpdateFlow.keyWindow)
+            Self.alert(for: outcome).present(in: window ?? AppWindows.keyWindow)
         }
         if let alert {
             alert.close(then: next)

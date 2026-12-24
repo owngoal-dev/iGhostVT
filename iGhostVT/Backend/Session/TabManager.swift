@@ -118,7 +118,7 @@ final class TabManager: ObservableObject {
         guard MacLaunchAgent.shared.status != .rebinding else { return }
         DaemonSessionDirectory.shared.claimResumable { [weak self] resumable, answered in
             guard let self, answered || MacLaunchAgent.shared.status != .rebinding else { return }
-            let held = Set(ShortcutBridge.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
+            let held = Set(AppWindows.tabManagers().flatMap(\.tabs).compactMap(\.daemonSessionID))
                 .union(tabs.compactMap(\.daemonSessionID))
             let resumable = resumable.filter { !held.contains($0.id) }
             guard !resumable.isEmpty else { return openOwedFreshTab() }
@@ -161,7 +161,9 @@ final class TabManager: ObservableObject {
         tabs.first { $0.id == activeTabID }
     }
 
-    weak var windowScene: UIWindowScene?
+    #if os(iOS)
+        weak var windowScene: UIWindowScene?
+    #endif
 
     func activate(_ tab: TerminalTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
@@ -175,12 +177,12 @@ final class TabManager: ObservableObject {
 
     @discardableResult
     func openRemoteTab(attachingTo sessionID: UInt64, hostID: String) -> TerminalTab {
-        for manager in ShortcutBridge.tabManagers() {
+        for manager in AppWindows.tabManagers() {
             guard let tab = manager.tabs.first(where: { $0.remoteHostID == hostID && $0.remoteSessionID == sessionID })
             else { continue }
             manager.activate(tab)
-            if manager !== self, let scene = manager.windowScene {
-                TerminalWindow.bringForward(scene)
+            if manager !== self {
+                AppWindows.bringForward(manager)
             }
             if tab.store.isHeldElsewhere {
                 tab.store.takeOver()
@@ -367,15 +369,11 @@ final class TabManager: ObservableObject {
         }
     }
 
-    private var terminalWindow: TerminalWindow? {
-        windowScene?.windows.lazy.compactMap { $0 as? TerminalWindow }.first
-    }
-
     @discardableResult
     func newTab(_ origin: Origin = .activeTab, besideActiveTab: Bool = false) -> TerminalTab? {
         if AppEdition.isRemoteOnly, !origin.isRemote {
             guard let hostID = activeTab?.remoteHostID ?? RemoteTabDefaults.preferredHostID else {
-                terminalWindow?.interface.showRemoteAccess()
+                AppWindows.showRemoteAccess(in: self)
                 return nil
             }
             let tab = if case .activeTab = origin, let activeTab, activeTab.remoteHostID == hostID {

@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 
 enum ShortcutGroup: CaseIterable {
     case tabs
@@ -74,50 +74,11 @@ struct KeyShortcut {
     }
 }
 
-extension KeyChord.Modifiers {
-    init(_ flags: UIKeyModifierFlags) {
-        self = Self(rawValue: flags.rawValue).intersection(.all)
-    }
-
-    var keyModifierFlags: UIKeyModifierFlags {
-        UIKeyModifierFlags(rawValue: rawValue)
-    }
-}
-
-extension KeyChord {
-    private static let keyCommandInputs: [String: String] = {
-        var inputs = [
-            "up": UIKeyCommand.inputUpArrow, "down": UIKeyCommand.inputDownArrow,
-            "left": UIKeyCommand.inputLeftArrow, "right": UIKeyCommand.inputRightArrow,
-            "return": "\r", "tab": "\t", "space": " ", "delete": UIKeyCommand.inputDelete,
-            "home": UIKeyCommand.inputHome, "end": UIKeyCommand.inputEnd,
-            "pageup": UIKeyCommand.inputPageUp, "pagedown": UIKeyCommand.inputPageDown,
-        ]
-        let functionKeys = [
-            UIKeyCommand.f1, UIKeyCommand.f2, UIKeyCommand.f3, UIKeyCommand.f4,
-            UIKeyCommand.f5, UIKeyCommand.f6, UIKeyCommand.f7, UIKeyCommand.f8,
-            UIKeyCommand.f9, UIKeyCommand.f10, UIKeyCommand.f11, UIKeyCommand.f12,
-        ]
-        for (index, input) in functionKeys.enumerated() {
-            inputs["f\(index + 1)"] = input
-        }
-        return inputs
-    }()
-
-    private static let namesOfKeyCommandInputs = Dictionary(uniqueKeysWithValues: keyCommandInputs.map { ($1, $0) })
-
-    init(keyCommandInput: String, _ modifiers: Modifiers) {
-        self.init(Self.namesOfKeyCommandInputs[keyCommandInput] ?? keyCommandInput, modifiers)
-    }
-
-    var keyCommandInput: String {
-        Self.keyCommandInputs[input] ?? input
-    }
-}
-
 @MainActor
 enum KeyShortcuts {
     static let numberedTabCount = 8
+    /// The `propertyList` of the shortcut for the last tab.
+    static let lastTabIndex = -1
 
     private typealias R = AppCommandResponder
 
@@ -130,7 +91,7 @@ enum KeyShortcuts {
         _ title: String,
         _ action: Selector,
         _ input: String,
-        _ modifiers: UIKeyModifierFlags,
+        _ modifiers: KeyChord.Modifiers,
         _ group: ShortcutGroup,
         propertyList: Int? = nil,
     ) -> KeyShortcut {
@@ -138,7 +99,7 @@ enum KeyShortcuts {
             id: id,
             title: title,
             action: action,
-            defaultChord: KeyChord(keyCommandInput: input, KeyChord.Modifiers(modifiers)),
+            defaultChord: KeyChord(input, modifiers),
             group: group,
             propertyList: propertyList,
             isHidden: false,
@@ -149,14 +110,14 @@ enum KeyShortcuts {
         of id: String,
         _ action: Selector,
         _ input: String,
-        _ modifiers: UIKeyModifierFlags,
+        _ modifiers: KeyChord.Modifiers,
         _ group: ShortcutGroup,
     ) -> KeyShortcut {
         KeyShortcut(
             id: id,
             title: "",
             action: action,
-            defaultChord: KeyChord(keyCommandInput: input, KeyChord.Modifiers(modifiers)),
+            defaultChord: KeyChord(input, modifiers),
             group: group,
             propertyList: nil,
             isHidden: true,
@@ -203,7 +164,7 @@ enum KeyShortcuts {
                 "previousTab",
                 L("Show Previous Tab", "Menu item: activates the tab before the current one"),
                 #selector(R.showPreviousTab(_:)),
-                "\t",
+                "tab",
                 [.control, .shift],
                 .tabs,
             ),
@@ -212,7 +173,7 @@ enum KeyShortcuts {
                 "nextTab",
                 L("Show Next Tab", "Menu item: activates the tab after the current one"),
                 #selector(R.showNextTab(_:)),
-                "\t",
+                "tab",
                 .control,
                 .tabs,
             ),
@@ -240,7 +201,7 @@ enum KeyShortcuts {
                 "9",
                 .command,
                 .tabs,
-                propertyList: AppMenus.lastTabIndex,
+                propertyList: lastTabIndex,
             ),
             // Interface.
             listed(
@@ -281,7 +242,7 @@ enum KeyShortcuts {
                 L("Lock Tab", "Menu item: toggles the tab's input lock"),
                 #selector(R.toggleTabLock(_:)),
                 "l",
-                [.command, .alternate],
+                [.command, .option],
                 .interface,
             ),
         ]
@@ -291,7 +252,7 @@ enum KeyShortcuts {
                 L("Lock Keyboard", "Menu item: toggles the tab's keyboard lock"),
                 #selector(R.toggleKeyboardLock(_:)),
                 "k",
-                [.command, .alternate],
+                [.command, .option],
                 .interface,
             ))
         #endif
@@ -378,7 +339,7 @@ enum KeyShortcuts {
 
     static func listed(in group: ShortcutGroup) -> [KeyShortcut] {
         let windowActions = [#selector(R.newWindow(_:)), #selector(R.closeWindow(_:))]
-        let hasWindows = UIApplication.shared.supportsMultipleScenes
+        let hasWindows = AppWindows.supportsMultipleWindows
         return all.filter { shortcut in
             shortcut.group == group
                 && !shortcut.isHidden
@@ -437,7 +398,7 @@ enum KeyShortcuts {
         return table
     }
 
-    private static var indexByChord: [KeyChord: Int] {
+    static var indexByChord: [KeyChord: Int] {
         if let holders {
             return holders
         }
@@ -453,7 +414,7 @@ enum KeyShortcuts {
 
     private static func keysDidChange() {
         resolved = nil
-        UIMenuSystem.main.setNeedsRebuild()
+        AppWindows.rebuildMenus()
     }
 
     static func customChord(for id: String) -> KeyChord? {
@@ -506,40 +467,5 @@ enum KeyShortcuts {
             UserDefaults.standard.removeObject(forKey: shortcut.defaultsKey)
         }
         keysDidChange()
-    }
-
-    // MARK: - Matching a press
-
-    private static let hidNames: [UIKeyboardHIDUsage: String] = [
-        .keyboardBackslash: "\\", .keyboardOpenBracket: "[", .keyboardCloseBracket: "]",
-        .keyboardEqualSign: "=", .keyboardHyphen: "-", .keyboardComma: ",", .keyboardPeriod: ".",
-        .keyboardSemicolon: ";", .keyboardQuote: "'", .keyboardSlash: "/", .keyboardGraveAccentAndTilde: "`",
-        .keyboardTab: "tab", .keyboardReturnOrEnter: "return", .keypadEnter: "return", .keyboardSpacebar: "space",
-        .keyboardDeleteOrBackspace: "delete",
-        .keyboardUpArrow: "up", .keyboardDownArrow: "down", .keyboardLeftArrow: "left", .keyboardRightArrow: "right",
-        .keyboardHome: "home", .keyboardEnd: "end", .keyboardPageUp: "pageup", .keyboardPageDown: "pagedown",
-        .keyboardF1: "f1", .keyboardF2: "f2", .keyboardF3: "f3", .keyboardF4: "f4",
-        .keyboardF5: "f5", .keyboardF6: "f6", .keyboardF7: "f7", .keyboardF8: "f8",
-        .keyboardF9: "f9", .keyboardF10: "f10", .keyboardF11: "f11", .keyboardF12: "f12",
-    ]
-
-    /// Matches unshifted characters, modifier-ignored characters, and HID key fallback (for non-US layouts).
-    static func shortcut(for key: UIKey) -> KeyShortcut? {
-        let modifiers = KeyChord.Modifiers(key.modifierFlags)
-        let name = hidNames[key.keyCode]
-        var spellings: Set<String> = []
-        if let name, KeyChord.namedKeys[name] != nil {
-            spellings = [name]
-        } else {
-            guard !modifiers.isEmpty else { return nil }
-            for text in [key.characters, key.charactersIgnoringModifiers] where text.count == 1 {
-                spellings.insert(KeyChord.unshiftedKey(text))
-            }
-            if let name {
-                spellings.insert(name)
-            }
-        }
-        let holders = indexByChord
-        return spellings.compactMap { holders[KeyChord($0, modifiers)] }.min().map { all[$0] }
     }
 }

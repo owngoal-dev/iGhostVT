@@ -65,13 +65,6 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
-extension UIApplication {
-    @MainActor
-    var connectedWindows: [UIWindow] {
-        connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-    }
-}
-
 #if os(macOS) || targetEnvironment(macCatalyst)
     private extension AppearancePreference {
         /// Syncs `NSApp.appearance` via ObjC runtime so AppKit menus/toolbars match UIKit windows.

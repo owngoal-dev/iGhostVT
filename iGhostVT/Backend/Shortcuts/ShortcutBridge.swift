@@ -3,50 +3,19 @@
 //  iGhostVT
 //
 
+import Foundation
 import notify
-import UIKit
 
 /// Bridges foreground intents and `ighostvt://` URLs to active `TabManager` scenes.
 @MainActor
 enum ShortcutBridge {
     private static let sceneWait: UInt64 = 3_000_000_000
 
-    /// Every connected window's tabs, frontmost first.
-    static func tabManagers() -> [TabManager] {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .sorted { rank($0) < rank($1) }
-        return scenes.compactMap { ($0.delegate as? SceneDelegate)?.tabManager }
-    }
-
-    private static func rank(_ scene: UIWindowScene) -> Int {
-        if isFrontmost(scene) {
-            return 0
-        }
-        switch scene.activationState {
-        case .foregroundActive: return 1
-        case .foregroundInactive: return 2
-        case .background: return 3
-        case .unattached: return 4
-        @unknown default: return 5
-        }
-    }
-
-    /// Whether `scene` is the window in front. Every window on a Mac screen
-    /// is `foregroundActive` at once; the one in front is the key window.
-    private static func isFrontmost(_ scene: UIWindowScene) -> Bool {
-        #if os(macOS) || targetEnvironment(macCatalyst)
-            scene.keyWindow?.hasKeyboard == true
-        #else
-            scene.activationState == .foregroundActive
-        #endif
-    }
-
     /// The frontmost window, waiting briefly for one to exist.
     private static func frontTabManager() async throws -> TabManager {
         let deadline = DispatchTime.now().uptimeNanoseconds + sceneWait
         while true {
-            if let manager = tabManagers().first {
+            if let manager = AppWindows.tabManagers().first {
                 return manager
             }
             if DispatchTime.now().uptimeNanoseconds >= deadline {
@@ -58,7 +27,7 @@ enum ShortcutBridge {
 
     /// The tab attached to `sessionID`, in whichever window has it.
     private static func tab(for sessionID: UInt64) -> (TabManager, TerminalTab)? {
-        for manager in tabManagers() {
+        for manager in AppWindows.tabManagers() {
             if let tab = manager.tabs.first(where: { $0.daemonSessionID == sessionID }) {
                 return (manager, tab)
             }
@@ -73,14 +42,13 @@ enum ShortcutBridge {
     static func showSession(_ sessionID: UInt64, closesIfSessionIsGone: Bool = false) async throws -> TerminalTab {
         if let (manager, tab) = tab(for: sessionID) {
             manager.activate(tab)
-            if let scene = manager.windowScene, !isFrontmost(scene) {
-                UIApplication.shared.requestSceneSessionActivation(
-                    scene.session,
-                    userActivity: nil,
-                    options: nil,
-                    errorHandler: nil,
-                )
-            }
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+                // Already being used: asking for it again could move the windows around it.
+                if manager.windowScene?.activationState == .foregroundActive {
+                    return tab
+                }
+            #endif
+            AppWindows.bringForward(manager)
             return tab
         }
         let manager = try await frontTabManager()
@@ -125,7 +93,7 @@ enum ShortcutBridge {
     /// The frontmost window's active tab's session — what a new tab opened
     /// from a Shortcut inherits its directory from, as ⌘T would.
     static func activeSessionID() -> UInt64? {
-        tabManagers().first?.activeTab?.daemonSessionID
+        AppWindows.tabManagers().first?.activeTab?.daemonSessionID
     }
 
     /// Opens a plain new tab in the frontmost window, the way ⌘T does.
