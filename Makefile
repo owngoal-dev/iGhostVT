@@ -119,7 +119,7 @@ ifeq ($(BUILD_NUMBER),)
 $(error CURRENT_PROJECT_VERSION is missing from Configuration/Version.xcconfig)
 endif
 
-.PHONY: all help print-version print-build-number print-release-id print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-zip-check mac-zip mac-update-from-github release clean
+.PHONY: all help print-version print-build-number print-release-id print-deb-path print-mac-zip-path set-version bump-build ios-sdk-check check test harness relay-harness relay-weak-network build deb deb-roothide deb-rootless ipa mac-app mac-daemon mac-daemon-uninstall mac-run mac-build mac-zip-check mac-zip mac-update-from-github release clean
 
 all: deb
 
@@ -138,6 +138,7 @@ help:
 	@echo "  ios-sdk-check  Refuse a device build below the iOS $(IOS_SDK_MINIMUM) SDK (DEVELOPER_DIR picks the Xcode)"
 	@echo "  mac-run     Build the Mac Catalyst app, load ighostvtd as a LaunchAgent, open the app"
 	@echo "  mac-app     Build the Mac Catalyst app only"
+	@echo "  mac-build   Compile the native AppKit app only, unsigned and unregistered"
 	@echo "  mac-daemon  Build ighostvtd for macOS and (re)load it as a per-user LaunchAgent"
 	@echo "  mac-daemon-uninstall  Unload and remove the macOS LaunchAgent"
 	@echo "  mac-zip     Build, sign, and zip the distributable macOS app (MAC_ZIP_IDENTITY=$(MAC_ZIP_IDENTITY))"
@@ -231,6 +232,7 @@ check:
 	@# has to come back.
 	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :KeepAlive:SuccessfulExit' "$(LAUNCH_DAEMON)")" == "false" ]] || { echo "error: the launch daemon's KeepAlive must be { SuccessfulExit = false }" >&2; exit 65; }
 	@targets="$$(xcodebuild -project "$(PROJECT)" -list)"; \
+		grep -F "iGhostVTMac" <<<"$$targets" >/dev/null || { echo "error: the iGhostVTMac target is missing from the project" >&2; exit 65; }; \
 		grep -F "ighostvtd" <<<"$$targets" >/dev/null || { echo "error: the ighostvtd target is missing from the project" >&2; exit 65; }; \
 		grep -F "ighostvtd-io" <<<"$$targets" >/dev/null || { echo "error: the ighostvtd-io target is missing from the project" >&2; exit 65; }; \
 		grep -F "ighostvt-cli" <<<"$$targets" >/dev/null || { echo "error: the ighostvt-cli target is missing from the project" >&2; exit 65; }; \
@@ -253,7 +255,7 @@ check:
 	@floor="$$(sed -n 's/.*IPHONEOS_DEPLOYMENT_TARGET = \([0-9.]*\);.*/\1/p' "$(PROJECT)/project.pbxproj" | sort -V | head -1)"; \
 	if (( $${floor%%.*} < 16 )); then \
 		hits="$$(grep -rnE '\bXPC_(TYPE|ERROR|ARRAY_APPEND)[A-Z_0-9]*' --include='*.swift' \
-			"$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTDaemon" "$(ROOT_DIR)/iGhostVTDaemonShared" \
+			"$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTDaemon" "$(ROOT_DIR)/iGhostVTDaemonShared" \
 			"$(ROOT_DIR)/iGhostVTIO" "$(ROOT_DIR)/iGhostVTCLI" "$(ROOT_DIR)/iGhostVTMCP" "$(ROOT_DIR)/iGhostVTWidgets" \
 			"$(ROOT_DIR)/Shared" "$(ROOT_DIR)/Tests" || true)"; \
 		if [[ -n "$$hits" ]]; then \
@@ -267,7 +269,7 @@ check:
 	@# dropped whole between io and the proxy (and on a remote link), so
 	@# 1.6.0–1.6.2 answered nothing while an update downloaded.
 	@hits="$$(grep -rnE 'xpc_(dictionary|array)_set_(double|date|uuid|fd)|xpc_(double|date|uuid|fd|shmem)_create' --include='*.swift' \
-		"$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTDaemon" "$(ROOT_DIR)/iGhostVTDaemonShared" \
+		"$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTDaemon" "$(ROOT_DIR)/iGhostVTDaemonShared" \
 		"$(ROOT_DIR)/iGhostVTIO" "$(ROOT_DIR)/iGhostVTCLI" "$(ROOT_DIR)/iGhostVTMCP" "$(ROOT_DIR)/Shared" || true)"; \
 	if [[ -n "$$hits" ]]; then \
 		echo "error: an XPC type IOCodec does not carry is put into a message below — the frame is dropped whole between io and the proxy:" >&2; \
@@ -288,11 +290,11 @@ check:
 	@# so the answer is never a bulk delete. Scripts/prune-xcstrings.py keeps
 	@# what it cannot account for and needs every target's sources.
 	@test -x "$(STALE_STRINGS_CHECK)" || { echo "error: check-stale-strings.py is not executable" >&2; exit 66; }
-	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
 	@# A translation that reorders a key's arguments without positions reads a
 	@# number as an object and crashes, in that language only.
 	@test -x "$(FORMAT_STRINGS_CHECK)" || { echo "error: check-format-strings.py is not executable" >&2; exit 66; }
-	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
 	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
 	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 
@@ -702,7 +704,19 @@ deb-rootless:
 #   make mac-run MAC_SIGN_IDENTITY="Developer ID Application: NAME (TEAMID)"
 MAC_CONFIGURATION   := Debug
 MAC_SIGN_IDENTITY   ?= -
-MAC_APP_BUNDLE      := $(DERIVED_DATA)/Build/Products/$(MAC_CONFIGURATION)-maccatalyst/iGhostVT.app
+# Which of the two Mac apps the targets below build: `catalyst`, or `appkit`,
+# the native one that is to replace it.
+MAC_UI              ?= catalyst
+ifeq ($(MAC_UI),appkit)
+MAC_SCHEME          := iGhostVTMac
+MAC_DESTINATION     := platform=macOS
+MAC_PRODUCTS_SUFFIX :=
+else
+MAC_SCHEME          := $(SCHEME)
+MAC_DESTINATION     := platform=macOS,variant=Mac Catalyst
+MAC_PRODUCTS_SUFFIX := -maccatalyst
+endif
+MAC_APP_BUNDLE      := $(DERIVED_DATA)/Build/Products/$(MAC_CONFIGURATION)$(MAC_PRODUCTS_SUFFIX)/iGhostVT.app
 MAC_DAEMON_BINARY   := $(DERIVED_DATA)/Build/Products/$(MAC_CONFIGURATION)/ighostvtd
 MAC_DAEMON_IO_BINARY := $(DERIVED_DATA)/Build/Products/$(MAC_CONFIGURATION)/ighostvtd-io
 MAC_DAEMON_CLI_BINARY := $(DERIVED_DATA)/Build/Products/$(MAC_CONFIGURATION)/ighostvt-cli
@@ -711,8 +725,8 @@ MAC_LAUNCH_AGENT    := $(ROOT_DIR)/Packaging/macOS/wiki.qaq.ighostvtd.plist
 mac-app:
 	XCBUILD_LABEL=build-mac-app $(UNSIGNED_XCODEBUILD) \
 		-configuration "$(MAC_CONFIGURATION)" \
-		-scheme "$(SCHEME)" \
-		-destination "platform=macOS,variant=Mac Catalyst" \
+		-scheme "$(MAC_SCHEME)" \
+		-destination "$(MAC_DESTINATION)" \
 		build
 	@test -d "$(MAC_APP_BUNDLE)" || { echo "error: $(MAC_APP_BUNDLE) was not built" >&2; exit 66; }
 	@# Nested code first (any embedded framework or bundle), then the app.
@@ -770,7 +784,7 @@ MAC_ZIP_IDENTITY    ?= -
 MAC_APP_ENTITLEMENTS    := $(ROOT_DIR)/Packaging/macOS/iGhostVT.entitlements
 MAC_DAEMON_ENTITLEMENTS := $(ROOT_DIR)/Packaging/macOS/iGhostVTDaemon.entitlements
 MAC_AGENT_PLIST     := $(ROOT_DIR)/Packaging/macOS/wiki.qaq.ighostvtd.agent.plist
-MAC_ZIP_APP_BUNDLE  := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)-maccatalyst/iGhostVT.app
+MAC_ZIP_APP_BUNDLE  := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)$(MAC_PRODUCTS_SUFFIX)/iGhostVT.app
 MAC_ZIP_DAEMON      := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvtd
 MAC_ZIP_DAEMON_IO   := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvtd-io
 MAC_ZIP_CLI         := $(DERIVED_DATA)/Build/Products/$(MAC_RELEASE_CONFIGURATION)/ighostvt-cli
@@ -814,11 +828,21 @@ mac-zip-check:
 	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
 	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 
+# The native app alone, as `mac-zip MAC_UI=appkit` would build it, neither
+# signed nor registered with LaunchServices: `mac-app` makes its copy the one
+# that opens ighostvt:// links.
+mac-build:
+	XCBUILD_LABEL=build-mac-native $(MAC_XCODEBUILD) \
+		-configuration "$(MAC_RELEASE_CONFIGURATION)" \
+		-scheme iGhostVTMac \
+		-destination "platform=macOS" \
+		build
+
 mac-zip: mac-zip-check
 	XCBUILD_LABEL=build-mac-zip-app $(MAC_XCODEBUILD) \
 		-configuration "$(MAC_RELEASE_CONFIGURATION)" \
-		-scheme "$(SCHEME)" \
-		-destination "platform=macOS,variant=Mac Catalyst" \
+		-scheme "$(MAC_SCHEME)" \
+		-destination "$(MAC_DESTINATION)" \
 		build
 	XCBUILD_LABEL=build-mac-zip-daemon $(MAC_XCODEBUILD) \
 		-configuration "$(MAC_RELEASE_CONFIGURATION)" \

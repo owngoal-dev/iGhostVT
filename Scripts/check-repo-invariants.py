@@ -32,6 +32,7 @@ from repo_sources import (
 
 PRODUCTION_SWIFT_ROOTS = (
     'iGhostVT',
+    'iGhostVTMac',
     'iGhostVTWidgets',
     'GhostRemote',
     'iGhostVTCLI',
@@ -129,7 +130,7 @@ def check_03_process_spawning_boundary(repo: RepoCache, violations: list[str]) -
         r'|\bDarwin\.system\s*\('
         r'|\b(?:execve|execvp|execl|execlp|execle|execv)\b'
     )
-    for path in repo.swift_files('iGhostVT', 'iGhostVTWidgets', 'GhostRemote', 'iGhostVTCLI'):
+    for path in repo.swift_files('iGhostVT', 'iGhostVTMac', 'iGhostVTWidgets', 'GhostRemote', 'iGhostVTCLI'):
         code = repo.swift_code(path)
         for match in no_spawn_pattern.finditer(code):
             line = line_of(code, match.start())
@@ -252,7 +253,7 @@ def check_05_no_super_presses_in_swiftui_views(repo: RepoCache, violations: list
 def check_06_touch_menu_localization(repo: RepoCache, violations: list[str]) -> None:
     """6. Mixed localizations enabled in Info.plist; touch menu matches by identifier, not title."""
     rule = 'touch-menu-localization'
-    for plist_rel in ('iGhostVT/Resources/Info.plist', 'GhostRemote/Info.plist'):
+    for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist', 'GhostRemote/Info.plist'):
         plist = repo.load_plist(plist_rel, violations, rule)
         if plist is not None and plist.get('CFBundleAllowMixedLocalizations') is not True:
             violations.append(
@@ -419,7 +420,7 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
             violations.append(f'[{rule}] {menu_rel}: must observe `TabAttributes` via `@ObservedObject`')
 
     # 9d. NSUserActivityTypes includes wiki.qaq.ighostvt.move-tab in both apps
-    for plist_rel in ('iGhostVT/Resources/Info.plist', 'GhostRemote/Info.plist'):
+    for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist', 'GhostRemote/Info.plist'):
         plist = repo.load_plist(plist_rel, violations, rule)
         if plist is None:
             continue
@@ -429,14 +430,17 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
                 f'[{rule}] {plist_rel}: NSUserActivityTypes must include `wiki.qaq.ighostvt.move-tab`'
             )
 
-    # 9e. TerminalDropDelegate uses pasteWithProtection(text:) and never .paste(text:)
-    drop_rel = 'iGhostVT/Backend/Session/TerminalDropDelegate.swift'
-    drop_path = repo.root / drop_rel
-    if not drop_path.is_file():
-        violations.append(f'[{rule}] {drop_rel}: file is missing')
-    else:
+    # 9e. TerminalDropDelegate uses pasteWithProtection(text:) and never .paste(text:); nor does what feeds it on the Mac
+    for drop_rel, pastes in (
+        ('iGhostVT/Backend/Session/TerminalDropDelegate.swift', True),
+        ('iGhostVTMac/Terminal/TerminalDrop.swift', False),
+    ):
+        drop_path = repo.root / drop_rel
+        if not drop_path.is_file():
+            violations.append(f'[{rule}] {drop_rel}: file is missing')
+            continue
         code = repo.swift_code(drop_path)
-        if not re.search(r'\.pasteWithProtection\s*\(\s*text\s*:', code):
+        if pastes and not re.search(r'\.pasteWithProtection\s*\(\s*text\s*:', code):
             violations.append(f'[{rule}] {drop_rel}: must call `pasteWithProtection(text:)`')
         for match in re.finditer(r'\.paste\s*\(\s*text\s*:', code):
             line = line_of(code, match.start())
@@ -461,21 +465,18 @@ def check_10_edition_termination_and_bundle_id(repo: RepoCache, violations: list
                 f'[{rule}] {rel}:{line}: `#if GHOST_REMOTE` is only allowed in `AppEdition.swift` (use `AppEdition.isRemoteOnly`)'
             )
 
-    for plist_rel in ('iGhostVT/Resources/Info.plist', 'GhostRemote/Info.plist'):
+    for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist', 'GhostRemote/Info.plist'):
         plist = repo.load_plist(plist_rel, violations, rule)
         if plist is not None and 'UIBackgroundModes' in plist:
             violations.append(f'[{rule}] {plist_rel}: `UIBackgroundModes` is forbidden')
 
-    app_plist = repo.load_plist('iGhostVT/Resources/Info.plist', violations, rule)
-    if app_plist is not None:
-        if app_plist.get('NSSupportsAutomaticTermination') is not False:
-            violations.append(
-                f'[{rule}] iGhostVT/Resources/Info.plist: NSSupportsAutomaticTermination must be false'
-            )
-        if app_plist.get('NSSupportsSuddenTermination') is not False:
-            violations.append(
-                f'[{rule}] iGhostVT/Resources/Info.plist: NSSupportsSuddenTermination must be false'
-            )
+    for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist'):
+        app_plist = repo.load_plist(plist_rel, violations, rule)
+        if app_plist is None:
+            continue
+        for key in ('NSSupportsAutomaticTermination', 'NSSupportsSuddenTermination'):
+            if app_plist.get(key) is not False:
+                violations.append(f'[{rule}] {plist_rel}: {key} must be false')
 
     bundle_id_pat = re.compile(r'wiki\.qaq\.GhostRemote')
     for path in repo.swift_files('iGhostVT', 'iGhostVTWidgets', 'GhostRemote'):
@@ -491,9 +492,9 @@ def check_11_logging_bootstrap_variadic_and_packaging(repo: RepoCache, violation
     """11. AppLog boundary, C-variadic @_silgen_name, bootstrap paths, DEBIAN mkdir, signing ID, plists/entitlements."""
     rule = 'logging-bootstrap-packaging'
 
-    # 11a. Logger / os_log / print in iGhostVT outside AppLog.swift
+    # 11a. Logger / os_log / print in the app outside AppLog.swift
     log_pat = re.compile(r'\bLogger\s*\(|\bos_log\b|(?<!\.)\bprint\s*\(|\bSwift\.print\s*\(')
-    for path in repo.swift_files('iGhostVT'):
+    for path in repo.swift_files('iGhostVT', 'iGhostVTMac'):
         rel = repo.rel(path)
         if rel == 'iGhostVT/Backend/Logging/AppLog.swift':
             continue
