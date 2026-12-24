@@ -82,6 +82,15 @@ final class TabChipView: UIView {
         fill.isHidden = !isActive || isAlone
     }
 
+    /// Does what a tap there does, for a touch the button and the strip's own tap did not get.
+    func tap(at point: CGPoint) {
+        if closeButton.frame.contains(point) {
+            closeButton.sendActions(for: .touchUpInside)
+        } else {
+            face.onActivate?()
+        }
+    }
+
     /// What letting go would do while the chip is carried, nil while it rests. Set it inside an animation.
     var outcome: TabDragRules.Outcome? {
         didSet {

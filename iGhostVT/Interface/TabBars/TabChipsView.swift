@@ -371,6 +371,14 @@ final class TabChipsView: UIView {
 
     private func drop() {
         guard let carried else { return settle() }
+        // Picked up and put down again: a tap that took its time.
+        guard carried.isMoving else {
+            settle()
+            if let chip = chips[carried.tab.id] {
+                chip.tap(at: press.location(in: chip))
+            }
+            return
+        }
         self.carried = nil
         switch carried.outcome {
         case .stay:
