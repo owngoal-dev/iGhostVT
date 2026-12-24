@@ -160,7 +160,12 @@ final class KeyboardState: ObservableObject {
         guard floats || (screenFrame.isEmpty && isSettled),
               let bar = accessoryBar(in: window, on: screen)
         else { return nil }
-        return bar.maxY >= screen.bounds.maxY - window.safeAreaInsets.bottom - 1 ? bar : nil
+        var bottom = screen.bounds.maxY
+        if #available(iOS 27.0, *) {
+            // The bar stands at the bottom of its window, which on iPad may end above the screen's.
+            bottom = min(bottom, window.convert(window.bounds, to: screen.coordinateSpace).maxY)
+        }
+        return bar.maxY >= bottom - window.safeAreaInsets.bottom - 1 ? bar : nil
     }
 
     private func accessoryBar(in window: UIWindow, on screen: UIScreen) -> CGRect? {
