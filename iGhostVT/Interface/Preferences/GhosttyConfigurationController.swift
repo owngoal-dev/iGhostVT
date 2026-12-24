@@ -29,7 +29,7 @@ final class GhosttyConfigurationController: SettingsPageController {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if let previous, previous.userInterfaceStyle != traitCollection.userInterfaceStyle {
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
             refresh()
         }
     }

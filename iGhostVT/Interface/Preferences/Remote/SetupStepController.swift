@@ -12,7 +12,8 @@ import UIKit
 class SetupStepController: UITableViewController {
     struct Step {
         let symbol: String
-        var tint = UIColor.tintColor
+        /// The accent color when nil.
+        var tint: UIColor?
         let title: String
         let message: String
         var content: UIView?
