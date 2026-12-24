@@ -8,18 +8,23 @@ import UIKit
 /// What the phone's bottom bar, the top strip and the Duo's side strip have in common.
 @MainActor
 enum TabBars {
+    /// Placed by its frame, like everything in these bars. It keeps to its side by constraints of its own, so it has
+    /// that size from the start.
+    static func button(_ symbol: String, _ label: String, side: CGFloat) -> BarButton {
+        let button = BarButton(symbol: symbol, label: label, side: side)
+        button.frame.size = CGSize(width: side, height: side)
+        button.translatesAutoresizingMaskIntoConstraints = true
+        return button
+    }
+
     static func sidebarButton(_ interface: WindowInterfaceState, side: CGFloat) -> BarButton {
-        let button = BarButton(
-            symbol: "sidebar.leading",
-            label: String(localized: "Toggle Sidebar"),
-            side: side,
-        )
+        let button = button("sidebar.leading", String(localized: "Toggle Sidebar"), side: side)
         button.addAction(UIAction { [weak interface] _ in interface?.showsSidebar.toggle() }, for: .touchUpInside)
         return button
     }
 
     static func newTabButton(_ tabManager: TabManager, side: CGFloat) -> BarButton {
-        let button = BarButton(symbol: "plus", label: String(localized: "New Tab"), side: side)
+        let button = button("plus", String(localized: "New Tab"), side: side)
         NewTabControl.attach(to: button, tabManager: tabManager, onOpen: {})
         return button
     }
@@ -31,7 +36,7 @@ enum TabBars {
         side: CGFloat,
         includesNewTab: Bool,
     ) -> BarButton {
-        let button = BarButton(symbol: "ellipsis", label: String(localized: "Tab Menu"), side: side)
+        let button = button("ellipsis", String(localized: "Tab Menu"), side: side)
         button.menu = TabMenu.moreMenu(in: tabManager, interface: interface, includesNewTab: includesNewTab)
         button.showsMenuAsPrimaryAction = true
         return button
@@ -61,18 +66,18 @@ enum TabBars {
         alongside layout: @escaping () -> Void = {},
     ) {
         for view in shown where view.isHidden {
-            view.alpha = 0
+            UIView.performWithoutAnimation { setShown(false, view) }
             view.isHidden = false
         }
         let changes = {
             for view in all {
-                view.alpha = shown.contains(view) ? 1 : 0
+                setShown(shown.contains(view), view)
             }
             layout()
         }
-        // By the opacity asked for last: another swap may have begun before this one ended.
+        // By what was asked for last: another swap may have begun before this one ended.
         let settle = {
-            for view in all where view.alpha == 0 {
+            for view in all where !isShown(view) {
                 view.isHidden = true
             }
         }
@@ -82,6 +87,22 @@ enum TabBars {
             return
         }
         DS.animate(spring, changes, completion: settle)
+    }
+
+    /// Glass forms and dissolves rather than turning transparent, and only when it has to: set again, it forms again.
+    private static func setShown(_ isShown: Bool, _ view: UIView) {
+        guard let glass = view as? GlassView else {
+            view.alpha = isShown ? 1 : 0
+            return
+        }
+        if (glass.effect != nil) != isShown {
+            glass.setShown(isShown)
+        }
+        glass.contentView.alpha = isShown ? 1 : 0
+    }
+
+    private static func isShown(_ view: UIView) -> Bool {
+        ((view as? GlassView)?.contentView ?? view).alpha > 0
     }
 }
 

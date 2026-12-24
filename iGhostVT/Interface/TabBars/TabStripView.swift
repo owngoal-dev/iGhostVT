@@ -81,7 +81,7 @@ final class TabStripView: UIView {
         row.translatesAutoresizingMaskIntoConstraints = false
         titleView.addSubview(row)
         // A long title gives way first, a long directory only down to half the capsule.
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        subtitle.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: titleView.leadingAnchor, constant: DS.Padding.l),
             row.trailingAnchor.constraint(lessThanOrEqualTo: titleView.trailingAnchor, constant: -DS.Padding.l),

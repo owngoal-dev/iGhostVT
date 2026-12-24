@@ -296,7 +296,9 @@ final class TabChipsView: UIView {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === press else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
-        return tab(at: press.location(in: scrollView)) != nil
+        // A mouse picks up with its first button only.
+        return press.buttonMask.isDisjoint(with: [.secondary, .button(3)])
+            && tab(at: press.location(in: scrollView)) != nil
     }
 
     private func lift() {
@@ -488,6 +490,6 @@ extension TabChipsView: UIDropInteractionDelegate {
     }
 
     private static func bringsTab(_ session: UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [TabReorder.itemType.identifier])
+        session.hasItemsConforming(toTypeIdentifiers: [TabItemType.type.identifier])
     }
 }

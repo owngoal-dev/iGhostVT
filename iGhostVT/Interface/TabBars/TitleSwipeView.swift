@@ -159,7 +159,6 @@ private final class TitlePage: LabelGroupView {
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
-        badge.setContentCompressionResistancePriority(.required, for: .horizontal)
         NSLayoutConstraint.activate([
             row.centerXAnchor.constraint(equalTo: centerXAnchor),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),

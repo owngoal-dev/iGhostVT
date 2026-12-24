@@ -31,9 +31,9 @@ final class BottomBarView: UIView {
         let side = Self.controlSide
         titles = TitleSwipeView(tabManager: tabManager)
         moreButton = TabBars.moreButton(tabManager, interface, side: side, includesNewTab: true)
-        switcherButton = BarButton(symbol: "square.on.square", label: String(localized: "Show All Tabs"), side: side)
+        switcherButton = TabBars.button("square.on.square", String(localized: "Show All Tabs"), side: side)
         newTabButton = TabBars.newTabButton(tabManager, side: side)
-        settingsButton = BarButton(symbol: "gearshape", label: String(localized: "Settings"), side: side)
+        settingsButton = TabBars.button("gearshape", String(localized: "Settings"), side: side)
         super.init(frame: .zero)
 
         switcherButton.addAction(UIAction { [weak interface] _ in interface?.openSwitcher() }, for: .touchUpInside)

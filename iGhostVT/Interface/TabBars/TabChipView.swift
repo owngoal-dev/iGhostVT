@@ -19,7 +19,7 @@ final class TabChipView: UIView {
     private let fill = UIView()
     private let title: TabTitleLabel
     private let badge = TabLockBadgeView()
-    private let closeButton = UIButton(type: .custom)
+    private let closeButton = UIButton(configuration: .plain())
     private let closeIcon = UIImageView()
     private var platter: UIView?
     private var lockChanges: AnyCancellable?
@@ -48,6 +48,9 @@ final class TabChipView: UIView {
         closeButton.isAccessibilityElement = true
         closeButton.accessibilityLabel = String(localized: "Close Tab")
         closeButton.addSubview(closeIcon)
+        closeButton.configurationUpdateHandler = { [weak closeIcon] button in
+            closeIcon?.alpha = button.isHighlighted ? 0.5 : 1
+        }
         closeButton.addAction(UIAction { [weak tab, weak tabManager] _ in
             guard let tab else { return }
             tabManager?.requestClose(tab, from: .closeButton)
