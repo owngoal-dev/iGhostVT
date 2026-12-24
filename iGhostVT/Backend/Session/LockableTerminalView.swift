@@ -94,7 +94,8 @@
         }
 
         /// Tracks whether onscreen keys are actually visible (a folded iPad folio still reports `GCKeyboard.coalesced != nil`).
-        private static var softwareKeysOnScreen = false
+        /// A terminal in front keeps this up to date; with none there it stays at what the last one saw.
+        private(set) static var softwareKeysOnScreen = false
         private static let softwareKeysMinimumHeight: CGFloat = 120
         /// Cached decision updated only on keyboard/setting events so unrelated `reloadInputViews` calls don't flap the bar.
         private var barHiddenForHardwareKeyboard = false
