@@ -169,7 +169,7 @@ import UIKit
             super.init(style: style, reuseIdentifier: reuseIdentifier)
             keys.spacing = DS.Padding.s
             keys.alignment = .center
-            let scrollView = UIScrollView()
+            let scrollView = KeyBarPreviewScrollView()
             scrollView.showsHorizontalScrollIndicator = false
             scrollView.fill(with: keys, insets: NSDirectionalEdgeInsets(
                 top: 0,
@@ -193,6 +193,23 @@ import UIKit
                 let glyph = KeyGlyphView(.preview)
                 glyph.show(entry.key)
                 keys.addArrangedSubview(glyph)
+            }
+        }
+    }
+
+    /// Starts at the first key, which is at its right end in a right-to-left language, and stays by the keys it shows
+    /// when the bar gets longer or shorter.
+    private final class KeyBarPreviewScrollView: UIScrollView {
+        private var reach: CGFloat = 0
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let reach = max(0, contentSize.width - bounds.width)
+            guard reach != self.reach else { return }
+            let change = reach - self.reach
+            self.reach = reach
+            if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+                contentOffset.x = max(0, contentOffset.x + change)
             }
         }
     }
