@@ -74,33 +74,33 @@ enum MainMenu {
         NSApp.servicesMenu = services
         return menu("", [
             [
-                system(
+                standard(
                     String(localized: "About \(name)", table: "MainMenu"),
                     #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                 ),
-                system(String(localized: "Check for Updates… (menu)"), #selector(AppDelegate.checkForUpdates(_:))),
+                standard(String(localized: "Check for Updates… (menu)"), #selector(AppDelegate.checkForUpdates(_:))),
             ],
             [command(#selector(R.showSettings(_:)))],
             [holding(services)],
             [
-                system(
+                standard(
                     String(localized: "Hide \(name)", table: "MainMenu"),
                     #selector(NSApplication.hide(_:)),
                     "h",
                 ),
-                system(
+                standard(
                     String(localized: "Hide Others", table: "MainMenu"),
                     #selector(NSApplication.hideOtherApplications(_:)),
                     "h",
                     [.command, .option],
                 ),
-                system(
+                standard(
                     String(localized: "Show All", table: "MainMenu"),
                     #selector(NSApplication.unhideAllApplications(_:)),
                 ),
             ],
             [
-                system(
+                standard(
                     String(localized: "Quit \(name)", table: "MainMenu"),
                     #selector(NSApplication.terminate(_:)),
                     "q",
@@ -136,15 +136,15 @@ enum MainMenu {
         ]])
         return menu(String(localized: "Edit", table: "MainMenu"), [
             [
-                system(String(localized: "Undo", table: "MainMenu"), Selector(("undo:")), "z"),
-                system(String(localized: "Redo", table: "MainMenu"), Selector(("redo:")), "z", [.command, .shift]),
+                standard(String(localized: "Undo", table: "MainMenu"), Selector(("undo:")), "z"),
+                standard(String(localized: "Redo", table: "MainMenu"), Selector(("redo:")), "z", [.command, .shift]),
             ],
             [
-                system(String(localized: "Cut", table: "MainMenu"), #selector(NSText.cut(_:)), "x"),
-                system(String(localized: "Copy", table: "MainMenu"), #selector(NSText.copy(_:)), "c"),
-                system(String(localized: "Paste", table: "MainMenu"), #selector(NSText.paste(_:)), "v"),
-                system(String(localized: "Delete", table: "MainMenu"), #selector(NSText.delete(_:))),
-                system(String(localized: "Select All", table: "MainMenu"), #selector(NSText.selectAll(_:)), "a"),
+                standard(String(localized: "Cut", table: "MainMenu"), #selector(NSText.cut(_:)), "x"),
+                standard(String(localized: "Copy", table: "MainMenu"), #selector(NSText.copy(_:)), "c"),
+                standard(String(localized: "Paste", table: "MainMenu"), #selector(NSText.paste(_:)), "v"),
+                standard(String(localized: "Delete", table: "MainMenu"), #selector(NSText.delete(_:))),
+                standard(String(localized: "Select All", table: "MainMenu"), #selector(NSText.selectAll(_:)), "a"),
             ],
             [holding(find)],
         ])
@@ -165,7 +165,7 @@ enum MainMenu {
             ],
             [command(#selector(R.clearScreen(_:)))],
             [
-                system(
+                standard(
                     String(localized: "Enter Full Screen", table: "MainMenu"),
                     #selector(NSWindow.toggleFullScreen(_:)),
                     "f",
@@ -190,15 +190,15 @@ enum MainMenu {
             ],
             [command(#selector(R.toggleTabLock(_:)))],
             [
-                system(
+                standard(
                     String(localized: "Minimize", table: "MainMenu"),
                     #selector(NSWindow.performMiniaturize(_:)),
                     "m",
                 ),
-                system(String(localized: "Zoom", table: "MainMenu"), #selector(NSWindow.performZoom(_:))),
+                standard(String(localized: "Zoom", table: "MainMenu"), #selector(NSWindow.performZoom(_:))),
             ],
             [
-                system(
+                standard(
                     String(localized: "Bring All to Front", table: "MainMenu"),
                     #selector(NSApplication.arrangeInFront(_:)),
                 ),
@@ -210,7 +210,7 @@ enum MainMenu {
 
     private static func helpMenu() -> NSMenu {
         let help = menu(String(localized: "Help", table: "MainMenu"), [[
-            system(
+            standard(
                 String(localized: "\(AppEdition.displayName) Help", table: "MainMenu"),
                 #selector(NSApplication.showHelp(_:)),
                 "?",
@@ -239,7 +239,7 @@ enum MainMenu {
         return item
     }
 
-    private static func system(
+    private static func standard(
         _ title: String,
         _ action: Selector,
         _ key: String = "",
