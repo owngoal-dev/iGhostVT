@@ -107,3 +107,25 @@ enum TabDragRules {
             || (abs(predicted) > width / 2 && predicted.sign == translation.sign)
     }
 }
+
+/// What fits in the Duo's side strip. Its column is short on a phone, and shorter still over a keyboard.
+enum SideStripRules {
+    struct Plan: Equatable {
+        /// Of the sidebar button and +, how many stay, from the top.
+        var leadingButtons: Int
+        /// Nil when not one whole tab fits; else what the tabs may take, scrolling past it.
+        var tabsLength: CGFloat?
+    }
+
+    /// ⋯ always stays, then the tabs as long as one of them shows whole; + goes before the sidebar button.
+    static func plan(length: CGFloat, buttonSide: CGFloat, gap: CGFloat, oneTab: CGFloat) -> Plan {
+        let room = length - buttonSide
+        for buttons in [2, 1, 0] {
+            let tabs = room - CGFloat(buttons) * (buttonSide + gap) - gap
+            if tabs >= oneTab {
+                return Plan(leadingButtons: buttons, tabsLength: tabs)
+            }
+        }
+        return Plan(leadingButtons: min(max(Int(room / (buttonSide + gap)), 0), 2), tabsLength: nil)
+    }
+}

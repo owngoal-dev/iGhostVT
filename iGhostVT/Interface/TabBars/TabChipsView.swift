@@ -119,6 +119,13 @@ final class TabChipsView: UIView {
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil, carried != nil {
+            settle()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.cornerRadius = axis == .horizontal ? bounds.height / 2 : DS.Radius.l
@@ -159,7 +166,11 @@ final class TabChipsView: UIView {
                 place(chip, at: carried.along)
             } else {
                 // Leaving the strip, the chip waits in its own slot, where it is not cut off.
-                let target = if case let .reorder(target) = carried.outcome { target } else { source }
+                let target = if case let .reorder(target) = carried.outcome {
+                    target
+                } else {
+                    source
+                }
                 place(chip, at: start(ofSlot: TabDragRules.slot(of: index, whileCarrying: source, over: target)))
             }
         }
@@ -174,7 +185,7 @@ final class TabChipsView: UIView {
             let middle = start + size.width / 2
             center = CGPoint(x: isMirrored ? scrollView.contentSize.width - middle : middle, y: bounds.midY)
         } else {
-            size = CGSize(width: min(TabChipView.cellSize.width, max(0, bounds.width - Self.gap * 2)), height: chipLength)
+            size = CGSize(width: max(0, bounds.width - Self.gap * 2), height: chipLength)
             center = CGPoint(x: bounds.midX, y: start + size.height / 2)
         }
         chip.bounds = CGRect(origin: .zero, size: size)
@@ -184,6 +195,7 @@ final class TabChipsView: UIView {
 
     /// Scrolls just far enough to show all of a tab's chip.
     private func reveal(_ tab: TerminalTab?) {
+        guard visibleLength > 0 else { return }
         if contentLength <= visibleLength {
             scrollView.contentOffset = .zero
         } else if let chip = tab.flatMap({ chips[$0.id] }) {
@@ -214,7 +226,7 @@ final class TabChipsView: UIView {
 
         // The tab ended under the finger.
         if let carried, chips[carried.tab.id] == nil {
-            self.carried = nil
+            settle()
             press.isEnabled = false
             press.isEnabled = true
         }
@@ -286,7 +298,8 @@ final class TabChipsView: UIView {
     private func lift() {
         let point = press.location(in: scrollView)
         let tabs = tabManager.tabs
-        guard let tab = tab(at: point), let chip = chips[tab.id], let index = tabs.firstIndex(where: { $0.id == tab.id })
+        guard let tab = tab(at: point), let chip = chips[tab.id],
+              let index = tabs.firstIndex(where: { $0.id == tab.id })
         else { return }
         let start = start(ofSlot: index)
         carried = Carried(
@@ -319,7 +332,8 @@ final class TabChipsView: UIView {
 
         let pull = axis == .horizontal ? travel.y : travel.x
         let tab = carried.tab
-        carried.destination = otherWindow(at: press.location(in: nil)).flatMap { TabWindowMove.canMerge(tab) ? $0 : nil }
+        carried.destination = otherWindow(at: press.location(in: nil))
+            .flatMap { TabWindowMove.canMerge(tab) ? $0 : nil }
         let before = carried
         carried.outcome = TabDragRules.outcome(
             target: TabDragRules.targetIndex(
@@ -450,7 +464,8 @@ extension TabChipsView: UIDropInteractionDelegate {
     /// the terminal.
     func dropInteraction(_: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
         guard !Self.bringsTab(session) else {
-            return UIDropProposal(operation: TabDragItem.outcome(of: session, in: tabManager) == .refuse ? .cancel : .move)
+            let isRefused = TabDragItem.outcome(of: session, in: tabManager) == .refuse
+            return UIDropProposal(operation: isRefused ? .cancel : .move)
         }
         hover(over: tab(at: session.location(in: scrollView)))
         return UIDropProposal(operation: .cancel)

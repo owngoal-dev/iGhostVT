@@ -151,6 +151,12 @@ final class TabChipView: UIView {
         axis == .horizontal ? bounds.height / 2 : DS.Radius.m
     }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        // The padlock's size follows the text size.
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         face.frame = bounds
@@ -171,7 +177,8 @@ final class TabChipView: UIView {
             )
             if lock.width > 0 {
                 end -= DS.Padding.xs + lock.width
-                TabBars.place(badge, at: CGRect(origin: CGPoint(x: end, y: bounds.midY - lock.height / 2), size: lock), in: bounds)
+                let origin = CGPoint(x: end, y: bounds.midY - lock.height / 2)
+                TabBars.place(badge, at: CGRect(origin: origin, size: lock), in: bounds)
             }
             let width = max(0, end - DS.Padding.xs - inner.minX)
             TabBars.place(title, at: CGRect(x: inner.minX, y: 0, width: width, height: bounds.height), in: bounds)
@@ -183,7 +190,8 @@ final class TabChipView: UIView {
                 at: CGRect(x: bounds.maxX - DS.Padding.xs - close, y: row.minY, width: close, height: close),
                 in: bounds,
             )
-            TabBars.place(badge, at: CGRect(origin: CGPoint(x: row.minX, y: row.midY - lock.height / 2), size: lock), in: bounds)
+            let origin = CGPoint(x: row.minX, y: row.midY - lock.height / 2)
+            TabBars.place(badge, at: CGRect(origin: origin, size: lock), in: bounds)
             TabBars.place(
                 title,
                 at: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: row.minY - inner.minY),

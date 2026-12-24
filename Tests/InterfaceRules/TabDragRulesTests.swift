@@ -9,6 +9,7 @@ func tabDragRulesTests() {
     outcomeTests()
     autoscrollTests()
     titleSwipeTests()
+    sideStripTests()
 }
 
 private func chipLengthTests() {
@@ -145,4 +146,20 @@ private func titleSwipeTests() {
     check(commits(30, 149), false, "a slow one does not")
     check(commits(30, -400), false, "nor one flicked back the way it came")
     check(commits(101, 400, false), false, "past the first or last tab nothing switches")
+}
+
+private func sideStripTests() {
+    print("side-strip: what fits")
+
+    func plan(_ length: CGFloat) -> SideStripRules.Plan {
+        SideStripRules.plan(length: length, buttonSide: 40, gap: 8, oneTab: 68)
+    }
+    check(plan(544), .init(leadingButtons: 2, tabsLength: 400), "an unfolded Duo has room for everything")
+    check(plan(328), .init(leadingButtons: 2, tabsLength: 184), "so has a large phone on its side")
+    check(plan(212), .init(leadingButtons: 2, tabsLength: 68), "down to one whole tab")
+    check(plan(211), .init(leadingButtons: 1, tabsLength: 115), "then + goes, for the tabs' sake")
+    check(plan(163), .init(leadingButtons: 0, tabsLength: 115), "then the sidebar button")
+    check(plan(115), .init(leadingButtons: 1, tabsLength: nil), "with no whole tab left, a button takes the room")
+    check(plan(68), .init(leadingButtons: 0, tabsLength: nil), "over a keyboard on a phone only \u{22EF} is left")
+    check(plan(-20), .init(leadingButtons: 0, tabsLength: nil), "and it is left with no room at all")
 }

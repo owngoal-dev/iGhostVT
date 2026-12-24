@@ -110,12 +110,11 @@ final class TabStripView: UIView {
             }
         }
 
-        var shown: [UIView] = showsSidebar ? [titleView] : [sidebarButton, newTabButton, chips]
+        var shown: [UIView] = showsSidebar ? [titleView] : [newTabButton, chips]
         if hasTabs {
             shown += [capsule, moreButton]
         }
         // The sidebar has the same button at its own edge: fading the two past each other shows a dark ring.
-        sidebarButton.alpha = showsSidebar ? 0 : 1
         sidebarButton.isHidden = showsSidebar
         TabBars.show(shown, of: [newTabButton, capsule, moreButton, chips, titleView], spring) { [self] in
             setNeedsLayout()

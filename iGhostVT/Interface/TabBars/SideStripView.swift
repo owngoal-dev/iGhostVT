@@ -30,10 +30,12 @@ final class SideStripView: UIView {
     var bottomInset: CGFloat = 0 {
         didSet {
             if bottomInset != oldValue {
-                setNeedsLayout()
+                refresh(.keyboard)
             }
         }
     }
+
+    private var laidOutSize = CGSize.zero
 
     init(tabManager: TabManager, interface: WindowInterfaceState) {
         self.tabManager = tabManager
@@ -68,41 +70,67 @@ final class SideStripView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
+    private var plan: SideStripRules.Plan {
+        SideStripRules.plan(
+            length: bounds.height - bottomInset - Self.topReserve,
+            buttonSide: Self.controlSide,
+            gap: DS.Padding.s,
+            oneTab: TabChipView.cellSize.height + DS.Padding.xs * 2,
+        )
+    }
+
     private func refresh(_ spring: DS.Spring?) {
-        let hasTabs = !tabManager.tabs.isEmpty
-        var shown: [UIView] = showsSidebar ? [] : [sidebarButton, newTabButton]
-        if hasTabs {
-            shown += showsSidebar ? [moreButton] : [strip, moreButton]
-        }
-        TabBars.show(shown, of: [sidebarButton, newTabButton, strip, moreButton], spring) { [self] in
+        showWhatFits(spring) { [self] in
             setNeedsLayout()
             layoutIfNeeded()
         }
     }
 
+    private func showWhatFits(_ spring: DS.Spring?, alongside layout: @escaping () -> Void) {
+        let hasTabs = !tabManager.tabs.isEmpty
+        let plan = plan
+        let buttons = showsSidebar ? 0 : hasTabs ? plan.leadingButtons : 2
+        var shown: [UIView] = []
+        if hasTabs {
+            shown.append(moreButton)
+        }
+        if hasTabs, !showsSidebar, plan.tabsLength != nil {
+            shown.append(strip)
+        }
+        if buttons > 1 {
+            shown.append(newTabButton)
+        }
+        // ⋯ may be on its way to this one's place.
+        sidebarButton.isHidden = buttons == 0
+        TabBars.show(shown, of: [newTabButton, strip, moreButton], spring, alongside: layout)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        if laidOutSize != bounds.size {
+            laidOutSize = bounds.size
+            showWhatFits(nil) {}
+        }
         glass.frame = bounds
         let side = Self.controlSide
         let gap = DS.Padding.s
-        var top = Self.topReserve
-        func place(_ view: UIView, width: CGFloat, height: CGFloat) {
-            view.frame = CGRect(x: bounds.midX - width / 2, y: top, width: width, height: height)
+        let plan = plan
+        func place(_ view: UIView, y: CGFloat, width: CGFloat, height: CGFloat) {
+            view.frame = CGRect(x: bounds.midX - width / 2, y: y, width: width, height: height)
         }
-        place(sidebarButton, width: side, height: side)
-        guard !showsSidebar else {
-            place(moreButton, width: side, height: side)
-            return
-        }
-        top += side + gap
-        place(newTabButton, width: side, height: side)
-        top += side + gap
+        let top = Self.topReserve
+        place(sidebarButton, y: top, width: side, height: side)
+        place(newTabButton, y: top + side + gap, width: side, height: side)
         // ⋯ follows the last tab until the column is full, and then keeps its place while the tabs scroll.
-        let room = bounds.height - bottomInset - side - gap - top
-        let height = max(0, min(chips.contentLength, room))
-        place(strip, width: min(Self.stripWidth, bounds.width - DS.Padding.xs * 2), height: height)
+        let tabsTop = top + CGFloat(plan.leadingButtons) * (side + gap)
+        let height = plan.tabsLength.map { min(chips.contentLength, $0) }
+        place(
+            strip,
+            y: tabsTop,
+            width: max(0, min(Self.stripWidth, bounds.width - DS.Padding.xs * 2)),
+            height: height ?? chips.contentLength,
+        )
         chips.frame = strip.bounds
-        top += height + gap
-        place(moreButton, width: side, height: side)
+        place(moreButton, y: showsSidebar ? top : tabsTop + (height.map { $0 + gap } ?? 0), width: side, height: side)
     }
 }

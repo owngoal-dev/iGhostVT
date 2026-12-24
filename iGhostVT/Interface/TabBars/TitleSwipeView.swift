@@ -63,13 +63,13 @@ final class TitleSwipeView: UIView {
             placePages(arriving)
             arriving.forEach { $0.alpha = 0 }
         }
-        DS.animate(spring, { [self] in
+        DS.animate(spring) { [self] in
             leaving.forEach { $0.alpha = 0 }
             arriving.forEach { $0.alpha = 1 }
             placePages()
-        }, completion: {
+        } completion: {
             leaving.forEach { $0.removeFromSuperview() }
-        })
+        }
     }
 
     private func placePages(_ only: [TitlePage]? = nil) {

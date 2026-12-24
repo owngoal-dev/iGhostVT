@@ -6,7 +6,7 @@
 import Combine
 import UIKit
 
-/// The floating bar at compact width: the active tab's title, ⋯ and the overview; or, with no tab, + and the settings.
+/// The floating bar at compact width: the active tab's title, ⋯ and the overview, or + and the settings with no tab.
 final class BottomBarView: UIView {
     static let height: CGFloat = 52
     private static let controlSide: CGFloat = 44
@@ -110,6 +110,12 @@ final class BottomBarView: UIView {
             gridTrailing = trailing
             setNeedsLayout()
         }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        // The count's size follows the text size.
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
