@@ -27,12 +27,17 @@ final class LicensesController: SettingsPageController {
     }
 
     /// The one section has no header or footer: as much room above and below it as at its sides.
-    override func tableView(_ tableView: UITableView, heightForHeaderInSection _: Int) -> CGFloat {
-        tableView.layoutMargins.left
+    override func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat {
+        sideMargin
     }
 
-    override func tableView(_ tableView: UITableView, heightForFooterInSection _: Int) -> CGFloat {
-        tableView.layoutMargins.left
+    override func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat {
+        sideMargin
+    }
+
+    /// The table's margins include the safe area, which a phone on its side has there too.
+    private var sideMargin: CGFloat {
+        tableView.layoutMargins.left - tableView.safeAreaInsets.left
     }
 }
 
@@ -70,6 +75,13 @@ private final class LicenseTextController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         showText()
+    }
+
+    /// A text view only makes room above and below itself.
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        textView.textContainerInset.left = DS.Padding.l + view.safeAreaInsets.left
+        textView.textContainerInset.right = DS.Padding.l + view.safeAreaInsets.right
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {

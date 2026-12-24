@@ -57,6 +57,14 @@ final class RemotePairDeviceController: SetupStepController, UITextFieldDelegate
         }
     }
 
+    /// A table brings only the fields in its cells above the keyboard, and this one is in the header.
+    override func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
+        super.scrollViewDidChangeAdjustedContentInset(scrollView)
+        if field.isFirstResponder {
+            scrollView.scrollRectToVisible(field.convert(field.bounds, to: scrollView), animated: false)
+        }
+    }
+
     private func makeEntry() -> UIView {
         field.placeholder = "000000"
         field.keyboardType = .numberPad
