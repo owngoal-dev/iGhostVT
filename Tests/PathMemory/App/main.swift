@@ -652,9 +652,12 @@ do {
     forget()
     let closing = LabHost(port: NWEndpoint.Port(rawValue: RemoteAccess.port)!, namesProtocol: true)
     closing.closeUnanswered()
-    closing.answerHandshakes(after: headStart + 0.1)
+    let relayed = relay.acceptedAt.count
+    // Direct waits until the relay is dialled, and the relay until direct
+    // is asked.
+    closing.answerHandshakes(once: { relay.acceptedAt.count > relayed })
+    relay.answerHandshakes(once: { closing.requests.value > 0 })
     Lab.paired = pairedHost(lastAddress: "127.0.0.1")
-    relay.answerHandshakes(after: 5 * headStart)
     RemoteDaemonLink.exporterSecret = secretAfterFinishedOnly
     _ = connect(relay: relay)
     check(closing.acceptedAt.count == 2 && closing.requests.value == 1, "direct is asked over its second connection")
@@ -662,7 +665,7 @@ do {
     RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
     RemoteDaemonLink.falseStarts = true
     Lab.paired = host
-    relay.answerHandshakes(after: 0)
+    relay.answerHandshakes(once: nil)
     closing.stop()
 }
 
