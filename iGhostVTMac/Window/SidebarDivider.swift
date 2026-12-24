@@ -9,12 +9,17 @@ import AppKit
 final class SidebarDivider: NSView {
     private static let reachOverSidebar: CGFloat = 5
     private static let reachOverTerminal: CGFloat = 4
+    private static let slop: CGFloat = 2
     private static let step: Double = 15
+
+    /// The width a drag is at. It is kept once the button goes up; nil from then on.
+    var onDrag: (Double?) -> Void = { _ in }
 
     private let interface: WindowInterfaceState
     private let line = NSView()
-    /// The width and the pointer, both as the drag began, in the window: this view moves with the drag.
-    private var drag: (width: Double, x: CGFloat)?
+    private var press: NSEvent?
+    /// Nil until the press has moved.
+    private var draggedWidth: Double?
 
     init(interface: WindowInterfaceState) {
         self.interface = interface
@@ -72,9 +77,13 @@ final class SidebarDivider: NSView {
         return [sidebarHalf, NSRect(x: 0, y: bar, width: bounds.width, height: max(0, bounds.height - bar))]
     }
 
+    /// Everything but the left button is for what lies under the line: a row's menu, its middle click, scrolling.
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let event = NSApp.currentEvent, event.type == .leftMouseDown,
+              !event.modifierFlags.contains(.control)
+        else { return nil }
         let point = convert(point, from: superview)
-        return !isHidden && grips.contains { $0.contains(point) } ? self : nil
+        return grips.contains { $0.contains(point) } ? self : nil
     }
 
     override func resetCursorRects() {
@@ -88,36 +97,51 @@ final class SidebarDivider: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        drag = (interface.sidebarWidth, event.locationInWindow.x)
+        press = event
         // The pointer gets ahead of the line, onto views with cursors of their own.
         window?.disableCursorRects()
         NSCursor.resizeLeftRight.set()
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let drag else { return }
+        guard let press else { return }
+        let translation = event.locationInWindow.x - press.locationInWindow.x
+        guard draggedWidth != nil || abs(translation) >= Self.slop else { return }
         let scale = WindowInterfaceState.scale
-        interface.sidebarWidth = scale * SidebarDividerRules.width(
-            start: drag.width / scale,
-            translation: (event.locationInWindow.x - drag.x) / scale,
+        let width = (scale * SidebarDividerRules.width(
+            start: interface.sidebarWidth / scale,
+            translation: translation / scale,
             isRightToLeft: isMirrored,
-        )
+        )).rounded()
+        guard width != draggedWidth else { return }
+        draggedWidth = width
+        onDrag(width)
     }
 
-    override func mouseUp(with _: NSEvent) {
-        endDrag()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        drag = nil
-    }
-
-    private func endDrag() {
-        guard drag != nil else { return }
-        drag = nil
+    override func mouseUp(with event: NSEvent) {
+        guard let press else { return }
+        self.press = nil
         window?.enableCursorRects()
         window?.invalidateCursorRects(for: self)
+        if let draggedWidth {
+            self.draggedWidth = nil
+            interface.sidebarWidth = draggedWidth
+            onDrag(nil)
+        } else {
+            click(from: press, to: event)
+        }
+    }
+
+    /// It was no drag, so it was for the row or the terminal under the line.
+    private func click(from press: NSEvent, to release: NSEvent) {
+        guard let superview else { return }
+        let point = superview.convert(press.locationInWindow, from: nil)
+        let below = superview.subviews.reversed().lazy
+            .filter { $0 !== self && !$0.isHidden }
+            .compactMap { $0.hitTest(point) }
+            .first
+        below?.mouseDown(with: press)
+        below?.mouseUp(with: release)
     }
 
     // MARK: - VoiceOver

@@ -268,7 +268,16 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
               CFGetTypeID(contents as CFTypeRef) == IOSurfaceGetTypeID()
         else { return nil }
         let frame = CIImage(ioSurface: unsafeDowncast(contents as AnyObject, to: IOSurface.self))
-        guard let image = Self.imageContext.createCGImage(frame, from: frame.extent) else { return nil }
+        // Copied now: the terminal draws its next frame into the same surface.
+        guard let space = frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let image = Self.imageContext.createCGImage(
+                  frame,
+                  from: frame.extent,
+                  format: .BGRA8,
+                  colorSpace: space,
+                  deferred: false,
+              )
+        else { return nil }
         return NSImage(cgImage: image, size: bounds.size)
     }
 }

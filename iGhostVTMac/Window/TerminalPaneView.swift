@@ -103,10 +103,8 @@ private final class LockNoteView: NSView {
         let content = NSView()
         content.addSubview(row)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: DS.Padding.m),
-            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DS.Padding.m),
-            row.topAnchor.constraint(equalTo: content.topAnchor, constant: DS.Padding.xs),
-            row.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DS.Padding.xs),
+            row.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: content.centerYAnchor),
         ])
         glass.contentView = content
         addSubview(glass)

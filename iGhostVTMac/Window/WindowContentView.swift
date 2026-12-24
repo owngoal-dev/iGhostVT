@@ -23,6 +23,7 @@ final class WindowContentView: NSView {
     private let divider: SidebarDivider
     private let slide = ViewSlide()
     private var sidebarState: SidebarState
+    private var draggedWidth: Double?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(tabManager: TabManager, interface: WindowInterfaceState, focus: FocusKeeper) {
@@ -41,6 +42,11 @@ final class WindowContentView: NSView {
             stage.addSubview(view)
         }
         stage.onResize = { [weak self] in self?.place() }
+        divider.onDrag = { [weak self] width in
+            self?.draggedWidth = width
+            self?.slide.finish()
+            self?.place()
+        }
         findDock.search = tabManager.activeTab?.search
         strip.leadingInset = sidebarState.showsSidebar ? 0 : Self.windowButtonsEnd
         hideSidebarIfClosed()
@@ -94,7 +100,7 @@ final class WindowContentView: NSView {
             size: stage.bounds.size,
             stripHeight: TabStripView.height,
             findHeight: FindDockView.height,
-            sidebarWidth: WindowInterfaceState.shownWidth(of: sidebarState),
+            sidebarWidth: draggedWidth ?? WindowInterfaceState.shownWidth(of: sidebarState),
             showsSidebar: sidebarState.showsSidebar,
             isRightToLeft: isMirrored,
         )
