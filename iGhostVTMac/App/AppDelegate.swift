@@ -43,10 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             urlsToOpen?.append(contentsOf: urls)
             return
         }
-        if AppWindows.controllers.isEmpty {
+        let windows = AppWindows.controllers.compactMap(\.window)
+        if windows.isEmpty {
             // As at launch: the new window waits for what it was opened for before it starts a shell of its own.
             LaunchRequest.expect()
             AppWindows.openWindow()
+        } else if windows.allSatisfy(\.isMiniaturized) {
+            // In the Dock nobody would see it open.
+            windows.first?.deminiaturize(nil)
         }
         urls.forEach(open)
     }
