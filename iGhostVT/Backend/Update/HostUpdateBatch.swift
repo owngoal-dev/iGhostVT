@@ -1,5 +1,5 @@
 import Combine
-import UIKit
+import Foundation
 
 /// Coordinates batch self-updates across paired Macs, surviving sheet dismissal.
 @MainActor
@@ -59,7 +59,7 @@ final class HostUpdateBatch: ObservableObject {
     /// Checks each host not already busy, then asks once to install on
     /// every one that has an update. Nothing while another check, or its
     /// confirmation, is still up.
-    func update(_ hostIDs: [String], in window: UIWindow?) {
+    func update(_ hostIDs: [String], in window: PlatformWindow?) {
         let hostIDs = hostIDs.filter { phases[$0]?.isBusy != true }
         guard !hostIDs.isEmpty, !isAsking else { return }
         asking += 1
@@ -183,12 +183,12 @@ final class HostUpdateBatch: ObservableObject {
         return nil
     }
 
-    private func confirm(_ found: [Found], in window: UIWindow?, ask: Int) {
+    private func confirm(_ found: [Found], in window: PlatformWindow?, ask: Int) {
         let versions = Set(found.map(\.version))
-        let content: AlertViewController.Content
+        let content: AlertContent
         if found.count == 1, let only = found.first {
             let name = Self.name(only.hostID)
-            content = AlertViewController.Content(
+            content = AlertContent(
                 title: String(localized: "Install iGhostVT \(only.version) on \(name)?"),
                 message: only.keepsSessions
                     ? String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
@@ -205,7 +205,7 @@ final class HostUpdateBatch: ObservableObject {
                     comment: "Confirming an update of several paired Macs that found different versions"
                 )
             }
-            content = AlertViewController.Content(
+            content = AlertContent(
                 title: title,
                 message: found.allSatisfy(\.keepsSessions)
                     ? String(
@@ -233,13 +233,8 @@ final class HostUpdateBatch: ObservableObject {
         )
         alert.onDismissUnanswered = { [weak self] in self?.finishAsking(ask) }
         // The Settings window may have closed while the devices checked.
-        let onScreen = window.flatMap { window -> UIWindow? in
-            switch window.windowScene?.activationState {
-            case .foregroundActive, .foregroundInactive: window
-            default: nil
-            }
-        }
-        guard let target = onScreen ?? HostUpdateFlow.keyWindow else {
+        let onScreen = window.flatMap { AppWindows.isFront($0) ? $0 : nil }
+        guard let target = onScreen ?? AppWindows.keyWindow else {
             finishAsking(ask)
             return
         }

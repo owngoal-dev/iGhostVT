@@ -10,7 +10,7 @@ enum DeviceNaming {
         {
             return assigned
         }
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             if let name = computerName() {
                 return name
             }
@@ -40,7 +40,7 @@ enum DeviceNaming {
         return name
     }
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         /// Mac Sharing computer name via `SystemConfiguration` (undeclared in the Catalyst SDK).
         static func computerName() -> String? {
             guard let handle = dlopen("/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration", RTLD_LAZY),
@@ -59,7 +59,7 @@ enum DeviceNaming {
     /// "iPad8,9" — "Mac14,2" on the Mac, where `hw.machine` says only
     /// "arm64": the hardware model, always there.
     static func modelIdentifier() -> String? {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             let key = "hw.model"
         #else
             let key = "hw.machine"

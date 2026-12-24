@@ -6,7 +6,7 @@
 import Combine
 import Foundation
 
-#if targetEnvironment(macCatalyst)
+#if os(macOS) || targetEnvironment(macCatalyst)
     import CryptoKit
     import notify
     import ServiceManagement
@@ -45,7 +45,7 @@ final class MacLaunchAgent: ObservableObject {
     private var rebindTask: Task<Void, Never>?
 
     private init() {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             status = .unsupported
             refresh()
             // Register on launch to bootstrap/catch helper binary updates without overriding user-disabled Login Items.
@@ -58,7 +58,7 @@ final class MacLaunchAgent: ObservableObject {
         #endif
     }
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
 
         /// Matches the plist staged by `Scripts/package-mac.sh` into `Contents/Library/LaunchAgents`.
         private static let plistName = "wiki.qaq.ighostvtd.plist"

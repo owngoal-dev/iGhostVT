@@ -25,52 +25,6 @@ struct BottomEdgeInset: Equatable {
         guard hasVerticalBar, windowSize.width > windowSize.height else { return 0 }
         return max(0, bottomInset)
     }
-
-    /// Shifts fractional row leftover above the first row so the last row ends `gap` above the bottom.
-    /// Subtract 1 px from leftover so rounding never costs the grid a row.
-    static func gridInsets(
-        height: CGFloat,
-        gap: CGFloat,
-        cellHeightPixels: UInt32,
-        scale: CGFloat,
-        customConfiguration: String,
-    ) -> (top: CGFloat, bottom: CGFloat) {
-        guard cellHeightPixels > 0, scale > 0, !overridesGhosttyPadding("window-padding-y", in: customConfiguration)
-        else { return (0, gap) }
-        let padding = ghosttyPaddingPixels(scale: scale)
-        let bottom = max(0, (gap * scale).rounded() - padding)
-        let rows = ((height * scale).rounded(.down) - bottom - 2 * padding)
-        let cell = CGFloat(cellHeightPixels)
-        guard rows > cell else { return (0, bottom / scale) }
-        let leftover = rows.truncatingRemainder(dividingBy: cell)
-        return (max(0, leftover - 1) / scale, bottom / scale)
-    }
-
-    /// Distance in points from the grid's right edge to the terminal's right edge.
-    static func gridTrailing(
-        widthPixels: UInt32,
-        columns: UInt16,
-        cellWidthPixels: UInt32,
-        scale: CGFloat,
-        customConfiguration: String,
-    ) -> CGFloat {
-        guard columns > 0, cellWidthPixels > 0, scale > 0,
-              !overridesGhosttyPadding("window-padding-x", in: customConfiguration)
-        else { return 0 }
-        let grid = ghosttyPaddingPixels(scale: scale) + CGFloat(columns) * CGFloat(cellWidthPixels)
-        return max(0, CGFloat(widthPixels) - grid) / scale
-    }
-
-    /// Ghostty's default 2 pt window padding in pixels (96 dpi off macOS, floored).
-    private static func ghosttyPaddingPixels(scale: CGFloat) -> CGFloat {
-        (2 * scale * 96 / 72).rounded(.down)
-    }
-
-    private static func overridesGhosttyPadding(_ axisKey: String, in custom: String) -> Bool {
-        GhosttyAppConfiguration.customEntries(in: custom).contains {
-            $0.key == axisKey || $0.key == "window-padding-balance"
-        }
-    }
 }
 
 struct BottomEdgeInsetReader: View {
