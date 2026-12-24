@@ -159,13 +159,19 @@ final class AlertCard: GlassPanelView {
         return window.firstResponder === window || window.firstResponder is LockableTerminalView
     }
 
-    /// Every other key ends here, without a beep. Shortcuts have been through the menu bar by now.
+    /// Every other key ends here, without a beep. Shortcuts with ⌘ or ⌃ have been through the menu bar by now, others
+    /// have not.
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard modifiers.isEmpty, !event.isARepeat,
-              event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}"
-        else { return }
-        defaultAction?.handler()
+        if modifiers.isEmpty,
+           event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}"
+        {
+            if !event.isARepeat {
+                defaultAction?.handler()
+            }
+        } else {
+            MainMenu.perform(event)
+        }
     }
 
     override func keyUp(with _: NSEvent) {}

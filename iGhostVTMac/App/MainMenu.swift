@@ -40,6 +40,7 @@ enum MainMenu {
 
     /// Runs the command `event` is the key of. True for one that is off right now as well: an app shortcut is never
     /// typed into the terminal.
+    @discardableResult
     static func perform(_ event: NSEvent) -> Bool {
         if NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
             return true

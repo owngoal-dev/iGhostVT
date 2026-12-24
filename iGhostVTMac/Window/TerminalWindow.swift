@@ -80,6 +80,9 @@ final class TerminalWindow: NSWindow {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53, interface.isSwitcherShowing {
             interface.closeSwitcher()
+        } else if MainMenu.perform(event) {
+            // A shortcut without ⌘ or ⌃: AppKit has not asked the menu bar about it.
+            return
         } else if firstResponder === self, !event.modifierFlags.contains(.command),
                   let terminal = focus.terminalForTyping()
         {

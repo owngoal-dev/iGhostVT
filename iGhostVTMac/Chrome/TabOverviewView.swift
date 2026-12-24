@@ -127,6 +127,9 @@ final class TabOverviewView: FlippedView {
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == "\u{1B}" {
             onClose()
+        } else {
+            // AppKit has asked the menu bar about keys with ⌘ or ⌃ only.
+            MainMenu.perform(event)
         }
     }
 
