@@ -520,6 +520,11 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/DesignTokens.swift" "$(ROOT_DIR)/iGhostVTMac/Window/WindowLayout.swift" \
 		-o "$$harness_dir/interface-rules" && \
 	"$$harness_dir/interface-rules" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVTMac/Window/TerminalWindow.swift" \
+		$$(find "$(ROOT_DIR)/Tests/WindowButtons" -name '*.swift' | sort) \
+		-o "$$harness_dir/window-buttons" && \
+	"$$harness_dir/window-buttons" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \

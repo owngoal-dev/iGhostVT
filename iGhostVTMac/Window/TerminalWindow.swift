@@ -13,6 +13,7 @@ final class TerminalWindow: NSWindow {
     private let interface: WindowInterfaceState
     private let focus: FocusKeeper
     private var buttonMoves: [AnyCancellable] = []
+    private var buttonsArePlacedSoon = false
 
     init(interface: WindowInterfaceState, focus: FocusKeeper) {
         self.interface = interface
@@ -43,13 +44,27 @@ final class TerminalWindow: NSWindow {
         [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(standardWindowButton)
     }
 
-    /// AppKit puts them back whenever it lays the title bar out.
+    /// AppKit puts them back whenever it lays the title bar out, for a new title as well.
     private func observeButtons() {
         for button in windowButtons {
             button.postsFrameChangedNotifications = true
             buttonMoves.append(NotificationCenter.default
                 .publisher(for: NSView.frameDidChangeNotification, object: button)
-                .sink { [weak self] _ in self?.placeButtons() })
+                .sink { [weak self] _ in self?.placeButtonsSoon() })
+        }
+    }
+
+    /// AppKit ignores a move of the button it is just moving, so this waits for it to be done with all three. That is
+    /// still ahead of the next drawing.
+    private func placeButtonsSoon() {
+        guard !buttonsArePlacedSoon else { return }
+        buttonsArePlacedSoon = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.placeButtons()
+                // Only now: the moves just made are announced too.
+                self?.buttonsArePlacedSoon = false
+            }
         }
     }
 
