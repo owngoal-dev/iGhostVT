@@ -512,7 +512,7 @@ private final class NewTabCardCell: UICollectionViewCell {
         configuration.baseForegroundColor = .secondaryLabel
         button.configuration = configuration
         button.configurationUpdateHandler = { button in
-            button.configuration?.preferredSymbolConfigurationForImage = .init(font: DS.font(.symbol))
+            button.configuration?.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.symbol)
         }
         button.accessibilityLabel = String(localized: "New Tab")
         contentView.fill(with: button)

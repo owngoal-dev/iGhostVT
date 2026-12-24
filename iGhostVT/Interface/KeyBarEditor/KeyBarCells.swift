@@ -63,7 +63,7 @@ import UIKit
                 trailing: 0,
             )
             changeButton.configurationUpdateHandler = { button in
-                button.configuration?.preferredSymbolConfigurationForImage = .init(font: DS.font(.symbol))
+                button.configuration?.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.symbol)
             }
             changeButton.addAction(UIAction { [weak self] _ in self?.onChange?() }, for: .primaryActionTriggered)
             chevron.tintColor = .secondaryLabel

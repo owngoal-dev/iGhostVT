@@ -65,7 +65,7 @@ final class TabListCloseButton: TextSizedButton {
         configuration.baseForegroundColor = .secondaryLabel
         self.configuration = configuration
         configurationUpdateHandler = { button in
-            button.configuration?.preferredSymbolConfigurationForImage = .init(font: DS.font(.captionEmphasis))
+            button.configuration?.preferredSymbolConfigurationForImage = DS.symbolConfiguration(.captionEmphasis)
         }
         addAction(UIAction { _ in onTap() }, for: .primaryActionTriggered)
         accessibilityLabel = String(localized: "Close Tab")

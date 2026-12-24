@@ -17,6 +17,12 @@ extension DS {
         return role.font(ofSize: size)
     }
 
+    /// A symbol set beside text of this role. `UIButton` draws one that names no scale at `.large`, a quarter too big.
+    @MainActor
+    static func symbolConfiguration(_ role: TextRole) -> UIImage.SymbolConfiguration {
+        UIImage.SymbolConfiguration(font: font(role), scale: .medium)
+    }
+
     /// The one way anything in the interface moves. With Reduce Motion on it goes straight to where it ends.
     @MainActor
     static func animate(_ spring: Spring, _ changes: @escaping () -> Void, completion: (() -> Void)? = nil) {

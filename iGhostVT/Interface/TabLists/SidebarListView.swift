@@ -156,7 +156,7 @@ final class SidebarListView: UIView {
         }
         newTabButton.configuration = configuration
         newTabButton.configurationUpdateHandler = { button in
-            let symbol = UIImage.SymbolConfiguration(font: DS.font(.labelEmphasis))
+            let symbol = DS.symbolConfiguration(.labelEmphasis)
             // The glyph sits in the middle of a 16 pt slot, so the title starts at the same place at any text size.
             let slack = (DS.Padding.l - (UIImage(systemName: "plus", withConfiguration: symbol)?.size.width ?? 0)) / 2
             button.configuration?.preferredSymbolConfigurationForImage = symbol
@@ -197,7 +197,7 @@ final class SidebarListView: UIView {
             headerHeight: max(SidebarLayout.buttonSide, DS.font(.title).lineHeight) + 2 * DS.Padding.s,
             glyphHeight: UIImage(
                 systemName: "gearshape",
-                withConfiguration: UIImage.SymbolConfiguration(font: DS.font(.control)),
+                withConfiguration: DS.symbolConfiguration(.control),
             )?.size.height ?? 0,
             newTabHeight: (DS.font(.label).lineHeight + 2 * DS.Padding.m).rounded(.up),
         )

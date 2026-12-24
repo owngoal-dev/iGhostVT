@@ -215,7 +215,8 @@ private final class ConfigurationFileCell: UITableViewCell {
     private func makeHeader() -> UIView {
         let icon = UIImageView(image: UIImage(systemName: "doc.text"))
         icon.tintColor = .secondaryLabel
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+        // Named for the button below: left out, it would be `.large` there and not here.
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1, scale: .medium)
             .applying(UIImage.SymbolConfiguration(weight: .semibold))
         icon.setContentHuggingPriority(.required, for: .horizontal)
         let name = StyledLabel(.captionEmphasis, color: .secondaryLabel)

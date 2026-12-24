@@ -87,7 +87,7 @@ final class TabLockBadgeView: UIImageView {
         super.init(image: UIImage(systemName: "lock.fill"))
         tintColor = .secondaryLabel
         isHidden = true
-        preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: DS.font(role))
+        preferredSymbolConfiguration = DS.symbolConfiguration(role)
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
     }
@@ -100,7 +100,7 @@ final class TabLockBadgeView: UIImageView {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: DS.font(role))
+            preferredSymbolConfiguration = DS.symbolConfiguration(role)
         }
     }
 }
