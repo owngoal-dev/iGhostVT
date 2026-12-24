@@ -499,6 +499,7 @@ private final class OverviewHeading: UICollectionReusableView {
 private final class NewTabCardCell: UICollectionViewCell {
     private let button = TextSizedButton(type: .custom)
     private let outline = CAShapeLayer()
+    private var isAttached = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -523,7 +524,10 @@ private final class NewTabCardCell: UICollectionViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Once: the cell comes back here every time it scrolls into view.
     func attach(to tabManager: TabManager, onOpen: @escaping () -> Void) {
+        guard !isAttached else { return }
+        isAttached = true
         NewTabControl.attach(to: button, tabManager: tabManager, onOpen: onOpen)
     }
 
