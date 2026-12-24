@@ -55,9 +55,30 @@ func overviewGridTests() {
     let pinned = many.listBottom - 12 - 42
     check(many.newTabTop, pinned, "with too many rows New Tab waits at the bottom")
     check(layout(rows: 30, scrolled: 700).newTabTop, pinned, "and stays there while they scroll")
-    let end = 11 + 30 * 52 + many.listBottomInset - (many.listBottom - many.listTop)
+    let end = 11 + 30 * 52 + many.listFooterHeight + many.listBottomInset - (many.listBottom - many.listTop)
     check(layout(rows: 30, scrolled: end).newTabTop, pinned, "at the end of the list it sits right after the last row")
     check(layout(rows: 30, scrolled: end + 20).newTabTop, pinned - 20, "and follows it past the end")
+
+    print("sidebar-layout: under the last row")
+    check(many.listFooterHeight, 1 + 42 + 12, "scrolled to the end, the last row leaves room for New Tab")
+    check(few.listFooterHeight, few.listBottom - few.listTop - 11 - 3 * 52, "a few rows are followed by the rest of the list")
+    let covered = layout(rows: 3) { $0.listCover = 100 }
+    check(covered.listFooterHeight, 340 - 56 - 11 - 3 * 52, "down to what covers it")
+    check(covered.listFooterHeight + covered.listBottomInset, few.listFooterHeight, "so that they never scroll")
+
+    print("sidebar-layout: the row a held tab takes")
+    func row(_ y: CGFloat, of count: Int = 4) -> Int { SidebarLayout.row(at: y, rowHeight: 52, count: count) }
+    for target in 0 ..< 4 {
+        let middle = 11 + CGFloat(target) * 52 + 26
+        for offset in [-26, -14, 0, 14, 25.9] as [CGFloat] {
+            check(row(middle + offset), target, "row \(target + 1), \(offset) from its middle")
+        }
+    }
+    check(row(3), 0, "above the first row it is the first")
+    check(row(-40), 0, "also when pulled past the top")
+    check(row(11 + 4 * 52 + 1), 3, "below the last row it is the last")
+    check(row(900), 3, "however far")
+    check(row(40, of: 1), 0, "one row has one place")
 
     print("sidebar-layout: settings button")
     let plain = layout(rows: 3)
@@ -75,7 +96,7 @@ func overviewGridTests() {
     check(keyboard.settingsCenter, plain.settingsCenter, "a keyboard covers the button where it is")
     check(keyboard.listBottom, many.listBottom, "the list keeps its size under it")
     check(keyboard.newTabTop + 42 + 12, 240, "New Tab waits above the keyboard")
-    check(keyboard.listBottomInset, many.listBottomInset + many.listBottom - 240, "and the last row scrolls above both")
+    check(keyboard.listBottomInset, many.listBottom - 240, "and the last row scrolls above both")
     check(layout(rows: 3) { $0.listCover = 200 }.newTabTop, 186, "a few rows give way as well")
     check(layout(rows: 3) { $0.listCover = 370 }.newTabTop, 56, "but never go over the header")
     let above = layout(rows: 30) { $0.listCover = 200; $0.safeBottom = 20 }

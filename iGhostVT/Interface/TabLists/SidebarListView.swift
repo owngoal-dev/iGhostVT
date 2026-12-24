@@ -66,6 +66,8 @@ final class SidebarListView: UIView {
 
     private var rowCount = 0
     private var layoutInput = SidebarLayout.Input()
+    /// Over the list now.
+    private weak var dropSession: UIDropSession?
     private var observations: Set<AnyCancellable> = []
 
     init(tabManager: TabManager, interface: WindowInterfaceState) {
@@ -129,7 +131,6 @@ final class SidebarListView: UIView {
         tableView.estimatedRowHeight = 0
         tableView.sectionHeaderTopPadding = 0
         tableView.contentInsetAdjustmentBehavior = .never
-        tableView.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: SidebarLayout.listHeaderHeight))
         tableView.register(SidebarTabCell.self, forCellReuseIdentifier: Self.cellID)
         tableView.delegate = self
         tableView.dragDelegate = self
@@ -201,7 +202,7 @@ final class SidebarListView: UIView {
             )?.size.height ?? 0,
             newTabHeight: (DS.font(.label).lineHeight + 2 * DS.Padding.m).rounded(.up),
         )
-        let layout = SidebarLayout(layoutInput)
+        let layout = layout
         let side = SidebarLayout.buttonSide
         let nameHeight = DS.font(.title).lineHeight.rounded(.up)
         let nameStart = 2 * DS.Padding.s + insets.leading
@@ -226,7 +227,12 @@ final class SidebarListView: UIView {
         tableView.frame = list.bounds
         if tableView.contentInset.bottom != layout.listBottomInset {
             tableView.contentInset.bottom = layout.listBottomInset
-            tableView.verticalScrollIndicatorInsets.bottom = layout.listBottomInset
+        }
+        tableView.verticalScrollIndicatorInsets.bottom = layout.listBottomInset
+            + layoutInput.newTabHeight + SidebarLayout.listPadding
+        // Has it ask for the height again, unless that would upset the gap open for a dragged tab.
+        if dropSession == nil, tableView.rectForFooter(inSection: 0).height != layout.listFooterHeight {
+            UIView.performWithoutAnimation { tableView.performBatchUpdates(nil) }
         }
         settingsButton.frame = mirrored(CGRect(
             x: DS.Padding.m,
@@ -244,11 +250,16 @@ final class SidebarListView: UIView {
         return CGRect(x: bounds.width - frame.maxX, y: frame.minY, width: frame.width, height: frame.height)
     }
 
+    private var layout: SidebarLayout {
+        var input = layoutInput
+        input.rowsHeight = CGFloat(rowCount + (makesRoomForTab ? 1 : 0)) * tableView.rowHeight
+        input.scrolled = tableView.contentOffset.y
+        return SidebarLayout(input)
+    }
+
     /// New Tab follows the last row, and stays at the bottom of the list once the rows no longer fit.
     private func placeNewTab() {
-        layoutInput.rowsHeight = CGFloat(rowCount + (makesRoomForTab ? 1 : 0)) * tableView.rowHeight
-        layoutInput.scrolled = tableView.contentOffset.y
-        let layout = SidebarLayout(layoutInput)
+        let layout = layout
         newTabBar.frame = CGRect(
             x: 0,
             y: layout.newTabTop - layout.listTop,
@@ -311,8 +322,9 @@ final class SidebarListView: UIView {
         var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
         snapshot.appendSections([0])
         snapshot.appendItems(tabManager.tabs.map(\.id))
-        dataSource.apply(snapshot, animatingDifferences: animated)
+        // The footer depends on it.
         rowCount = tabManager.tabs.count
+        dataSource.apply(snapshot, animatingDifferences: animated)
         placeNewTab()
     }
 
@@ -337,6 +349,31 @@ extension SidebarListView: UITableViewDelegate {
 
     func scrollViewDidScroll(_: UIScrollView) {
         placeNewTab()
+    }
+
+    // The section goes on above the first row and below the last. A tab held where there is no section would have its
+    // gap closed again.
+
+    func tableView(_: UITableView, viewForHeaderInSection _: Int) -> UIView? {
+        filler()
+    }
+
+    func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat {
+        SidebarLayout.listHeaderHeight
+    }
+
+    func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {
+        filler()
+    }
+
+    func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat {
+        layout.listFooterHeight
+    }
+
+    private func filler() -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
     }
 
     func tableView(
@@ -446,7 +483,8 @@ extension SidebarListView: UITableViewDragDelegate, UITableViewDropDelegate {
         TabListDrop.canHandle(session)
     }
 
-    func tableView(_: UITableView, dropSessionDidEnter _: UIDropSession) {
+    func tableView(_: UITableView, dropSessionDidEnter session: UIDropSession) {
+        dropSession = session
         // Lets a tab dragged over New Tab reach the end of the list behind it.
         newTabBar.isUserInteractionEnabled = false
     }
@@ -463,6 +501,21 @@ extension SidebarListView: UITableViewDragDelegate, UITableViewDropDelegate {
         return UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
     }
 
+    /// The gap opens, and the tab lands, in the row under the finger. The system would wait for the row's middle.
+    func tableView(
+        _: UITableView,
+        targetIndexPathForMoveFromRowAt _: IndexPath,
+        toProposedIndexPath proposed: IndexPath,
+    ) -> IndexPath {
+        guard let dropSession else { return proposed }
+        let row = SidebarLayout.row(
+            at: dropSession.location(in: tableView).y,
+            rowHeight: tableView.rowHeight,
+            count: rowCount,
+        )
+        return IndexPath(row: row, section: proposed.section)
+    }
+
     func tableView(_: UITableView, dropSessionDidExit _: UIDropSession) {
         endDrop()
     }
@@ -473,6 +526,8 @@ extension SidebarListView: UITableViewDragDelegate, UITableViewDropDelegate {
 
     private func endDrop() {
         tabDrop.end()
+        dropSession = nil
+        setNeedsLayout()
         makesRoomForTab = false
         newTabBar.isUserInteractionEnabled = true
     }

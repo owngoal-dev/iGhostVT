@@ -425,9 +425,9 @@ extension TabOverviewController: UICollectionViewDragDelegate, UICollectionViewD
         guard let outcome = tabDrop.update(session, over: resting) else {
             return UICollectionViewDropProposal(operation: .cancel)
         }
-        // The new-tab card stays last, so there is no gap to open where it is.
+        // The new-tab card stays last, so there is no gap to open where it is. Between the cards the last one stays open.
         let last = tabManager.tabs.count - (outcome == .reorder ? 1 : 0)
-        guard let destination, destination.item <= last else {
+        if let destination, destination.item > last {
             return UICollectionViewDropProposal(operation: .move, intent: .unspecified)
         }
         return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
