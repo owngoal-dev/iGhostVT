@@ -77,7 +77,7 @@ import SwiftUI
                         set: { model.setEnabled($0) },
                     ))
                     .disabled(!model.hasLoaded || model.status.isUnavailable)
-                    if let problem = Self.problem(model) {
+                    if let problem = RemoteDeviceText.problem(model) {
                         SettingsValueRow(title: "Status", value: problem, isWarning: true)
                     }
                 }
@@ -126,7 +126,7 @@ import SwiftUI
                 ForEach(model.status.devices) { device in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(device.name)
-                        Text(Self.lastSeenText(device))
+                        Text(RemoteDeviceText.lastSeenText(device))
                             .font(DS.Font.detail)
                             .foregroundColor(.secondary)
                     }
@@ -179,7 +179,7 @@ import SwiftUI
                                     }
                                 }
                                 Spacer()
-                                Text(Self.whereabouts(of: host.id, in: directory, sessions: sessions))
+                                Text(RemoteDeviceText.whereabouts(of: host.id, in: directory, sessions: sessions))
                                     .foregroundColor(.secondary)
                             }
                         }
@@ -190,7 +190,7 @@ import SwiftUI
                 }
             } else if unpaired.isEmpty {
                 Section {
-                    Text(Self.emptyDirectoryMessage(hasRelay: directory.relay != nil))
+                    Text(RemoteDeviceText.emptyDirectoryMessage(hasRelay: directory.relay != nil))
                         .foregroundColor(.secondary)
                 }
             }
@@ -222,71 +222,7 @@ import SwiftUI
             }
         }
     }
-#else
-    @MainActor
-    enum RemoteAccessView {}
 #endif
-
-@MainActor
-extension RemoteAccessView {
-    /// Host-side error message, or nil when healthy.
-    static func problem(_ model: RemoteAccessModel) -> String? {
-        if model.status.isUnavailable {
-            return String(localized: "Terminal helper is not running")
-        }
-        guard model.isEnabled, model.status.state == .failed else { return nil }
-        return model.status.failureMessage ?? String(localized: "Unable to start")
-    }
-
-    static func lastSeenText(_ device: RemoteAccessStatus.Device) -> String {
-        guard let lastSeen = device.lastSeen else {
-            return String(localized: "Not connected yet")
-        }
-        let relative = RelativeDateTimeFormatter().localizedString(for: lastSeen, relativeTo: Date())
-        return String.localizedStringWithFormat(
-            NSLocalizedString("Connected %@", comment: "%@ is a relative time, such as “5 minutes ago”"),
-            relative,
-        )
-    }
-
-    static func whereabouts(
-        of hostID: String,
-        in directory: RemoteHostDirectory,
-        sessions: RemoteSessionCatalog,
-    ) -> String {
-        if directory.isDiscovered(hostID) {
-            return String(localized: "Nearby")
-        }
-        if directory.isAtRelay(hostID) {
-            return String(localized: "Relay")
-        }
-        return RemoteSessionCatalog.statusText(sessions.listing(of: hostID)) ?? ""
-    }
-
-    static func emptyDirectoryMessage(hasRelay: Bool) -> LocalizedStringKey {
-        hasRelay
-            ? "Devices on this network or at the relay with remote access on appear here."
-            : "Devices on this network with remote access on appear here."
-    }
-
-    static func confirmForget(
-        _ host: PairedRemoteHost,
-        in window: UIWindow?,
-        onForget: @escaping () -> Void,
-    ) {
-        AlertViewController(
-            title: "Forget “\(host.displayName)”?",
-            message: "To connect again, pair it again.",
-            actions: [
-                AlertAction("Cancel"),
-                AlertAction("Forget", kind: .highlighted) {
-                    PairedRemoteHostStore.remove(id: host.id)
-                    onForget()
-                },
-            ],
-        ).present(in: window)
-    }
-}
 
 /// Formats a device as `name @address` with the address dimmed.
 struct DeviceNameText: View {

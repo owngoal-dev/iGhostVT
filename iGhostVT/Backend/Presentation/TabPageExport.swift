@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 
 @MainActor
 enum TabPageExport {
@@ -24,7 +24,7 @@ enum TabPageExport {
         return rows.joined(separator: "\n")
     }
 
-    static func exportText(of tab: TerminalTab, in window: UIWindow?) {
+    static func exportText(of tab: TerminalTab, in window: PlatformWindow?) {
         let text = pageText(of: tab)
         let base = tab.displayTitle
             .replacingOccurrences(of: "/", with: "-")

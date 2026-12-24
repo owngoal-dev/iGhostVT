@@ -6,6 +6,15 @@ enum OneLineText {
     /// Column tolerance short of the terminal width still treated as reaching the wrap edge.
     static let edgeSlack = 4
 
+    /// Whether anything in `text` shows. A title made of control or zero-width characters would name a tab with nothing.
+    static func hasVisibleText(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let properties = scalar.properties
+            return !properties.isWhitespace && !properties.isDefaultIgnorableCodePoint
+                && properties.generalCategory != .control && properties.generalCategory != .format
+        }
+    }
+
     static func join(_ text: String, columns: Int?) -> String? {
         let rows = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         guard rows.count > 1 else { return nil }

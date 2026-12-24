@@ -13,6 +13,9 @@ import GhosttyTerminal
 final class TabFontSize {
     private let terminal: TerminalViewState
     private let attributes: TabAttributes
+    /// What the terminal view shows now; nil until there is one.
+    var currentFontSize: () -> Float? = { nil }
+    /// In Ghostty's points, like everything asked of the surface and reported by it (`TerminalFontSize.drawn`).
     private var requested: Float
     private weak var reportingSurface: TerminalSurface?
     /// In-flight requested sizes so delayed, coalesced surface reports aren't mistaken for user zooms.
@@ -22,7 +25,7 @@ final class TabFontSize {
     init(terminal: TerminalViewState, attributes: TabAttributes) {
         self.terminal = terminal
         self.attributes = attributes
-        requested = TerminalFontSize.size(offset: attributes.fontOffset)
+        requested = TerminalFontSize.drawn(TerminalFontSize.size(offset: attributes.fontOffset))
         terminal.$fontSize
             .sink { [weak self] reported in
                 self?.surfaceReported(reported)
@@ -53,7 +56,11 @@ final class TabFontSize {
     }
 
     private var currentSize: Float {
-        terminal.attachedPlatformView?.fontSize ?? requested
+        // Two kept sizes can be drawn alike at the lower limit; the offset still tells them apart.
+        guard let drawn = currentFontSize(), drawn != requested else {
+            return TerminalFontSize.size(offset: attributes.fontOffset)
+        }
+        return TerminalFontSize.kept(drawn)
     }
 
     func setOffset(_ offset: Int) {
@@ -70,9 +77,9 @@ final class TabFontSize {
     }
 
     private func apply(_ size: Float) {
-        requested = size
-        guard let current = terminal.attachedPlatformView?.fontSize, current != size else { return }
-        ask(size)
+        requested = TerminalFontSize.drawn(size)
+        guard let current = currentFontSize(), current != requested else { return }
+        ask(requested)
     }
 
     private func ask(_ size: Float) {
@@ -99,7 +106,7 @@ final class TabFontSize {
         guard !asked.contains(reported) else { return }
         asked.removeAll()
         requested = reported
-        let offset = Int(reported.rounded()) - TerminalFontSize.base
+        let offset = Int(TerminalFontSize.kept(reported).rounded()) - TerminalFontSize.base
         if attributes.fontOffset != offset {
             attributes.fontOffset = offset
         }

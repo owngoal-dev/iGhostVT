@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-#if targetEnvironment(macCatalyst)
+#if os(macOS) || targetEnvironment(macCatalyst)
     import Foundation
 
     @MainActor

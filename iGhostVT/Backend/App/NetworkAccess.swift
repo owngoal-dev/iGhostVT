@@ -26,7 +26,7 @@ enum NetworkAccess {
     private typealias SetPolicy = @convention(c) (CFTypeRef, CFString, CFDictionary) -> Int64
 
     static func start() {
-        #if !targetEnvironment(macCatalyst) && !targetEnvironment(simulator)
+        #if os(iOS) && !targetEnvironment(macCatalyst) && !targetEnvironment(simulator)
             guard !AppEdition.isRemoteOnly, let bundleID = Bundle.main.bundleIdentifier else { return }
             DispatchQueue.global(qos: .utility).async {
                 guard let outcome = allow(bundleID) else { return }

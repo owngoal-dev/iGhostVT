@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-#if !targetEnvironment(macCatalyst) && canImport(ActivityKit)
+#if os(iOS) && !targetEnvironment(macCatalyst)
     import ActivityKit
 #endif
 import Foundation
@@ -28,7 +28,7 @@ final class SessionActivityController {
 
     private init() {}
 
-    #if !targetEnvironment(macCatalyst) && canImport(ActivityKit)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         /// ActivityKit state budget and UI cap both limit displayed rows to four.
         private static let listLimit = 4
         private var windows: [ObjectIdentifier: () -> WindowSnapshot?] = [:]

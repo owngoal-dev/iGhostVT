@@ -23,7 +23,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var isDiscarded = false
 
     var isOnlyWindow: Bool {
-        ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
+        AppWindows.tabManagers().allSatisfy { $0 === tabManager }
     }
 
     func scene(

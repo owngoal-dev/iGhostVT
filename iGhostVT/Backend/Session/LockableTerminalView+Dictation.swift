@@ -3,308 +3,310 @@
 //  iGhostVT
 //
 
-import GhosttyTerminal
-import UIKit
+#if os(iOS)
+    import GhosttyTerminal
+    import UIKit
 
-/// Virtual UTF-16 document backing streaming iOS dictation revisions (translating diffs
-/// into backspaces + inserts on the shell). Index 0 is a 1-unit anchor matching the library.
-struct DictatedText {
-    var text = ""
-    var selection = NSRange(location: 0, length: 0)
+    /// Virtual UTF-16 document backing streaming iOS dictation revisions (translating diffs
+    /// into backspaces + inserts on the shell). Index 0 is a 1-unit anchor matching the library.
+    struct DictatedText {
+        var text = ""
+        var selection = NSRange(location: 0, length: 0)
 
-    var isEmpty: Bool {
-        text.isEmpty
-    }
-
-    var length: Int {
-        (text as NSString).length
-    }
-
-    var documentLength: Int {
-        1 + length
-    }
-
-    static let maximumLength = 2048
-}
-
-private final class DictatedTextPosition: UITextPosition {
-    let index: Int
-
-    init(_ index: Int) {
-        self.index = index
-    }
-}
-
-private final class DictatedTextRange: UITextRange {
-    let lower: Int
-    let upper: Int
-
-    init(_ from: Int, _ to: Int) {
-        lower = min(from, to)
-        upper = max(from, to)
-    }
-
-    override var start: UITextPosition {
-        DictatedTextPosition(lower)
-    }
-
-    override var end: UITextPosition {
-        DictatedTextPosition(upper)
-    }
-
-    override var isEmpty: Bool {
-        lower == upper
-    }
-}
-
-extension LockableTerminalView {
-    private static var isDictationRunning: Bool {
-        #if targetEnvironment(macCatalyst)
-            return false
-        #else
-            guard let controller = NSClassFromString("UIDictationController") as AnyObject? else { return false }
-            let selector = NSSelectorFromString("isRunning")
-            guard controller.responds(to: selector),
-                  let method = controller.method(for: selector)
-            else { return false }
-            typealias IsRunning = @convention(c) (AnyObject, Selector) -> Bool
-            return unsafeBitCast(method, to: IsRunning.self)(controller, selector)
-        #endif
-    }
-
-    private var holdsDictatedText: Bool {
-        !dictatedText.isEmpty && super.markedTextRange == nil
-    }
-
-    func releaseDictatedText() {
-        guard !dictatedText.isEmpty else { return }
-        inputDelegate?.selectionWillChange(self)
-        inputDelegate?.textWillChange(self)
-        dictatedText = DictatedText()
-        inputDelegate?.textDidChange(self)
-        inputDelegate?.selectionDidChange(self)
-    }
-
-    // MARK: - Editing
-
-    override func insertText(_ text: String) {
-        guard Self.isDictationRunning || holdsDictatedText,
-              super.markedTextRange == nil,
-              !text.isEmpty,
-              !text.contains(where: \.isNewline)
-        else {
-            releaseDictatedText()
-            super.insertText(text)
-            return
+        var isEmpty: Bool {
+            text.isEmpty
         }
-        replaceDictated(dictatedText.selection, with: text)
+
+        var length: Int {
+            (text as NSString).length
+        }
+
+        var documentLength: Int {
+            1 + length
+        }
+
+        static let maximumLength = 2048
     }
 
-    override func replace(_ range: UITextRange, withText text: String) {
-        guard holdsDictatedText else {
-            releaseDictatedText()
-            super.replace(range, withText: text)
-            return
+    private final class DictatedTextPosition: UITextPosition {
+        let index: Int
+
+        init(_ index: Int) {
+            self.index = index
         }
-        replaceDictated(dictatedRange(range), with: text)
     }
 
-    override func deleteBackward() {
-        guard holdsDictatedText else {
-            releaseDictatedText()
-            super.deleteBackward()
-            return
+    private final class DictatedTextRange: UITextRange {
+        let lower: Int
+        let upper: Int
+
+        init(_ from: Int, _ to: Int) {
+            lower = min(from, to)
+            upper = max(from, to)
         }
-        var range = dictatedText.selection
-        if range.length == 0 {
-            // One character back from the caret, as the keyboard counts it.
-            let caret = range.location
-            guard caret > 0 else {
+
+        override var start: UITextPosition {
+            DictatedTextPosition(lower)
+        }
+
+        override var end: UITextPosition {
+            DictatedTextPosition(upper)
+        }
+
+        override var isEmpty: Bool {
+            lower == upper
+        }
+    }
+
+    extension LockableTerminalView {
+        private static var isDictationRunning: Bool {
+            #if targetEnvironment(macCatalyst)
+                return false
+            #else
+                guard let controller = NSClassFromString("UIDictationController") as AnyObject? else { return false }
+                let selector = NSSelectorFromString("isRunning")
+                guard controller.responds(to: selector),
+                      let method = controller.method(for: selector)
+                else { return false }
+                typealias IsRunning = @convention(c) (AnyObject, Selector) -> Bool
+                return unsafeBitCast(method, to: IsRunning.self)(controller, selector)
+            #endif
+        }
+
+        private var holdsDictatedText: Bool {
+            !dictatedText.isEmpty && super.markedTextRange == nil
+        }
+
+        func releaseDictatedText() {
+            guard !dictatedText.isEmpty else { return }
+            inputDelegate?.selectionWillChange(self)
+            inputDelegate?.textWillChange(self)
+            dictatedText = DictatedText()
+            inputDelegate?.textDidChange(self)
+            inputDelegate?.selectionDidChange(self)
+        }
+
+        // MARK: - Editing
+
+        override func insertText(_ text: String) {
+            guard Self.isDictationRunning || holdsDictatedText,
+                  super.markedTextRange == nil,
+                  !text.isEmpty,
+                  !text.contains(where: \.isNewline)
+            else {
+                releaseDictatedText()
+                super.insertText(text)
+                return
+            }
+            replaceDictated(dictatedText.selection, with: text)
+        }
+
+        override func replace(_ range: UITextRange, withText text: String) {
+            guard holdsDictatedText else {
+                releaseDictatedText()
+                super.replace(range, withText: text)
+                return
+            }
+            replaceDictated(dictatedRange(range), with: text)
+        }
+
+        override func deleteBackward() {
+            guard holdsDictatedText else {
                 releaseDictatedText()
                 super.deleteBackward()
                 return
             }
-            let composed = (dictatedText.text as NSString).rangeOfComposedCharacterSequence(at: caret - 1)
-            range = NSRange(location: composed.location, length: caret - composed.location)
-        }
-        replaceDictated(range, with: "")
-    }
-
-    override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
-        releaseDictatedText()
-        super.setMarkedText(markedText, selectedRange: selectedRange)
-    }
-
-    private func replaceDictated(_ range: NSRange, with replacement: String) {
-        let current = dictatedText.text as NSString
-        let start = min(max(range.location, 0), current.length)
-        let end = min(max(range.location + range.length, start), current.length)
-        let old = current.substring(from: start)
-        let new = replacement + current.substring(from: end)
-
-        let shared = old.commonPrefix(with: new)
-        let deleted = old.dropFirst(shared.count)
-        let typed = String(new.dropFirst(shared.count))
-
-        var text = current.substring(to: start) + new
-        let overflow = (text as NSString).length - DictatedText.maximumLength
-        if overflow > 0 {
-            let cut = (text as NSString).rangeOfComposedCharacterSequence(at: overflow)
-            text = (text as NSString).substring(from: cut.location)
-        }
-
-        // Update the virtual document first because super's edits notify UIKit synchronously.
-        inputDelegate?.selectionWillChange(self)
-        inputDelegate?.textWillChange(self)
-        let length = (text as NSString).length
-        dictatedText = DictatedText(text: text, selection: NSRange(location: length, length: 0))
-        inputDelegate?.textDidChange(self)
-        inputDelegate?.selectionDidChange(self)
-
-        for _ in deleted.unicodeScalars {
-            super.deleteBackward()
-        }
-        if !typed.isEmpty {
-            super.insertText(typed)
-        }
-    }
-
-    // MARK: - The document UIKit reads
-
-    private func dictatedRange(_ range: UITextRange) -> NSRange {
-        let lower = textIndex(of: range.start)
-        let upper = textIndex(of: range.end)
-        return NSRange(location: min(lower, upper), length: abs(upper - lower))
-    }
-
-    private func textIndex(of position: UITextPosition) -> Int {
-        max(documentIndex(of: position) - 1, 0)
-    }
-
-    private func documentIndex(of position: UITextPosition) -> Int {
-        if let position = position as? DictatedTextPosition {
-            return min(max(position.index, 0), dictatedText.documentLength)
-        }
-        return super.offset(from: super.beginningOfDocument, to: position) <= 0 ? 0 : dictatedText.documentLength
-    }
-
-    override var selectedTextRange: UITextRange? {
-        get {
-            guard holdsDictatedText else { return super.selectedTextRange }
-            let selection = dictatedText.selection
-            return DictatedTextRange(1 + selection.location, 1 + selection.location + selection.length)
-        }
-        set {
-            guard holdsDictatedText else {
-                super.selectedTextRange = newValue
-                return
+            var range = dictatedText.selection
+            if range.length == 0 {
+                // One character back from the caret, as the keyboard counts it.
+                let caret = range.location
+                guard caret > 0 else {
+                    releaseDictatedText()
+                    super.deleteBackward()
+                    return
+                }
+                let composed = (dictatedText.text as NSString).rangeOfComposedCharacterSequence(at: caret - 1)
+                range = NSRange(location: composed.location, length: caret - composed.location)
             }
-            guard let newValue else { return }
-            dictatedText.selection = dictatedRange(newValue)
+            replaceDictated(range, with: "")
+        }
+
+        override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+            releaseDictatedText()
+            super.setMarkedText(markedText, selectedRange: selectedRange)
+        }
+
+        private func replaceDictated(_ range: NSRange, with replacement: String) {
+            let current = dictatedText.text as NSString
+            let start = min(max(range.location, 0), current.length)
+            let end = min(max(range.location + range.length, start), current.length)
+            let old = current.substring(from: start)
+            let new = replacement + current.substring(from: end)
+
+            let shared = old.commonPrefix(with: new)
+            let deleted = old.dropFirst(shared.count)
+            let typed = String(new.dropFirst(shared.count))
+
+            var text = current.substring(to: start) + new
+            let overflow = (text as NSString).length - DictatedText.maximumLength
+            if overflow > 0 {
+                let cut = (text as NSString).rangeOfComposedCharacterSequence(at: overflow)
+                text = (text as NSString).substring(from: cut.location)
+            }
+
+            // Update the virtual document first because super's edits notify UIKit synchronously.
+            inputDelegate?.selectionWillChange(self)
+            inputDelegate?.textWillChange(self)
+            let length = (text as NSString).length
+            dictatedText = DictatedText(text: text, selection: NSRange(location: length, length: 0))
+            inputDelegate?.textDidChange(self)
+            inputDelegate?.selectionDidChange(self)
+
+            for _ in deleted.unicodeScalars {
+                super.deleteBackward()
+            }
+            if !typed.isEmpty {
+                super.insertText(typed)
+            }
+        }
+
+        // MARK: - The document UIKit reads
+
+        private func dictatedRange(_ range: UITextRange) -> NSRange {
+            let lower = textIndex(of: range.start)
+            let upper = textIndex(of: range.end)
+            return NSRange(location: min(lower, upper), length: abs(upper - lower))
+        }
+
+        private func textIndex(of position: UITextPosition) -> Int {
+            max(documentIndex(of: position) - 1, 0)
+        }
+
+        private func documentIndex(of position: UITextPosition) -> Int {
+            if let position = position as? DictatedTextPosition {
+                return min(max(position.index, 0), dictatedText.documentLength)
+            }
+            return super.offset(from: super.beginningOfDocument, to: position) <= 0 ? 0 : dictatedText.documentLength
+        }
+
+        override var selectedTextRange: UITextRange? {
+            get {
+                guard holdsDictatedText else { return super.selectedTextRange }
+                let selection = dictatedText.selection
+                return DictatedTextRange(1 + selection.location, 1 + selection.location + selection.length)
+            }
+            set {
+                guard holdsDictatedText else {
+                    super.selectedTextRange = newValue
+                    return
+                }
+                guard let newValue else { return }
+                dictatedText.selection = dictatedRange(newValue)
+            }
+        }
+
+        override var beginningOfDocument: UITextPosition {
+            holdsDictatedText ? DictatedTextPosition(0) : super.beginningOfDocument
+        }
+
+        override var endOfDocument: UITextPosition {
+            holdsDictatedText ? DictatedTextPosition(dictatedText.documentLength) : super.endOfDocument
+        }
+
+        override func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
+            guard holdsDictatedText else { return super.textRange(from: fromPosition, to: toPosition) }
+            return DictatedTextRange(documentIndex(of: fromPosition), documentIndex(of: toPosition))
+        }
+
+        override func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
+            guard holdsDictatedText else { return super.position(from: position, offset: offset) }
+            let index = documentIndex(of: position) + offset
+            guard index >= 0, index <= dictatedText.documentLength else { return nil }
+            return DictatedTextPosition(index)
+        }
+
+        override func position(
+            from position: UITextPosition,
+            in direction: UITextLayoutDirection,
+            offset: Int,
+        ) -> UITextPosition? {
+            guard holdsDictatedText else { return super.position(from: position, in: direction, offset: offset) }
+            switch direction {
+            case .left, .up: return self.position(from: position, offset: -offset)
+            default: return self.position(from: position, offset: offset)
+            }
+        }
+
+        override func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
+            guard holdsDictatedText else { return super.compare(position, to: other) }
+            let lhs = documentIndex(of: position)
+            let rhs = documentIndex(of: other)
+            return lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
+        }
+
+        override func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
+            guard holdsDictatedText else { return super.offset(from: from, to: toPosition) }
+            return documentIndex(of: toPosition) - documentIndex(of: from)
+        }
+
+        override func text(in range: UITextRange) -> String? {
+            guard holdsDictatedText else { return super.text(in: range) }
+            return (dictatedText.text as NSString).substring(with: dictatedRange(range))
+        }
+
+        override func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
+            guard holdsDictatedText else { return super.position(within: range, farthestIn: direction) }
+            switch direction {
+            case .left, .up: return range.start
+            default: return range.end
+            }
+        }
+
+        override func characterRange(
+            byExtending position: UITextPosition,
+            in direction: UITextLayoutDirection,
+        ) -> UITextRange? {
+            guard holdsDictatedText else { return super.characterRange(byExtending: position, in: direction) }
+            let index = documentIndex(of: position)
+            switch direction {
+            case .left, .up: return DictatedTextRange(max(index - 1, 0), index)
+            default: return DictatedTextRange(index, min(index + 1, dictatedText.documentLength))
+            }
+        }
+
+        override func caretRect(for position: UITextPosition) -> CGRect {
+            holdsDictatedText ? super.caretRect(for: super.endOfDocument) : super.caretRect(for: position)
+        }
+
+        override func firstRect(for range: UITextRange) -> CGRect {
+            holdsDictatedText ? super.caretRect(for: super.endOfDocument) : super.firstRect(for: range)
+        }
+
+        override func closestPosition(to point: CGPoint) -> UITextPosition? {
+            holdsDictatedText ? endOfDocument : super.closestPosition(to: point)
+        }
+
+        override func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
+            holdsDictatedText ? range.end : super.closestPosition(to: point, within: range)
+        }
+
+        override func characterRange(at point: CGPoint) -> UITextRange? {
+            holdsDictatedText
+                ? DictatedTextRange(dictatedText.documentLength, dictatedText.documentLength)
+                : super.characterRange(at: point)
+        }
+
+        // MARK: - Anything else that edits the line
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            releaseDictatedText()
+            super.touchesBegan(touches, with: event)
+        }
+
+        @discardableResult
+        override func resignFirstResponder() -> Bool {
+            releaseDictatedText()
+            return super.resignFirstResponder()
         }
     }
-
-    override var beginningOfDocument: UITextPosition {
-        holdsDictatedText ? DictatedTextPosition(0) : super.beginningOfDocument
-    }
-
-    override var endOfDocument: UITextPosition {
-        holdsDictatedText ? DictatedTextPosition(dictatedText.documentLength) : super.endOfDocument
-    }
-
-    override func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
-        guard holdsDictatedText else { return super.textRange(from: fromPosition, to: toPosition) }
-        return DictatedTextRange(documentIndex(of: fromPosition), documentIndex(of: toPosition))
-    }
-
-    override func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-        guard holdsDictatedText else { return super.position(from: position, offset: offset) }
-        let index = documentIndex(of: position) + offset
-        guard index >= 0, index <= dictatedText.documentLength else { return nil }
-        return DictatedTextPosition(index)
-    }
-
-    override func position(
-        from position: UITextPosition,
-        in direction: UITextLayoutDirection,
-        offset: Int,
-    ) -> UITextPosition? {
-        guard holdsDictatedText else { return super.position(from: position, in: direction, offset: offset) }
-        switch direction {
-        case .left, .up: return self.position(from: position, offset: -offset)
-        default: return self.position(from: position, offset: offset)
-        }
-    }
-
-    override func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
-        guard holdsDictatedText else { return super.compare(position, to: other) }
-        let lhs = documentIndex(of: position)
-        let rhs = documentIndex(of: other)
-        return lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
-    }
-
-    override func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
-        guard holdsDictatedText else { return super.offset(from: from, to: toPosition) }
-        return documentIndex(of: toPosition) - documentIndex(of: from)
-    }
-
-    override func text(in range: UITextRange) -> String? {
-        guard holdsDictatedText else { return super.text(in: range) }
-        return (dictatedText.text as NSString).substring(with: dictatedRange(range))
-    }
-
-    override func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
-        guard holdsDictatedText else { return super.position(within: range, farthestIn: direction) }
-        switch direction {
-        case .left, .up: return range.start
-        default: return range.end
-        }
-    }
-
-    override func characterRange(
-        byExtending position: UITextPosition,
-        in direction: UITextLayoutDirection,
-    ) -> UITextRange? {
-        guard holdsDictatedText else { return super.characterRange(byExtending: position, in: direction) }
-        let index = documentIndex(of: position)
-        switch direction {
-        case .left, .up: return DictatedTextRange(max(index - 1, 0), index)
-        default: return DictatedTextRange(index, min(index + 1, dictatedText.documentLength))
-        }
-    }
-
-    override func caretRect(for position: UITextPosition) -> CGRect {
-        holdsDictatedText ? super.caretRect(for: super.endOfDocument) : super.caretRect(for: position)
-    }
-
-    override func firstRect(for range: UITextRange) -> CGRect {
-        holdsDictatedText ? super.caretRect(for: super.endOfDocument) : super.firstRect(for: range)
-    }
-
-    override func closestPosition(to point: CGPoint) -> UITextPosition? {
-        holdsDictatedText ? endOfDocument : super.closestPosition(to: point)
-    }
-
-    override func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
-        holdsDictatedText ? range.end : super.closestPosition(to: point, within: range)
-    }
-
-    override func characterRange(at point: CGPoint) -> UITextRange? {
-        holdsDictatedText
-            ? DictatedTextRange(dictatedText.documentLength, dictatedText.documentLength)
-            : super.characterRange(at: point)
-    }
-
-    // MARK: - Anything else that edits the line
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        releaseDictatedText()
-        super.touchesBegan(touches, with: event)
-    }
-
-    @discardableResult
-    override func resignFirstResponder() -> Bool {
-        releaseDictatedText()
-        return super.resignFirstResponder()
-    }
-}
+#endif

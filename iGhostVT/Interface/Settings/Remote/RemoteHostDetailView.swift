@@ -59,7 +59,7 @@ import SwiftUI
                     }
                     Section {
                         Button("Forget This Device", role: .destructive) {
-                            RemoteAccessView.confirmForget(host, in: window) { dismiss() }
+                            RemoteDeviceText.confirmForget(host, in: window) { dismiss() }
                         }
                     } footer: {
                         Text("To connect again, pair it again.")

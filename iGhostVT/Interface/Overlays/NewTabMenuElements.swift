@@ -3,16 +3,11 @@
 //  iGhostVT
 //
 
-#if !targetEnvironment(macCatalyst)
-    import SwiftUI
-#endif
 import UIKit
 
 /// UIKit new-tab menu elements built on open for iOS `+` buttons and Mac File ▸ New Tab on Device.
 @MainActor
 enum NewTabMenuElements {
-    private static let answerFreshness: TimeInterval = 5
-
     #if !targetEnvironment(macCatalyst)
         private static let refreshWait: TimeInterval = 1.5
         private static let firstAnswerWait: TimeInterval = 6
@@ -22,7 +17,7 @@ enum NewTabMenuElements {
             UIDeferredMenuElement.uncached { [weak tabManager] completion in
                 // Complete synchronously so the top-level menu opens without its own Loading… row.
                 MainActor.assumeIsolated {
-                    askRemoteDevices()
+                    NewTabDirectoryChoices.askRemoteDevices()
                     guard let tabManager else {
                         completion([])
                         return
@@ -34,12 +29,12 @@ enum NewTabMenuElements {
 
         private static func awaitAnswer(fromHostID hostID: String) async {
             let catalog = RemoteSessionCatalog.shared
-            let since = Date(timeIntervalSinceNow: -answerFreshness)
+            let since = Date(timeIntervalSinceNow: -NewTabDirectoryChoices.answerFreshness)
             let hasList = if case .listed = catalog.listing(of: hostID) { true } else { false }
             let deadline = Date(timeIntervalSinceNow: hasList ? refreshWait : firstAnswerWait)
             if RemoteHostDirectory.shared.reachablePaired.contains(where: { $0.id == hostID }) {
                 Task { @MainActor in
-                    await catalog.refresh(hostID: hostID, freshness: answerFreshness)
+                    await catalog.refresh(hostID: hostID, freshness: NewTabDirectoryChoices.answerFreshness)
                 }
             }
             while Date() < deadline, !catalog.hasSettled(hostID, since: since) {
@@ -105,18 +100,6 @@ enum NewTabMenuElements {
             return elements
         }
     #endif
-
-    /// Kicks off session refreshes for reachable paired hosts without triggering browsing when none are paired.
-    static func askRemoteDevices() {
-        RemoteHostDirectory.shared.startIfPaired()
-        let hosts = RemoteHostDirectory.shared.reachablePaired
-            .filter { RemoteHostDirectory.shared.mismatchedVersion(of: $0.id) == nil }
-        for host in hosts {
-            Task { @MainActor in
-                await RemoteSessionCatalog.shared.refresh(hostID: host.id, freshness: answerFreshness)
-            }
-        }
-    }
 
     static func remoteHostElements(
         hosts: [PairedRemoteHost],
@@ -211,35 +194,5 @@ enum NewTabMenuElements {
             }
         }
         return [openAll, UIMenu(title: String(localized: "Open Terminals"), options: .displayInline, children: open)]
-    }
-}
-
-#if !targetEnvironment(macCatalyst)
-    struct NewTabMenuAnchor: UIViewRepresentable {
-        let tabManager: TabManager
-        let onOpen: () -> Void
-
-        func makeUIView(context _: Context) -> UIButton {
-            let button = UIButton(type: .custom)
-            button.showsMenuAsPrimaryAction = true
-            button.accessibilityLabel = String(localized: "New Tab")
-            return button
-        }
-
-        func updateUIView(_ button: UIButton, context _: Context) {
-            button.menu = UIMenu(children: [NewTabMenuElements.deferred(tabManager: tabManager, onOpen: onOpen)])
-        }
-    }
-#endif
-
-extension XPCDaemonTransport.SessionSummary {
-    var menuTitle: String {
-        if let title {
-            return title
-        }
-        if let processName, !processName.isEmpty {
-            return processName
-        }
-        return directory?.label ?? String(localized: "Terminal")
     }
 }
