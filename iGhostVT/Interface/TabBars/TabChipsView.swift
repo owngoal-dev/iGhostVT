@@ -212,6 +212,8 @@ final class TabChipsView: UIView {
         let arriving = tabs.filter { !shown.contains($0.id) }.map { TabChipView(tab: $0, in: tabManager, axis: axis) }
         for chip in leaving {
             chips[chip.tab.id] = nil
+            // The others close up over it.
+            scrollView.sendSubviewToBack(chip)
         }
         for chip in arriving {
             chips[chip.tab.id] = chip
@@ -241,6 +243,8 @@ final class TabChipsView: UIView {
                 chip.removeFromSuperview()
             }
         }
+        // Tabs came or went under a carried one: the slot it is over is another now.
+        defer { carry() }
         guard let motion else {
             layoutChips()
             remove()
@@ -373,7 +377,7 @@ final class TabChipsView: UIView {
                 tabManager.moveTab(carried.tab, toSlotOf: tabs[target])
             }
         case .newWindow:
-            AppWindows.openWindow(for: carried.tab, from: tabManager, at: nil)
+            TabWindowMove.moveToNewWindow(carried.tab, from: tabManager)
         case .joinWindow:
             if let destination = carried.destination {
                 TabWindowMove.merge(.init(tab: carried.tab, window: tabManager), into: destination)
