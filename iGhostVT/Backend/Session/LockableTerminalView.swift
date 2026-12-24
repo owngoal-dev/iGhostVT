@@ -39,6 +39,9 @@ final class LockableTerminalView: TerminalView {
     var onFind: (@MainActor (String?) -> Void)?
 
     private lazy var suppressedInputView = UIView(frame: .zero)
+    #if !targetEnvironment(macCatalyst)
+        private lazy var keyBarWatcher = KeyBarWatcher()
+    #endif
     var dictatedText = DictatedText()
 
     override var canBecomeFirstResponder: Bool {
@@ -48,6 +51,9 @@ final class LockableTerminalView: TerminalView {
     #if !targetEnvironment(macCatalyst)
         @discardableResult
         override func becomeFirstResponder() -> Bool {
+            if #available(iOS 27.0, *), let bar = super.inputAccessoryView {
+                keyBarWatcher.watch(bar)
+            }
             let became = super.becomeFirstResponder()
             if became {
                 installCursorAccessories()
@@ -484,6 +490,36 @@ final class LockableTerminalView: TerminalView {
 }
 
 #if !targetEnvironment(macCatalyst)
+    /// Lies behind the key bar to tell when the system puts it up, takes it down or turns it with the screen.
+    final class KeyBarWatcher: UIView {
+        static let barDidMove = Notification.Name("KeyBarWatcher.barDidMove")
+
+        func watch(_ bar: UIView) {
+            guard superview !== bar else { return }
+            isUserInteractionEnabled = false
+            frame = bar.bounds
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            bar.insertSubview(self, at: 0)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        /// Defers past the current pass, which may still be placing the bar.
+        private func report() {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.barDidMove, object: nil)
+            }
+        }
+    }
+
     @available(iOS 17.0, *)
     @MainActor
     private final class CursorAccessoryDelegate: NSObject, UITextSelectionDisplayInteractionDelegate {
