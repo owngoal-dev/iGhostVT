@@ -9,7 +9,7 @@ import AppKit
 /// conforms to nothing, so no terminal takes it for text.
 @MainActor
 enum TabPasteboardItem {
-    static let type = NSPasteboard.PasteboardType("wiki.qaq.ighostvt.tab")
+    static let type = NSPasteboard.PasteboardType(TabItemType.type.identifier)
 
     /// What anything else dragged over a tab may be; resting there only brings the tab forward (`TabDragHover`).
     static let hoverTypes: [NSPasteboard.PasteboardType] =

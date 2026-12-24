@@ -35,9 +35,7 @@ final class GlyphView: NSImageView {
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         resize()
-        textSize = UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) {
-            [weak self] _ in self?.resize()
-        }
+        textSize = DS.textSizeDidChange.sink { [weak self] in self?.resize() }
     }
 
     @available(*, unavailable)
@@ -75,11 +73,8 @@ final class GlyphView: NSImageView {
     }
 
     private func picture() -> NSImage? {
-        let font = DS.font(role)
-        let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
-        let weight = NSFont.Weight(traits?[.weight] as? CGFloat ?? 0)
-        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: font.pointSize, weight: weight, scale: scale))
+        let look = DS.symbolConfiguration(role).applying(NSImage.SymbolConfiguration(scale: scale))
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(look)
     }
 }
 
@@ -239,19 +234,6 @@ final class PlateView: NSView {
     }
 }
 
-extension NSColor {
-    /// The text color, much thinner. `withAlphaComponent` alone keeps the color of the appearance it was called under.
-    static func label(alpha: CGFloat) -> NSColor {
-        NSColor(name: nil) { appearance in
-            var color = NSColor.labelColor
-            appearance.performAsCurrentDrawingAppearance {
-                color = NSColor.labelColor.usingColorSpace(.sRGB)?.withAlphaComponent(alpha) ?? color
-            }
-            return color
-        }
-    }
-}
-
 extension NSTextField {
     /// Natural alignment goes by the language of the text itself; a name belongs at the leading edge in any language.
     func alignToLeadingEdge() {
@@ -303,7 +285,7 @@ extension NSView {
 }
 
 extension TabMotion {
-    var spring: DS.Spring {
+    private var spring: DS.Spring {
         switch self {
         case .structure: .structure
         case .smooth: .smooth

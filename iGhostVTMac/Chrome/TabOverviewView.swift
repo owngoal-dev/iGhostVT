@@ -73,7 +73,8 @@ final class TabOverviewView: FlippedView {
             self?.needsDisplay = true
             self?.cards.updateColors()
         }.store(in: &observations)
-        UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) { [weak self] _ in
+        // The cards' own labels hear of it in no set order.
+        DS.textSizeDidChange.receive(on: DispatchQueue.main).sink { [weak self] in
             self?.needsLayout = true
             self?.cards.update(nil)
         }.store(in: &observations)

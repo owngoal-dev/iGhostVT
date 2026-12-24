@@ -140,7 +140,7 @@ private final class SidebarTabRow: TabListItemView {
     }
 
     private let selection = PlateView(radius: DS.Radius.m, fill: .selectionFill)
-    private var title = TabTitleLabel(.label)
+    private let title = TabTitleLabel(.label)
     private let subtitle = TabSubtitleLabel()
 
     override init(tabManager: TabManager, interface: WindowInterfaceState) {
@@ -161,12 +161,7 @@ private final class SidebarTabRow: TabListItemView {
 
     override func activeStateDidChange() {
         selection.isHidden = !isActive
-        // A label keeps the role it was made with.
-        title.removeFromSuperview()
-        title = TabTitleLabel(isActive ? .labelEmphasis : .label)
-        title.alignToLeadingEdge()
-        title.tab = tab
-        addSubview(title)
+        title.role = isActive ? .labelEmphasis : .label
         needsLayout = true
     }
 
@@ -178,7 +173,7 @@ private final class SidebarTabRow: TabListItemView {
 
     override var spokenParts: [String] {
         guard let tab, !showsDevice else { return super.spokenParts }
-        return [TitleGlyphs.asText(tab.displayTitle), tab.directoryName ?? ""]
+        return [TitleGlyphs.asText(tab.displayTitle), tab.directoryName]
     }
 
     override func layout() {

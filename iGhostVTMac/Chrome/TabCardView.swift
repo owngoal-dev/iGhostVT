@@ -28,7 +28,7 @@ final class TabCardView: TabListItemView {
 
     /// The shadow falls outside the card, and everything in the card stays inside its corners.
     private let content = FlippedView()
-    private let header = PlateView(radius: 0, fill: .label(alpha: 0.06))
+    private let header = PlateView(radius: 0, fill: .dynamic(light: .black.withAlphaComponent(0.06), dark: .white.withAlphaComponent(0.06)))
     private let border = PlateView(radius: radius)
     private let title = TabTitleLabel(.captionEmphasis)
     private let subtitle = TabSubtitleLabel()
@@ -78,7 +78,7 @@ final class TabCardView: TabListItemView {
 
     override func activeStateDidChange() {
         border.border = isActive
-            ? .init(color: .controlAccentColor, width: 1.5)
+            ? .init(color: InterfaceAccent.color, width: 1.5)
             : .init(color: AppTheme.shared.hairlineColor, width: 1)
     }
 

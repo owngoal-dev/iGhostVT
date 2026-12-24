@@ -28,8 +28,7 @@ final class QueryTextField: NSTextField, NSTextFieldDelegate {
         delegate = self
         setAccessibilityLabel(placeholder)
         font = DS.font(.body)
-        textSize = UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) {
-            [weak self] _ in
+        textSize = DS.textSizeDidChange.sink { [weak self] in
             self?.font = DS.font(.body)
             self?.superview?.needsLayout = true
         }

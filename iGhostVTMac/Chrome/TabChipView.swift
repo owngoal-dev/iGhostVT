@@ -182,7 +182,7 @@ private extension NSColor {
     @MainActor
     static var liftedChipFill: NSColor {
         let background = AppTheme.shared.backgroundColor
-        return NSColor(name: nil) { appearance in
+        return NSColor(name: nil) { @Sendable appearance in
             var fill = background
             appearance.performAsCurrentDrawingAppearance {
                 let text = NSColor.labelColor.withAlphaComponent(1)

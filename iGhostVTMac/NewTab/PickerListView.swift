@@ -156,10 +156,9 @@ private final class PickerLineView: FlippedView {
     private var isHighlighted = false
     private let highlight = PlateView(radius: DS.Radius.s, fill: .selectionFill)
     private var symbol: GlyphView?
-    private var title = StyledLabel(.label)
-    private var titleRole = DS.TextRole.label
+    private let title = StyledLabel(.label)
     private let detail = StyledLabel(.caption, color: .secondaryLabelColor)
-    private lazy var check = GlyphView("checkmark", role: .captionEmphasis, color: .controlAccentColor)
+    private lazy var check = GlyphView("checkmark", role: .captionEmphasis, color: InterfaceAccent.color)
 
     init() {
         super.init(frame: .zero)
@@ -202,11 +201,8 @@ private final class PickerLineView: FlippedView {
         case .note: .label
         case .choice: isHighlighted && item.emphasizesHighlight ? .labelEmphasis : .label
         }
-        if role != titleRole {
-            title.removeFromSuperview()
-            title = StyledLabel(role)
-            titleRole = role
-            addSubview(title)
+        if role != title.role {
+            title.role = role
         }
         title.stringValue = item.title
         let isChoice = if case .choice = item.kind {

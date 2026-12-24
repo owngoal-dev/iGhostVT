@@ -88,7 +88,8 @@ final class SidebarListView: NSView {
         UserDefaults.observeChanges({ TabGrouping.isEnabled }) { [weak self] _ in
             self?.rows.update(.smooth)
         }.store(in: &observations)
-        UserDefaults.observeChanges({ UserDefaults.standard.integer(forKey: InterfaceTextSize.key) }) { [weak self] _ in
+        // The rows' own labels hear of it in no set order.
+        DS.textSizeDidChange.receive(on: DispatchQueue.main).sink { [weak self] in
             self?.rows.update(nil)
         }.store(in: &observations)
         UserDefaults.observeChanges({ UserDefaults.standard.string(forKey: RemoteDeviceIdentity.chosenNameKey) }) {
