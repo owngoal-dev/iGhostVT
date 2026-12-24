@@ -80,7 +80,7 @@ enum RemotePairingClient {
                 : PairedRemoteHostStore.rememberedAddress(of: session.connection, hostID: hostID),
             lastSeen: Date(),
         )
-        PairedRemoteHostStore.save(paired)
+        guard PairedRemoteHostStore.save(paired) else { throw Failure.protocolError }
         AppLog.info(.transport, "paired with \(paired.name) (\(hostID))")
         return paired
     }

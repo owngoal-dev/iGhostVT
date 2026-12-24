@@ -58,20 +58,37 @@ enum RemoteDeviceIdentity {
 enum PairedRemoteHostStore {
     static let didChange = Notification.Name("wiki.qaq.ighostvt.pairedRemoteHostsDidChange")
 
-    private static let file = PairedHostCache(url: fileURL) {
-        AppLog.info(.transport, "paired hosts changed on disk")
-        notify()
-    }
+    private static let file: PairedHostCache = {
+        let file = PairedHostCache(url: fileURL) {
+            AppLog.info(.transport, "paired hosts changed on disk")
+            notify()
+        }
+        if file.knownHosts == nil {
+            AppLog.error(.transport, "the paired hosts file is there, but cannot be read or is damaged")
+        }
+        return file
+    }()
 
     static var hosts: [PairedRemoteHost] {
         file.hosts
+    }
+
+    /// Nil while the file does not tell who is paired (`PairedHostCache`).
+    static var knownHosts: [PairedRemoteHost]? {
+        file.knownHosts
+    }
+
+    /// The device may have been unlocked since the file was last looked at.
+    static func recheck() {
+        file.recheck()
     }
 
     static func host(id: String) -> PairedRemoteHost? {
         hosts.first { $0.id == id }
     }
 
-    static func save(_ host: PairedRemoteHost) {
+    /// False when it could not be written: the pairing would not be there the next time.
+    static func save(_ host: PairedRemoteHost) -> Bool {
         modify { hosts in
             hosts.removeAll { $0.id == host.id }
             hosts.append(host)
@@ -151,7 +168,8 @@ enum PairedRemoteHostStore {
         #endif
     }
 
-    private static func modify(announce: Bool = true, _ change: (inout [PairedRemoteHost]) -> Bool) {
+    @discardableResult
+    private static func modify(announce: Bool = true, _ change: (inout [PairedRemoteHost]) -> Bool) -> Bool {
         let url = file.url
         let changed = file.modify(
             failed: {
@@ -162,6 +180,7 @@ enum PairedRemoteHostStore {
         if changed, announce {
             notify()
         }
+        return changed
     }
 
     private static func notify() {

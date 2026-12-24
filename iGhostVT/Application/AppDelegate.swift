@@ -89,7 +89,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationWillTerminate(_: UIApplication) {
         GhosttyAppConfiguration.removeTemporaryFiles()
-        RemoteTabLedger.save(ShortcutBridge.tabManagers())
+        RemoteTabLedger.save()
         guard !AppEdition.isRemoteOnly else { return }
         if SessionKeepAlive.isEnabled {
             AppLog.info(.tabs, "quitting, keeping every session for the next launch to restore")

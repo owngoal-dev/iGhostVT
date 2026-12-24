@@ -126,7 +126,6 @@ enum AppMenus {
         }
         return UIMenu(
             title: String(localized: "New Tab on Device"),
-            image: UIImage(systemName: "network"),
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.newRemote"),
             children: [devices],
         )

@@ -46,7 +46,6 @@ final class TerminalSearch: ObservableObject {
     private static let layoutSettleInterval: TimeInterval = 1.5
     private static let selectionRetryInterval: TimeInterval = 0.3
     private static let selectionPatience: TimeInterval = 5
-    private static let maximumQueryLength = 512
 
     private weak var terminal: TerminalViewState?
     private var pacer = FindQueryPacer()
@@ -75,14 +74,15 @@ final class TerminalSearch: ObservableObject {
 
     // MARK: - Presentation
 
-    func present(needle: String? = nil) {
+    /// Pass `terminalHadFocus` when the terminal is owed its focus but does not have it back yet.
+    func present(needle: String? = nil, terminalHadFocus: Bool = false) {
         guard isAvailable?() ?? true else { return }
         if !isPresented {
-            terminalHadFocus = terminal?.attachedPlatformView?.isFirstResponder ?? false
+            self.terminalHadFocus = terminalHadFocus || terminal?.attachedPlatformView?.isFirstResponder ?? false
             reselectsUntil = Self.now + Self.layoutSettleInterval
             isPresented = true
         }
-        if let needle = needle.map(Self.normalized), !needle.isEmpty {
+        if let needle = needle.flatMap(FindTerm.selected) {
             query = needle
             submit(selecting: .older)
         } else if query.isEmpty, let recent = FindHistory.shared.queries.first {
@@ -130,7 +130,7 @@ final class TerminalSearch: ObservableObject {
     // MARK: - Query
 
     func edit(_ text: String) {
-        let text = Self.normalized(text)
+        let text = FindTerm.typed(text)
         guard text != query else { return }
         query = text
         switch pacer.edited(text, at: Self.now) {
@@ -144,7 +144,7 @@ final class TerminalSearch: ObservableObject {
     }
 
     func search(for text: String) {
-        query = Self.normalized(text)
+        query = FindTerm.typed(text)
         submit(selecting: .older)
         requestFieldFocus()
     }
@@ -231,12 +231,6 @@ final class TerminalSearch: ObservableObject {
         ProcessInfo.processInfo.systemUptime
     }
 
-    private static func normalized(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        let printable = line.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
-        return String(String(printable).prefix(maximumQueryLength))
-    }
-
     private static func isSameNeedle(_ lhs: String, _ rhs: String) -> Bool {
         lhs.utf8.elementsEqual(rhs.utf8) { asciiLowercased($0) == asciiLowercased($1) }
     }
@@ -276,6 +270,8 @@ final class TerminalSearch: ObservableObject {
     private func surfaceDidReport(_ event: TerminalSearchEvent) {
         switch event {
         case let .started(needle):
+            // Only blanks selected is the same as nothing selected: Find stays as it was.
+            if let needle, FindTerm.selected(needle) == nil { return }
             present(needle: needle)
         case .ended:
             dismiss()

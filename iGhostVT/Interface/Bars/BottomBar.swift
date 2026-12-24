@@ -120,6 +120,8 @@ struct BottomBar: View {
         ZStack(alignment: .topLeading) {
             if let anchor, tabManager.tabs.count > 1 {
                 let frame = proxy[anchor]
+                // The anchor's frame is measured from the left, the offset from the leading edge.
+                let trailing = layoutDirection == .rightToLeft ? proxy.size.width - frame.minX : frame.maxX
                 Text("\(tabManager.tabs.count)")
                     .font(DS.Font.captionEmphasis)
                     .padding(DS.Padding.xs)
@@ -127,7 +129,7 @@ struct BottomBar: View {
                     .foregroundColor(.white)
                     .fixedSize()
                     .frame(width: 0, height: 0, alignment: .topTrailing)
-                    .offset(x: frame.maxX + 2, y: frame.minY + 2)
+                    .offset(x: trailing + 2, y: frame.minY + 2)
                     .accessibilityHidden(true)
             }
         }

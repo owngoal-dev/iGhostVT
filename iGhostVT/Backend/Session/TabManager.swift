@@ -12,9 +12,15 @@ import SwiftUI
 @MainActor
 final class TabManager: ObservableObject {
     static let tabTransition = DS.Motion.structure
-    @Published private(set) var tabs: [TerminalTab] = []
+    @Published private(set) var tabs: [TerminalTab] = [] {
+        didSet { RemoteTabLedger.noteChange() }
+    }
+
     @Published var activeTabID: UUID? {
-        didSet { syncSurfaceVisibility() }
+        didSet {
+            syncSurfaceVisibility()
+            RemoteTabLedger.noteChange()
+        }
     }
 
     enum TabCloseOrigin: String {
@@ -42,7 +48,14 @@ final class TabManager: ObservableObject {
             }
         pairedHostsSubscription = NotificationCenter.default.publisher(for: PairedRemoteHostStore.didChange)
             .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.rearrange() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.owesRemoteTabs {
+                        self.reopenRemoteTabs()
+                    }
+                    self.rearrange()
+                    RemoteTabLedger.noteChange()
+                }
             }
         if TabGrouping.isAvailable {
             groupingSubscription = UserDefaults.observeChanges({ TabGrouping.isEnabled }) { [weak self] enabled in
@@ -61,9 +74,10 @@ final class TabManager: ObservableObject {
         }
     }
 
-    func populate(movingSession movedSessionID: UInt64?, isOnlyWindow: Bool) {
-        if let movedSessionID {
-            openTab(attachingTo: movedSessionID)
+    func populate(moving moved: TabWindowMove.Source?, isOnlyWindow: Bool) {
+        if let moved {
+            take(moved)
+            TabWindowMove.closeIfEmpty(moved.window)
             return
         }
         reopenRemoteTabs()
@@ -76,18 +90,22 @@ final class TabManager: ObservableObject {
         resumeLeftovers(openingFreshTab: !isOnlyWindow || SessionLaunch.opensNewSession, unasked: isOnlyWindow)
     }
 
+    /// The paired devices could not be read when this window opened; its remote tabs come once they can.
+    private var owesRemoteTabs = false
+
     private func reopenRemoteTabs() {
-        let (entries, activeIndex) = RemoteTabLedger.claim()
-        guard !entries.isEmpty else { return }
-        AppLog.info(.tabs, "reopening \(entries.count) remote terminal(s) from the last run")
-        let restored = entries.map { entry in
-            let tab = makeTab(resume: entry.sessionID, remoteHostID: entry.hostID)
-            tab.store.takesOverOnFirstConnect = true
-            return tab
+        let claimed = RemoteTabLedger.claim()
+        owesRemoteTabs = claimed == nil
+        guard let claimed, !claimed.entries.isEmpty else { return }
+        AppLog.info(.tabs, "reopening \(claimed.entries.count) remote terminal(s) left open")
+        let restored = claimed.entries.map { makeTab(resume: $0.sessionID, remoteHostID: $0.hostID) }
+        let front = claimed.activeIndex.map { restored[$0] } ?? restored.last
+        // Only the terminal about to be looked at may be taken from another device. The host already gives this device
+        // back what its own last connection still holds (`RemoteClient.stamped`), so the others wait only on someone else.
+        if activeTabID == nil {
+            front?.store.takesOverOnFirstConnect = true
         }
-        insert(restored)
-        activeTabID = activeIndex.map { restored[$0].id } ?? restored.last?.id
-        SessionActivityController.shared.refresh()
+        adoptBatch(restored, activating: front)
     }
 
     private var owedFreshTabIsUnasked: Bool?
@@ -126,10 +144,10 @@ final class TabManager: ObservableObject {
         newTab(.home)
     }
 
-    private func adoptBatch(_ added: [TerminalTab]) {
+    private func adoptBatch(_ added: [TerminalTab], activating front: TerminalTab? = nil) {
         withAnimation(Self.tabTransition) {
             insert(added)
-            activeTabID = activeTabID ?? added.last?.id
+            activeTabID = activeTabID ?? (front ?? added.last)?.id
         }
         if isSceneActive {
             for tab in tabs {
@@ -162,12 +180,7 @@ final class TabManager: ObservableObject {
             else { continue }
             manager.activate(tab)
             if manager !== self, let scene = manager.windowScene {
-                UIApplication.shared.requestSceneSessionActivation(
-                    scene.session,
-                    userActivity: nil,
-                    options: nil,
-                    errorHandler: nil
-                )
+                TerminalWindow.bringForward(scene)
             }
             if tab.store.isHeldElsewhere {
                 tab.store.takeOver()
@@ -177,6 +190,18 @@ final class TabManager: ObservableObject {
         let tab = makeTab(resume: sessionID, remoteHostID: hostID)
         tab.store.takesOverOnFirstConnect = true
         return adopt(tab)
+    }
+
+    /// Shows a tab of another window here instead. That window detaches first, so the session is never in two tabs. The
+    /// tab was attached to it (`TabWindowMove.canMerge`), so taking it over takes it from no other device.
+    func take(_ source: TabWindowMove.Source, inSlotOf neighbor: TerminalTab? = nil) {
+        let tab = source.tab
+        guard let sessionID = tab.sessionID else { return }
+        let moved = makeTab(resume: sessionID, remoteHostID: tab.remoteHostID)
+        moved.store.takesOverOnFirstConnect = tab.isRemote
+        moved.attributes.keepDroppedFiles(of: tab.attributes)
+        source.window.detach(tab, reason: "handing off")
+        adopt(moved, at: TabDrop.slot(of: neighbor?.id, in: tabs.map(\.id)))
     }
 
     /// Mirrors a session a device holds. The device may end it before this
@@ -285,9 +310,10 @@ final class TabManager: ObservableObject {
         return tab
     }
 
-    private func adopt(_ tab: TerminalTab, afterActiveTab: Bool = false) -> TerminalTab {
+    @discardableResult
+    private func adopt(_ tab: TerminalTab, at index: Int? = nil) -> TerminalTab {
         withAnimation(Self.tabTransition) {
-            insert([tab], afterActiveTab: afterActiveTab)
+            insert([tab], at: index)
             activeTabID = tab.id
         }
         if isSceneActive {
@@ -297,14 +323,14 @@ final class TabManager: ObservableObject {
         return tab
     }
 
-    private func insert(_ added: [TerminalTab], afterActiveTab: Bool = false) {
+    private func insert(_ added: [TerminalTab], at index: Int? = nil) {
         var updated = tabs
-        if afterActiveTab, let index = updated.firstIndex(where: { $0.id == activeTabID }) {
-            updated.insert(contentsOf: added, at: index + 1)
-        } else {
-            updated.append(contentsOf: added)
-        }
+        updated.insert(contentsOf: added, at: index ?? updated.count)
         tabs = arranged(updated)
+    }
+
+    private var indexAfterActiveTab: Int? {
+        tabs.firstIndex { $0.id == activeTabID }.map { $0 + 1 }
     }
 
     private func arranged(_ tabs: [TerminalTab]) -> [TerminalTab] {
@@ -357,7 +383,7 @@ final class TabManager: ObservableObject {
             } else {
                 makeTab(remoteHostID: hostID)
             }
-            return adopt(tab, afterActiveTab: besideActiveTab)
+            return adopt(tab, at: besideActiveTab ? indexAfterActiveTab : nil)
         }
         let tab = switch origin {
         case .activeTab:
@@ -375,7 +401,7 @@ final class TabManager: ObservableObject {
         case let .remote(hostID, directory):
             makeTab(startDirectory: directory?.path, remoteHostID: hostID)
         }
-        return adopt(tab, afterActiveTab: besideActiveTab)
+        return adopt(tab, at: besideActiveTab ? indexAfterActiveTab : nil)
     }
 
     private func makeTab(besideRemote tab: TerminalTab, onHostID hostID: String) -> TerminalTab {
@@ -433,7 +459,7 @@ final class TabManager: ObservableObject {
         }
     }
 
-    private static func describeSession(of tab: TerminalTab) -> String {
+    static func describeSession(of tab: TerminalTab) -> String {
         if let remoteHostID = tab.remoteHostID {
             return "remote \(remoteHostID)#\(tab.remoteSessionID.map(String.init) ?? "none")"
         }
@@ -447,6 +473,8 @@ final class TabManager: ObservableObject {
             "scene gone, detaching \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))"
         )
         Self.detachedLocalSessionIDs.formUnion(tabs.compactMap(\.daemonSessionID))
+        RemoteTabLedger.windowLeft(self)
+        owesRemoteTabs = false
         for tab in tabs {
             tab.detach()
         }

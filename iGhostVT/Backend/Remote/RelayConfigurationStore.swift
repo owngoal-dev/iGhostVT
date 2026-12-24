@@ -9,15 +9,38 @@ enum RelayConfigurationStore {
 
     private static let lock = NSLock()
     private nonisolated(unsafe) static var cache: RelayConfiguration??
+    /// Whoever asked before the first unlock was told of no relay.
+    private nonisolated(unsafe) static var hasFailedToRead = false
 
     static var current: RelayConfiguration? {
         lock.withLock {
             if let cache {
                 return cache
             }
-            let loaded = (try? Data(contentsOf: fileURL)).flatMap { try? RelayConfiguration(data: $0) }
+            let loaded: RelayConfiguration?
+            do {
+                let data = try Data(contentsOf: fileURL)
+                loaded = try? RelayConfiguration(data: data)
+            } catch CocoaError.fileReadNoSuchFile {
+                loaded = nil
+            } catch {
+                hasFailedToRead = true
+                return nil
+            }
             cache = .some(loaded)
             return loaded
+        }
+    }
+
+    /// Announces a relay that could not be read earlier (`PairedRemoteHostStore.recheck`).
+    static func recheck() {
+        guard current != nil else { return }
+        let isLate = lock.withLock {
+            defer { hasFailedToRead = false }
+            return hasFailedToRead
+        }
+        if isLate {
+            notify()
         }
     }
 

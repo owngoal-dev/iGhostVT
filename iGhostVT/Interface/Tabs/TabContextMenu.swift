@@ -8,6 +8,7 @@ import SwiftUI
 import UIKit
 
 /// Shared tab context menu. Observes `TabAttributes` (never `TerminalTab`) so retitles don't rebuild an open UIKit menu.
+/// Runs from the terminal's contents to the tab itself to Close, shorter titles first, in the menu bar's relative order.
 struct TabContextMenu: View {
     let tab: TerminalTab
     let tabManager: TabManager
@@ -26,10 +27,9 @@ struct TabContextMenu: View {
         #if DEBUG
             let _ = BodyTrace.note("TabContextMenu")
         #endif
-        droppedFiles
         Menu {
             Button(action: copyText) {
-                Label("Copy Text", systemImage: "doc.on.doc")
+                Label("Copy Text", systemImage: "doc.plaintext")
             }
             Button(action: copyImage) {
                 Label("Copy as Image", systemImage: "photo.on.rectangle")
@@ -45,6 +45,11 @@ struct TabContextMenu: View {
         }
         .disabled(tab.isCoveredByStatusAlert)
         textSizeMenu
+        Button(action: clearScreen) {
+            Label("Clear Screen", systemImage: "clear")
+        }
+        // Comes and goes with the files, so it sits last and moves no other row of the group.
+        droppedFiles
         Divider()
         lockMenu
         if TabWindowMove.isAvailable {
@@ -54,6 +59,8 @@ struct TabContextMenu: View {
         Button(role: .destructive, action: { tabManager.requestClose(tab, from: .contextMenu) }) {
             Label("Close Tab", systemImage: "trash")
         }
+        // iOS 26 draws a menu's icons in the accent color, a destructive one's too.
+        .tint(.red)
     }
 
     @ViewBuilder
@@ -67,25 +74,27 @@ struct TabContextMenu: View {
             } label: {
                 Label("Dropped Files", systemImage: "tray.and.arrow.down")
             }
-            Divider()
         }
     }
 
     private var textSizeMenu: some View {
         Menu {
-            Text(verbatim: fontSizeDescription)
-            Button(action: { tab.fontSize.step(by: 1) }) {
-                Label("Bigger", systemImage: "plus.magnifyingglass")
+            Section {
+                Button(action: { tab.fontSize.step(by: 1) }) {
+                    Label("Bigger", systemImage: "plus.magnifyingglass")
+                }
+                .disabled(!tab.fontSize.canStep(by: 1))
+                Button(action: { tab.fontSize.step(by: -1) }) {
+                    Label("Smaller", systemImage: "minus.magnifyingglass")
+                }
+                .disabled(!tab.fontSize.canStep(by: -1))
+                Button(action: { tab.fontSize.reset() }) {
+                    Label("Actual Size", systemImage: "1.magnifyingglass")
+                }
+                .disabled(attributes.fontOffset == 0)
+            } header: {
+                Text(verbatim: fontSizeDescription)
             }
-            .disabled(!tab.fontSize.canStep(by: 1))
-            Button(action: { tab.fontSize.step(by: -1) }) {
-                Label("Smaller", systemImage: "minus.magnifyingglass")
-            }
-            .disabled(!tab.fontSize.canStep(by: -1))
-            Button(action: { tab.fontSize.reset() }) {
-                Label("Actual Size", systemImage: "1.magnifyingglass")
-            }
-            .disabled(attributes.fontOffset == 0)
         } label: {
             Label("Text Size", systemImage: "textformat.size")
         }
@@ -102,13 +111,29 @@ struct TabContextMenu: View {
     }
 
     private func find() {
-        tabManager.activate(tab)
-        tab.search.present()
+        // Closing the overview gives the terminal its keyboard back, but only after Find has opened.
+        let interface = (window as? TerminalWindow)?.interface
+        let terminalHadFocus = interface.map { $0.isSwitcherShowing && $0.keyboardVisibleBeforeSwitcher } ?? false
+        bringForward { tab.search.present(terminalHadFocus: terminalHadFocus) }
+    }
+
+    private func clearScreen() {
+        tab.clearScreen()
     }
 
     private func pasteDroppedFile(_ file: DroppedFile) {
+        bringForward {
+            Task { await tab.pasteDroppedFile(file) }
+        }
+    }
+
+    private func bringForward(then action: @escaping () -> Void) {
         tabManager.activate(tab)
-        Task { await tab.pasteDroppedFile(file) }
+        if let window = window as? TerminalWindow {
+            window.interface.closeSwitcher(then: action)
+        } else {
+            action()
+        }
     }
 
     @ViewBuilder
@@ -129,7 +154,7 @@ struct TabContextMenu: View {
         lockControl(
             $attributes.isLocked,
             lock: "Lock Tab",
-            lockImage: "lock",
+            lockImage: "lock.rectangle",
             unlock: "Unlock Tab",
             unlockImage: "lock.open"
         )
@@ -233,7 +258,7 @@ private struct TabMoveButton: View {
     }
 
     var body: some View {
-        if attributes.sessionID != nil, tabManager.tabs.count >= 2 {
+        if attributes.sessionID != nil, TabWindowMove.canMove(tab, in: tabManager) {
             Button(action: { TabWindowMove.moveToNewWindow(tab, from: tabManager) }) {
                 Label("Move to New Window", systemImage: "macwindow.on.rectangle")
             }
@@ -241,25 +266,35 @@ private struct TabMoveButton: View {
     }
 }
 
+/// The ⋯ menu: what opens something new, then the active tab's own menu.
 struct TabOverflowMenuContent: View {
     @ObservedObject var tabManager: TabManager
     let window: UIWindow?
-    let newTabRows: NewTabMenuRows
+    /// Passed only by a bar that shows no + beside this menu.
+    var newTabRows: NewTabMenuRows?
+
+    private var opensWindows: Bool {
+        UIApplication.shared.supportsMultipleScenes
+    }
 
     var body: some View {
         #if DEBUG
             let _ = BodyTrace.note("TabOverflowMenuContent")
         #endif
-        NewTabSubmenu(tabManager: tabManager, rows: newTabRows) {
-            Label("New Tab", systemImage: "plus")
-        }
-        if UIApplication.shared.supportsMultipleScenes {
+        #if !targetEnvironment(macCatalyst)
+            if let newTabRows {
+                NewTabSubmenu(tabManager: tabManager, rows: newTabRows)
+            }
+        #endif
+        if opensWindows {
             Button(action: { TerminalWindow.requestNewWindow() }) {
                 Label("New Window", systemImage: "macwindow.badge.plus")
             }
         }
         if let tab = tabManager.activeTab {
-            Divider()
+            if newTabRows != nil || opensWindows {
+                Divider()
+            }
             TabContextMenu(tab: tab, tabManager: tabManager, window: window)
         }
     }

@@ -24,6 +24,7 @@ final class KeyboardState: ObservableObject {
     }
 
     private var lastScreenFrame: CGRect?
+    private var announcedOwnBar = false
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -61,9 +62,12 @@ final class KeyboardState: ObservableObject {
     ) -> (isVisible: Bool, overlap: CGFloat, isUndocked: Bool) {
         guard let window, let screen = window.windowScene?.screen else { return (false, 0, false) }
         if isDocked(screenFrame, on: screen) {
+            guard !ownBarWasTakenDown(screenFrame, isSettled: isSettled, in: window, on: screen) else {
+                return (false, 0, false)
+            }
             return (
                 isSoftwareKeyboard(screenFrame, on: screen),
-                overlap(of: screenFrame, in: window, on: screen),
+                overlap(of: includingAccessoryBar(screenFrame, in: window, on: screen), in: window, on: screen),
                 false,
             )
         }
@@ -78,6 +82,28 @@ final class KeyboardState: ObservableObject {
         return !onScreen.isEmpty && onScreen.maxY >= screen.bounds.maxY - 1
     }
 
+    /// A dismissal first announces this window's bar alone, then takes it down with the focus and announces the same frame.
+    private func ownBarWasTakenDown(
+        _ screenFrame: CGRect,
+        isSettled: Bool,
+        in window: UIWindow,
+        on screen: UIScreen,
+    ) -> Bool {
+        let bar = accessoryBar(in: window, on: screen)
+        guard isSettled else {
+            announcedOwnBar = bar.map { abs($0.minY - screenFrame.minY) <= 1 } ?? false
+            return false
+        }
+        return announcedOwnBar && bar == nil && !isSoftwareKeyboard(screenFrame, on: screen)
+    }
+
+    /// A second window's keyboard can be announced without the accessory bar that stands on it.
+    private func includingAccessoryBar(_ screenFrame: CGRect, in window: UIWindow, on screen: UIScreen) -> CGRect {
+        guard let bar = accessoryBar(in: window, on: screen), abs(bar.maxY - screenFrame.minY) <= 1
+        else { return screenFrame }
+        return screenFrame.union(bar)
+    }
+
     // Floating/split keyboards omit their docked accessory bar from the keyboard frame notification.
     private func dockedAccessoryBar(
         under screenFrame: CGRect,
@@ -87,16 +113,21 @@ final class KeyboardState: ObservableObject {
     ) -> CGRect? {
         let floats = !screenFrame.intersection(screen.bounds).isEmpty
         guard floats || (screenFrame.isEmpty && isSettled),
-              let bar = window.firstResponderView?.inputAccessoryView, bar.window != nil
+              let bar = accessoryBar(in: window, on: screen)
         else { return nil }
-        let frame = bar.convert(bar.bounds, to: screen.coordinateSpace)
-        return frame.maxY >= screen.bounds.maxY - window.safeAreaInsets.bottom - 1 ? frame : nil
+        return bar.maxY >= screen.bounds.maxY - window.safeAreaInsets.bottom - 1 ? bar : nil
+    }
+
+    private func accessoryBar(in window: UIWindow, on screen: UIScreen) -> CGRect? {
+        guard let bar = window.firstResponderView?.inputAccessoryView, bar.window != nil else { return nil }
+        return bar.convert(bar.bounds, to: screen.coordinateSpace)
     }
 
     private func overlap(of screenFrame: CGRect, in window: UIWindow, on screen: UIScreen) -> CGFloat {
         let frame = window.convert(screenFrame, from: screen.coordinateSpace)
-        let covered = window.bounds.maxY - max(frame.minY, window.bounds.minY)
-        guard frame.width > 0, frame.height > 0, covered > 0 else { return 0 }
+        let covered = window.bounds.maxY - frame.minY
+        // While the system snapshots a background window rotated, the keyboard lies sideways from its top edge.
+        guard frame.width > 0, frame.height > 0, covered > 0, frame.minY > window.bounds.minY else { return 0 }
         return max(0, covered - window.safeAreaInsets.bottom)
     }
 

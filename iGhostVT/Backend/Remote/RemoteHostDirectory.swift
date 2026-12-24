@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import Network
+import UIKit
 
 /// A host on the local network that offers remote access, as its Bonjour
 /// advertisement describes it.
@@ -83,7 +84,15 @@ final class RemoteHostDirectory: ObservableObject {
             queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.relay = RelayConfigurationStore.current
+                guard let self else { return }
+                let relay = RelayConfigurationStore.current
+                // The last relay's hosts are not this one's, nor is the reason it could not be asked.
+                if relay?.fingerprint != self.relay?.fingerprint {
+                    self.relayProblem = nil
+                    self.relayHosts = [:]
+                    self.publish()
+                }
+                self.relay = relay
             }
         }
         NotificationCenter.default.addObserver(
@@ -92,13 +101,29 @@ final class RemoteHostDirectory: ObservableObject {
             queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                let paired = PairedRemoteHostStore.hosts
-                self?.paired = paired
-                // An unpaired device takes its recent directories with it.
-                let kept = Set(paired.map(\.id))
+                guard let self else { return }
+                let known = PairedRemoteHostStore.knownHosts
+                let paired = known ?? []
+                let hadNone = self.paired.isEmpty
+                self.paired = paired
+                if hadNone {
+                    self.startIfPaired()
+                }
+                // An unpaired device takes its recent directories with it; a file that does not tell unpairs none.
+                guard let known else { return }
+                let kept = Set(known.map(\.id))
                 for hostID in RecentDirectoryStore.shared.remoteEntries.keys where !kept.contains(hostID) {
                     RecentDirectoryStore.shared.forget(host: hostID)
                 }
+            }
+        }
+        for name in [
+            UIApplication.protectedDataDidBecomeAvailableNotification,
+            UIApplication.didBecomeActiveNotification,
+        ] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                PairedRemoteHostStore.recheck()
+                RelayConfigurationStore.recheck()
             }
         }
     }
@@ -207,10 +232,16 @@ final class RemoteHostDirectory: ObservableObject {
                 }
             case let .failure(error):
                 AppLog.info(.transport, "relay list failed: \(error)")
-                relayProblem = error
-                if !relayHosts.isEmpty {
+                // Out of reach once is as likely this device's network: the last answer stands until a second time.
+                // A relay that answers with a refusal has none to stand by.
+                var isFirstMiss = false
+                if case .unreachable = error {
+                    isFirstMiss = relayProblem == nil
+                }
+                if !isFirstMiss, !relayHosts.isEmpty {
                     relayHosts = [:]
                 }
+                relayProblem = error
             }
             publish()
         }

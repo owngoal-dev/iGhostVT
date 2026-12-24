@@ -418,13 +418,15 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
         if not re.search(r'@ObservedObject\b[^=\n]*:\s*TabAttributes\b', code):
             violations.append(f'[{rule}] {menu_rel}: must observe `TabAttributes` via `@ObservedObject`')
 
-    # 9d. NSUserActivityTypes includes wiki.qaq.ighostvt.move-tab
-    plist = repo.load_plist('iGhostVT/Resources/Info.plist', violations, rule)
-    if plist is not None:
+    # 9d. NSUserActivityTypes includes wiki.qaq.ighostvt.move-tab in both apps
+    for plist_rel in ('iGhostVT/Resources/Info.plist', 'GhostRemote/Info.plist'):
+        plist = repo.load_plist(plist_rel, violations, rule)
+        if plist is None:
+            continue
         activities = plist.get('NSUserActivityTypes')
         if not isinstance(activities, list) or 'wiki.qaq.ighostvt.move-tab' not in activities:
             violations.append(
-                f'[{rule}] iGhostVT/Resources/Info.plist: NSUserActivityTypes must include `wiki.qaq.ighostvt.move-tab`'
+                f'[{rule}] {plist_rel}: NSUserActivityTypes must include `wiki.qaq.ighostvt.move-tab`'
             )
 
     # 9e. TerminalDropDelegate uses pasteWithProtection(text:) and never .paste(text:)

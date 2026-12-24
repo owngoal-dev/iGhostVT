@@ -52,13 +52,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         tabManager.windowScene = windowScene
         // First window claims every leftover session rather than honoring a stale move activity.
-        let movedSessionID = isFirstWindow ? nil : TabWindowMove.sessionID(in: options.userActivities)
-        if let movedSessionID {
-            TabWindowMove.releaseSource(of: movedSessionID, into: tabManager)
-        }
-        tabManager.populate(movingSession: movedSessionID, isOnlyWindow: isOnlyWindow)
+        let moved = isFirstWindow ? nil : TabWindowMove.source(in: options.userActivities)
+        tabManager.populate(moving: moved, isOnlyWindow: isOnlyWindow)
         #if targetEnvironment(macCatalyst)
-            if movedSessionID != nil {
+            if moved != nil {
                 pendingWindowOrigin = TabWindowMove.origin(in: options.userActivities)
             }
             if let titlebar = windowScene.titlebar {
@@ -231,6 +228,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_: UIScene) {
         guard !isDiscarded else { return }
-        RemoteTabLedger.save(ShortcutBridge.tabManagers())
+        RemoteTabLedger.save()
     }
 }

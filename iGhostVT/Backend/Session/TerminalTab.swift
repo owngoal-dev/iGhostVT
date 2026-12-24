@@ -66,13 +66,18 @@ final class TerminalTab: ObservableObject, Identifiable {
         remoteHostID != nil
     }
 
+    /// The session on whichever device runs it; only together with `remoteHostID` does it name one.
+    var sessionID: UInt64? {
+        daemonSession.id
+    }
+
     /// Local daemon session ID (`nil` for remote tabs so local-only flows never mistake them).
     var daemonSessionID: UInt64? {
-        isRemote ? nil : daemonSession.id
+        isRemote ? nil : sessionID
     }
 
     var remoteSessionID: UInt64? {
-        isRemote ? daemonSession.id : nil
+        isRemote ? sessionID : nil
     }
 
     var currentDirectory: TerminalDirectory? {
@@ -174,7 +179,6 @@ final class TerminalTab: ObservableObject, Identifiable {
             self?.applyScrollBehavior(behavior)
         }
         KeyboardBarStore.shared.apply(to: terminal)
-        attributes.sessionID = resumeDaemonSessionID
         AppLog.info(
             .tabs,
             "tab \(id) created, resume id \(resumeDaemonSessionID.map(String.init) ?? "none"); waiting for the surface's first viewport",
@@ -436,6 +440,16 @@ final class TerminalTab: ObservableObject, Identifiable {
         previewImage = image
     }
 
+    func clearScreen() {
+        guard terminal.performBindingAction("clear_screen") else { return }
+        // An off-screen surface draws no new picture, so its card falls back to text. The engine clears on its own
+        // thread and reports nothing for such a surface: only a short wait gets the text after the clear.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, !terminal.isSurfaceVisible || terminal.attachedPlatformView?.window == nil else { return }
+            previewImage = nil
+        }
+    }
+
     func pasteDroppedFile(_ file: DroppedFile) async {
         var view = terminal.attachedPlatformView as? LockableTerminalView
         for _ in 0 ..< 20 where view == nil {
@@ -487,12 +501,15 @@ final class TerminalTab: ObservableObject, Identifiable {
         else { return }
         daemonSession.id = id
         daemonSession.closesIfGone = false
-        // Only local tabs populate `attributes.sessionID` (drives Move to New Window).
-        if remoteHostID != nil {
-            return
+        // A reconnect to the same session must not rebuild an open menu.
+        if attributes.sessionID != id {
+            attributes.sessionID = id
         }
-        attributes.sessionID = id
-        DaemonSessionDirectory.shared.refresh()
+        if isRemote {
+            RemoteTabLedger.noteChange()
+        } else {
+            DaemonSessionDirectory.shared.refresh()
+        }
     }
 }
 

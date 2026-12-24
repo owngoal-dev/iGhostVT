@@ -11,6 +11,7 @@ import SwiftUI
     struct MacRemotePane: View {
         @StateObject private var model = RemoteAccessModel()
         @ObservedObject private var directory = RemoteHostDirectory.shared
+        @ObservedObject private var sessions = RemoteSessionCatalog.shared
         @ObservedObject private var versions = RemoteHostVersions.shared
         @ObservedObject private var updates = HostUpdateBatch.shared
 
@@ -264,7 +265,7 @@ import SwiftUI
                     name: host.displayName,
                     address: directory.address(of: host),
                     detail: directory.mismatchedVersion(of: host.id).map(RemoteVersionText.needsUpdate(theirs:))
-                        ?? RemoteAccessView.whereabouts(of: host.id, in: directory),
+                        ?? RemoteAccessView.whereabouts(of: host.id, in: directory, sessions: sessions),
                     index: index,
                     action: .forget(host),
                 ))

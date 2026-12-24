@@ -90,7 +90,7 @@ struct SidebarView: View {
                 }
                 .padding(DS.Padding.m)
                 .frame(maxWidth: .infinity)
-                .tabReorderContainer()
+                .tabReorderContainer(tabManager)
                 .animation(DS.Motion.smooth, value: interface.collapsedDevices)
                 // The sidebar keeps its height under the keyboard, so the list scrolls clear of it instead. Room inside
                 // the list, unlike an inset, never makes the sidebar taller than a short window.
