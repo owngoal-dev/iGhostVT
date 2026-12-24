@@ -11,7 +11,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?,
     ) -> Bool {
-        SwiftUIBridge.install()
+        #if targetEnvironment(macCatalyst)
+            SwiftUIBridge.install()
+        #endif
         AppLifecycle.didLaunch()
         return true
     }

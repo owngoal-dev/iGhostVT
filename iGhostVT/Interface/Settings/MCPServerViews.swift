@@ -1,36 +1,5 @@
 import SwiftUI
 
-#if !targetEnvironment(macCatalyst)
-    /// Settings ▸ Advanced ▸ MCP section on iPhone and iPad.
-    struct MCPServerSection: View {
-        @ObservedObject var model: MCPServerModel
-
-        var body: some View {
-            Section {
-                Toggle("MCP Server", isOn: Binding(get: { model.status.isEnabled }, set: { model.setEnabled($0) }))
-                    .disabled(model.status.isUnavailable)
-                if model.status.isEnabled {
-                    ForEach(model.addresses, id: \.self) { address in
-                        MCPAddressText(address: address) { model.copy(address) }
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-                    SettingsValueRow(title: "Authorized Apps", value: model.status.authorizedClients.formatted())
-                    if model.status.authorizedClients > 0 {
-                        Button("Forget All", role: .destructive) { model.forgetClients() }
-                    }
-                }
-            } header: {
-                Text("MCP")
-                    .font(DS.Font.caption)
-            } footer: {
-                Text(MCPServerModel.note)
-                    .font(DS.Font.detail)
-            }
-        }
-    }
-#endif
-
 extension View {
     /// Ties the MCP consent window lifecycle to this view's appearance and hosting window.
     func mcpConsent(model: MCPServerModel, window: Binding<UIWindow?>) -> some View {

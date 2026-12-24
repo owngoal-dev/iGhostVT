@@ -137,7 +137,7 @@ final class AlertCard: GlassPanelView {
 
     /// At once, so nothing typed while the card fades in reaches the terminal, and again a turn later, in case something
     /// else took the focus in the round the card appeared in.
-    private func claimFirstResponder() {
+    func claimFirstResponder() {
         takeFirstResponder()
         DispatchQueue.main.async { [weak self] in self?.takeFirstResponder() }
     }

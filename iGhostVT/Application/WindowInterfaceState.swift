@@ -66,7 +66,7 @@ final class WindowInterfaceState: ObservableObject {
 
     // MARK: - The tab overview
 
-    private var switcherPanel: TabSwitcherPanel?
+    private var switcherPanel: UIViewController?
     private var switcherAttempt: DispatchWorkItem?
     private static let switcherPresentLimit: TimeInterval = 2
 
@@ -79,9 +79,12 @@ final class WindowInterfaceState: ObservableObject {
     func openSwitcher() {
         guard switcherPanel == nil else { return }
         guard let window, let host = window.rootViewController, let tabManager else { return }
-        let panel = TabSwitcherPanel(tabManager: tabManager) { [weak self] in
-            self?.closeSwitcher()
-        }
+        let close: () -> Void = { [weak self] in self?.closeSwitcher() }
+        #if targetEnvironment(macCatalyst)
+            let panel = TabSwitcherPanel(tabManager: tabManager, onClose: close)
+        #else
+            let panel = TabOverviewController(tabManager: tabManager, interface: self, onClose: close)
+        #endif
         panel.onAppear = { [weak self] in
             self?.showsSwitcher = true
         }
@@ -123,7 +126,7 @@ final class WindowInterfaceState: ObservableObject {
     }
 
     private func presentSwitcher(
-        _ panel: TabSwitcherPanel,
+        _ panel: UIViewController,
         on host: UIViewController,
         until deadline: CFAbsoluteTime,
     ) {

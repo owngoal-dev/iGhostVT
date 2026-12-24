@@ -4,8 +4,10 @@
 //
 
 import Combine
-import SwiftUI
 import UIKit
+#if targetEnvironment(macCatalyst)
+    import SwiftUI
+#endif
 
 /// One `TabManager` per window scene; scene teardown detaches tabs without killing daemon sessions.
 @objc(SceneDelegate)
@@ -70,15 +72,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             tabManager: tabManager,
             interface: interface,
         )
-        let host = UIHostingController(
-            rootView: RootView(tabManager: tabManager, interface: interface)
-                .interfaceTextSize()
-                .interfaceAccent()
-                .interfaceAppearance(),
-        )
-        window.rootViewController = host
         #if targetEnvironment(macCatalyst)
+            window.rootViewController = UIHostingController(
+                rootView: RootView(tabManager: tabManager, interface: interface)
+                    .interfaceTextSize()
+                    .interfaceAccent()
+                    .interfaceAppearance(),
+            )
             WindowTranslucency.prepare(window)
+        #else
+            window.rootViewController = TerminalRootController(tabManager: tabManager, interface: interface)
         #endif
         window.makeKeyAndVisible()
         self.window = window
@@ -201,7 +204,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_: UIScene) {
-        // Break RootView -> WindowInterfaceState -> closure retain cycle.
+        // Nothing in a window that is gone may answer for it, and the Mac's `RootView` is held by these.
         interface.focusActiveTerminal = nil
         interface.willShowSwitcher = nil
         interface.didHideSwitcher = nil

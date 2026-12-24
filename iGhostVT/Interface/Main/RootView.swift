@@ -91,7 +91,7 @@ struct RootView: View {
         .onChange(of: agent.status) { _ in refocus() }
         .onChange(of: tabManager.closeRequest != nil) { _ in refocus() }
         .onChange(of: tabManager.clipboardRequests.isEmpty) { _ in refocus() }
-        .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)
+        .settingsPresentation(isPresented: $interface.showsSettingsSheet)
         .closeTabConfirmation(tabManager)
         .clipboardConfirmation(tabManager)
         .relocationPrompt(MacLaunchAgent.shared)

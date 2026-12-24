@@ -9,8 +9,6 @@ final class KeyboardState: ObservableObject {
 
     /// Runs once `cover` holds its new value; whether to move along with the keyboard.
     var onChange: ((_ animated: Bool) -> Void)?
-    /// SwiftUI animates what is written inside it.
-    static var animate: (_ animated: Bool, () -> Void) -> Void = { _, body in body() }
 
     /// Re-measures the last announced frame when the window attaches after an early launch keyboard notification.
     weak var window: UIWindow? {
@@ -81,7 +79,7 @@ final class KeyboardState: ObservableObject {
 
     private func update(_ measured: KeyboardCover, animated: Bool) {
         guard measured != cover else { return }
-        Self.animate(animated) { cover = measured }
+        cover = measured
         onChange?(animated)
     }
 

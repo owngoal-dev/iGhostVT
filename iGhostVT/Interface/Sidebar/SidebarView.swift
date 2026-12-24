@@ -205,9 +205,6 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
-        #if !targetEnvironment(macCatalyst)
-            .sidebarRowSwipe(tab.attributes, onClose: onClose)
-        #endif
     }
 }
 
@@ -219,17 +216,9 @@ private struct SidebarRowTrailingSlot: View {
         if let lock = attributes.lock {
             TabLockBadge(lock: lock)
                 .frame(width: 24, height: 24)
-        } else if !closesBySwipe {
+        } else {
             TabCloseButton(action: onClose)
         }
-    }
-
-    private var closesBySwipe: Bool {
-        #if targetEnvironment(macCatalyst)
-            false
-        #else
-            SidebarRowSwipe.isAvailable
-        #endif
     }
 }
 

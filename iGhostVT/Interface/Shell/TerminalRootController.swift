@@ -645,6 +645,7 @@ final class TerminalRootController: UIViewController {
         settings = nil
         interface.showsSettingsSheet = false
         focus.keyboardMayReturn()
+        frontPane?.settingsDidClose()
     }
 
     /// Alerts are presented from here when nothing else is up, which is the only time they take the keyboard from a

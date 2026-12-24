@@ -84,6 +84,11 @@ final class SessionStatusView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Settings over the window took the focus from the card, and does not give it back.
+    func reclaimFirstResponder() {
+        card?.claimFirstResponder()
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit

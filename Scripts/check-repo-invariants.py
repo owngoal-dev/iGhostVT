@@ -337,6 +337,7 @@ def check_08_ipad_and_catalyst_ui_invariants(repo: RepoCache, violations: list[s
     focus_effect_pat = re.compile(r'\bfocusEffect\s*=\s*nil\b')
     for rel in (
         'iGhostVT/Backend/Session/LockableTerminalView.swift',
+        'iGhostVT/Interface/Overlays/FindTextField.swift',
         'iGhostVT/Interface/Find/FindField.swift',
         'iGhostVT/Interface/NewTab/NewTabPicker.swift',
     ):
@@ -353,6 +354,17 @@ def check_08_ipad_and_catalyst_ui_invariants(repo: RepoCache, violations: list[s
         violations.append(f'[{rule}] {root_rel}: file is missing')
     elif not re.search(r'\.clipboardConfirmation\s*\(', repo.swift_code(root_path)):
         violations.append(f'[{rule}] {root_rel}: must attach `.clipboardConfirmation(` modifier')
+
+    # Without these a program's request for the clipboard waits forever, or is answered without the person.
+    for rel, call in (
+        ('iGhostVT/Backend/Presentation/WindowPrompts.swift', 'PromptAlerts.clipboard('),
+        ('iGhostVT/Interface/Shell/TerminalRootController.swift', 'WindowPrompts('),
+    ):
+        path = repo.root / rel
+        if not path.is_file():
+            violations.append(f'[{rule}] {rel}: file is missing')
+        elif not re.search(rf'\b{re.escape(call)}', repo.swift_code(path)):
+            violations.append(f'[{rule}] {rel}: must call `{call}`')
 
 
 def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[str]) -> None:
@@ -418,6 +430,19 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
             )
         if not re.search(r'@ObservedObject\b[^=\n]*:\s*TabAttributes\b', code):
             violations.append(f'[{rule}] {menu_rel}: must observe `TabAttributes` via `@ObservedObject`')
+
+    # A program can retitle its tab many times a second, which must not rebuild an open menu.
+    model_rel = 'iGhostVT/Backend/Presentation/TabMenuModel.swift'
+    model_path = repo.root / model_rel
+    if not model_path.is_file():
+        violations.append(f'[{rule}] {model_rel}: file is missing')
+    else:
+        code = repo.swift_code(model_path)
+        for match in re.finditer(r'\btab\s*\.\s*(?:objectWillChange|retitles)\b', code):
+            violations.append(
+                f'[{rule}] {model_rel}:{line_of(code, match.start())}: must not follow `{match.group()}` '
+                '(titles change while a program runs)'
+            )
 
     # 9d. NSUserActivityTypes includes wiki.qaq.ighostvt.move-tab in both apps
     for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist', 'GhostRemote/Info.plist'):
@@ -927,9 +952,8 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
                 f'[{rule}] {http_rel}:{line}: `requiredLocalEndpoint` must not be set on `NWListener` parameters'
             )
 
-    # 13f. RemoteHostDirectory.shared.start( is not called outside RemoteAccessView / MacRemotePane / RemoteHostDirectory
+    # 13f. RemoteHostDirectory.shared.start( is not called outside the Remote Access pages and RemoteHostDirectory
     allowed_start_files = {
-        'iGhostVT/Interface/Settings/Remote/RemoteAccessView.swift',
         'iGhostVT/Interface/Settings/Mac/MacRemotePane.swift',
         'iGhostVT/Interface/Preferences/Remote/RemoteAccessController.swift',
         'iGhostVTMac/Settings/RemotePane.swift',
@@ -945,7 +969,7 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
             line = line_of(code, match.start())
             violations.append(
                 f'[{rule}] {rel}:{line}: `RemoteHostDirectory.shared.start(` is forbidden outside '
-                'RemoteAccessView / RemoteHostDirectory (use `startIfPaired()`)'
+                'the Remote Access pages and RemoteHostDirectory (use `startIfPaired()`)'
             )
 
     # 13g. A host's tab mirroring a device's session closes if that session is gone when it attaches:

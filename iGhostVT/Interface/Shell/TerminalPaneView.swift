@@ -110,6 +110,11 @@ final class TerminalPaneView: UIView {
         set { status.isAwaitingClose = newValue }
     }
 
+    /// Settings is out of the way: a status card is to answer Return again.
+    func settingsDidClose() {
+        status.reclaimFirstResponder()
+    }
+
     // MARK: - Layout
 
     /// The pane fills the terminal column, which a status card dims; the terminal takes its own part of it.

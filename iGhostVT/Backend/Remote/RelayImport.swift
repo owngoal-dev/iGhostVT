@@ -11,7 +11,6 @@ enum RelayImport {
     }
 
     static let pending = CurrentValueSubject<Request?, Never>(nil)
-    static var remoteAccessOnScreen = 0
 
     static func isConfiguration(_ url: URL) -> Bool {
         url.isFileURL && url.pathExtension.lowercased() == RelayConfiguration.fileExtension
