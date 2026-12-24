@@ -115,7 +115,10 @@ final class FindDockView: UIView {
             .store(in: &observations)
         search.$isPresented
             .filter { !$0 }
-            .sink { [weak self] _ in self?.field.releaseFocus() }
+            .sink { [weak self] _ in
+                self?.field.dropComposition()
+                self?.field.releaseFocus()
+            }
             .store(in: &observations)
     }
 

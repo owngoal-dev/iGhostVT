@@ -12,6 +12,7 @@ final class FindTextField: UITextField, UITextFieldDelegate {
         didSet {
             guard search !== oldValue else { return }
             oldValue?.isEditing = false
+            dropComposition()
         }
     }
 
@@ -51,6 +52,13 @@ final class FindTextField: UITextField, UITextFieldDelegate {
     func show(_ query: String) {
         guard markedTextRange == nil, text != query else { return }
         text = query
+    }
+
+    /// Text still being composed goes with the search it was meant for: left in the field, it would be there for the
+    /// next one, and committed later it would be searched for in another tab or after Find has closed.
+    func dropComposition() {
+        guard markedTextRange != nil else { return }
+        text = search?.query
     }
 
     /// Takes the keyboard and selects the text.
