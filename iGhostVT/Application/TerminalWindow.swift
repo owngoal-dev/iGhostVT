@@ -175,6 +175,31 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         )
     }
 
+    /// Makes an open window the current one.
+    static func bringForward(_ scene: UIWindowScene) {
+        UIApplication.shared.requestSceneSessionActivation(
+            scene.session,
+            userActivity: nil,
+            options: forwardOptions(for: scene),
+            errorHandler: nil,
+        )
+    }
+
+    /// iPadOS 26 takes the current window off the screen when it, or nobody, is named as asking for another. A window
+    /// already on screen asks for itself, and both stay.
+    private static func forwardOptions(for scene: UIWindowScene) -> UIScene.ActivationRequestOptions? {
+        #if targetEnvironment(macCatalyst)
+            return nil
+        #else
+            guard scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
+                return nil
+            }
+            let options = UIScene.ActivationRequestOptions()
+            options.requestingScene = scene
+            return options
+        #endif
+    }
+
     // MARK: - Typing Without Focus
 
     private var forwardedPresses: [UIPress: UIResponder] = [:]

@@ -180,12 +180,7 @@ final class TabManager: ObservableObject {
             else { continue }
             manager.activate(tab)
             if manager !== self, let scene = manager.windowScene {
-                UIApplication.shared.requestSceneSessionActivation(
-                    scene.session,
-                    userActivity: nil,
-                    options: nil,
-                    errorHandler: nil
-                )
+                TerminalWindow.bringForward(scene)
             }
             if tab.store.isHeldElsewhere {
                 tab.store.takeOver()

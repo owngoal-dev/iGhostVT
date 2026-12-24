@@ -120,7 +120,7 @@ enum TabWindowMove {
             "tab \(source.tab.id) joins another window, session \(TabManager.describeSession(of: source.tab))"
         )
         destination.take(source, inSlotOf: neighbor)
-        UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil)
+        TerminalWindow.bringForward(scene)
         closeIfEmpty(source.window)
     }
 
