@@ -221,6 +221,27 @@ final class LiteralTextField: NSTextField, NSTextFieldDelegate {
     }
 }
 
+/// After a resize a text view scrolls its first visible line to the top, and the margin above the first line of all out
+/// of sight. This one stays at the top once there.
+class SettingsTextView: NSTextView {
+    override func setFrameSize(_ size: NSSize) {
+        stayingAtTop { super.setFrameSize(size) }
+    }
+
+    /// The window growing for another pane ends as one.
+    override func viewDidEndLiveResize() {
+        stayingAtTop { super.viewDidEndLiveResize() }
+    }
+
+    private func stayingAtTop(_ resize: () -> Void) {
+        let isAtTop = !visibleRect.isEmpty && visibleRect.minY <= 0
+        resize()
+        if isAtTop {
+            scroll(.zero)
+        }
+    }
+}
+
 extension NSTextView {
     /// No smart quotes, dashes, corrections or suggestions: `--` stays two dashes.
     func typesLiterally() {

@@ -8,8 +8,6 @@ import Combine
 
 /// The app's name and version over every license it ships under.
 final class AboutPane: NSViewController {
-    private let license = LicenseTextView()
-
     override func loadView() {
         let icon = AboutIconView()
         let name = StyledLabel(.title)
@@ -39,12 +37,6 @@ final class AboutPane: NSViewController {
         view = page
     }
 
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        // As it gets its width, the text scrolls its margin away to keep the first line at the top.
-        license.scrollToTop()
-    }
-
     private func makeLicenses() -> NSView {
         let entries = LicenseCatalog.entries
         guard !entries.isEmpty else {
@@ -59,7 +51,8 @@ final class AboutPane: NSViewController {
             ])
             return page
         }
-        let list = LicenseListView(entries) { [license] in license.show($0) }
+        let license = LicenseTextView()
+        let list = LicenseListView(entries) { license.show($0) }
         let listFrame = SettingsTableFrame(list)
         listFrame.widthAnchor.constraint(equalToConstant: 162).isActive = true
         let row = NSStackView(views: [listFrame, SettingsTableFrame(license)])
@@ -233,7 +226,7 @@ final class SettingsTableRowView: NSTableRowView {
 
 /// One license in full, wrapped to the width there is.
 private final class LicenseTextView: NSScrollView {
-    private let text = NSTextView()
+    private let text = SettingsTextView()
     private var entry: LicenseEntry?
     private var changes: Set<AnyCancellable> = []
 
@@ -281,10 +274,6 @@ private final class LicenseTextView: NSScrollView {
             .font: DS.font(.code), .foregroundColor: NSColor.labelColor,
         ]))
         text.textStorage?.setAttributedString(content)
-        scrollToTop()
-    }
-
-    func scrollToTop() {
         text.scroll(.zero)
     }
 }

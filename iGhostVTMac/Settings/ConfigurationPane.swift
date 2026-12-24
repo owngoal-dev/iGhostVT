@@ -84,7 +84,7 @@ private final class CustomConfigurationEditor: NSScrollView, NSTextViewDelegate 
     }
 }
 
-private final class PlaceholderTextView: NSTextView {
+private final class PlaceholderTextView: SettingsTextView {
     var placeholder = ""
 
     override func didChangeText() {
