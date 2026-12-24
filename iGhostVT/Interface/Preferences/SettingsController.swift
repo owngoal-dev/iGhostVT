@@ -50,6 +50,11 @@ final class SettingsController: UINavigationController {
                 }
             }
             .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+            // A turn later, once whoever showed the alert has let go of it.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.askAboutRelay() }
+            .store(in: &subscriptions)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -69,15 +74,16 @@ final class SettingsController: UINavigationController {
         pushViewController(RemoteAccessController(), animated: viewIfLoaded?.window != nil)
     }
 
+    /// Waits for an alert that came up meanwhile instead of taking its place.
     private func askAboutRelay() {
-        guard let request = relayRequest, relayQuestion == nil, let window = viewIfLoaded?.window else { return }
+        guard let request = relayRequest, relayQuestion == nil, let window = viewIfLoaded?.window,
+              !AlertViewController.isShowing(in: window)
+        else { return }
         let question = RelayImport.alert(for: request) { [weak self] in
             self?.relayQuestion = nil
             self?.relayRequest = nil
             RelayImport.pending.send(nil)
         }
-        // Another alert took its place: not an answer. It is asked again when the sheet next comes up.
-        question.onDismissUnanswered = question.onDismissUnanswered ?? { [weak self] in self?.relayQuestion = nil }
         relayQuestion = question
         question.present(in: window)
     }
