@@ -8,8 +8,8 @@ import UIKit
 final class KeyboardState: ObservableObject {
     @Published private(set) var isVisible = false
     @Published private(set) var overlap: CGFloat = 0
-    /// True when `overlap` reflects only an accessory bar that is not announced as docked:
-    /// that of a floating/split keyboard, or one iOS 27 does not announce.
+    /// True when `overlap` reflects only a docked accessory bar that is not left to SwiftUI:
+    /// that of a floating/split keyboard, and from iOS 27 on any bar of this window.
     @Published private(set) var isUndocked = false
 
     var showsAccessoryBarOnly: Bool {
@@ -26,8 +26,6 @@ final class KeyboardState: ObservableObject {
 
     private var lastScreenFrame: CGRect?
     private var announcedOwnBar = false
-    /// True while `overlap` comes from the bar itself because no announcement placed it.
-    private var holdsUnannouncedBar = false
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -63,11 +61,15 @@ final class KeyboardState: ObservableObject {
         let info = notification.userInfo
         guard let screenFrame = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         lastScreenFrame = screenFrame
-        let (visible, announcedOverlap, announcedUndocked) = measure(screenFrame, isSettled: isSettled)
-        let placesNothing = !visible && announcedOverlap == 0 && (isSettled || holdsUnannouncedBar)
-        let overlap = placesNothing ? unannouncedBarOverlap() : announcedOverlap
-        holdsUnannouncedBar = placesNothing && overlap > 0
-        let undocked = announcedUndocked || holdsUnannouncedBar
+        var (visible, overlap, undocked) = measure(screenFrame, isSettled: isSettled)
+        if #available(iOS 27.0, *), !visible, window?.firstResponderView?.inputAccessoryView != nil {
+            // A bar already up is followed by `keyBarMoved`: a turn of the screen may announce the place it had before.
+            guard !isUndocked else { return }
+            if overlap == 0, isSettled {
+                overlap = measure(.zero, isSettled: true).overlap
+            }
+            undocked = overlap > 0
+        }
         guard visible != isVisible || overlap != self.overlap || undocked != isUndocked else { return }
         let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(Self.keyboardAnimation(duration: duration)) {
@@ -79,16 +81,9 @@ final class KeyboardState: ObservableObject {
 
     /// A keyboard dismissed while still coming up keeps announcing the frame it was heading for.
     private func keyboardDidHide() {
-        // Every turn of the screen ends in a hide, after which SwiftUI no longer avoids a bar that stayed up.
-        if #available(iOS 27.0, *), !isVisible, self.overlap > 0,
-           measure(.zero, isSettled: true).overlap >= self.overlap
-        {
-            holdsUnannouncedBar = true
-        }
-        guard isVisible || holdsUnannouncedBar else { return }
+        guard isVisible else { return }
         lastScreenFrame = .zero
         let (visible, overlap, undocked) = measure(.zero, isSettled: true)
-        holdsUnannouncedBar = unannouncedBarOverlap() > 0
         withAnimation(Self.keyboardAnimation(duration: 0.25)) {
             isVisible = visible
             self.overlap = overlap
@@ -98,29 +93,12 @@ final class KeyboardState: ObservableObject {
 
     /// From its second showing on, iOS 27 puts a hardware keyboard's bar up and takes it down unannounced.
     private func keyBarMoved() {
-        guard !isVisible else { return }
-        // Turning the screen with the bar up announces less than the bar covers, and SwiftUI stops avoiding it.
-        if overlap > 0, measure(.zero, isSettled: true).overlap > overlap {
-            holdsUnannouncedBar = true
-        }
-        guard overlap == 0 || holdsUnannouncedBar else { return }
-        let measured = unannouncedBarOverlap()
-        holdsUnannouncedBar = measured > 0
-        guard measured != overlap else { return }
+        let measured = measure(.zero, isSettled: true).overlap
+        guard !isVisible, isUndocked ? measured != overlap : measured > 0 else { return }
         withAnimation(Self.keyboardAnimation(duration: 0.25)) {
             overlap = measured
-            isUndocked = holdsUnannouncedBar
+            isUndocked = measured > 0
         }
-    }
-
-    /// Regular width leaves the bar to SwiftUI, whose own avoidance still hears of it unless the screen turns.
-    private func unannouncedBarOverlap() -> CGFloat {
-        guard #available(iOS 27.0, *),
-              let window, holdsUnannouncedBar || window.traitCollection.horizontalSizeClass == .compact,
-              let screen = window.windowScene?.screen,
-              let bar = dockedAccessoryBar(under: .zero, isSettled: true, in: window, on: screen)
-        else { return 0 }
-        return overlap(of: bar, in: window, on: screen)
     }
 
     private func measure(
