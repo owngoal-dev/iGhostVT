@@ -33,7 +33,6 @@ final class ShortcutsController: SettingsPageController {
     ) -> SettingsSwitchCell {
         let cell = SettingsSwitchCell(verbatim: title, onChange: onChange)
         cell.value = keys
-        cell.wrapsValue = false
         cell.valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         return cell
     }

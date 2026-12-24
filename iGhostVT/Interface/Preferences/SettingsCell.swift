@@ -22,10 +22,16 @@ class SettingsCell: UITableViewCell {
         didSet { updateTitleColor() }
     }
 
-    /// Which of the title and the value takes more lines when they do not fit beside each other. The other one keeps
+    /// Whether the value takes more lines when it does not fit beside the title, or the title does. The other one keeps
     /// to one line and its own width: left to itself, a stack view gives labels that wrap half the row each.
-    var wrapsValue = true {
-        didSet { updateLines() }
+    var wrapsValue = false {
+        didSet {
+            valueLabel.setContentCompressionResistancePriority(
+                wrapsValue ? .defaultHigh - 1 : .defaultHigh + 1,
+                for: .horizontal
+            )
+            updateLines()
+        }
     }
 
     fileprivate var titleColor = UIColor.label {
@@ -74,7 +80,7 @@ class SettingsCell: UITableViewCell {
         detailLabel.isHidden = true
         valueLabel.isHidden = true
         valueLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        valueLabel.setContentCompressionResistancePriority(.defaultHigh - 1, for: .horizontal)
+        valueLabel.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
 
         texts.axis = .vertical
         texts.spacing = 2

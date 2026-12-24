@@ -34,6 +34,7 @@ final class RemoteHostDetailController: SettingsPageController {
     init(hostID: String) {
         self.hostID = hostID
         super.init(title: "")
+        address.wrapsValue = true
     }
 
     override func viewDidLoad() {

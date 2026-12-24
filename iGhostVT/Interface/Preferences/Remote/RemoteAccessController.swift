@@ -38,6 +38,9 @@ final class RemoteAccessController: SettingsPageController {
 
     init() {
         super.init(title: String(localized: "Remote Access"))
+        for cell in [status, relayName, relayAddress, relayStatus] {
+            cell.wrapsValue = true
+        }
     }
 
     override func viewDidLoad() {
@@ -238,9 +241,6 @@ final class RemoteAccessController: SettingsPageController {
             return cell
         }
         let cell = make()
-        // The name gives way to the word at the end of its row.
-        cell.wrapsValue = false
-        cell.valueLabel.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
         devices[key] = cell
         return cell
     }
