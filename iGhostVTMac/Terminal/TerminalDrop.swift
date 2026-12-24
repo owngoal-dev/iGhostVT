@@ -25,7 +25,7 @@ enum TerminalDrop {
 
     static func canTake(_ pasteboard: NSPasteboard) -> Bool {
         let items = pasteboard.pasteboardItems ?? []
-        return !items.contains { $0.types.contains(PasteboardType(TabItemType.identifier)) }
+        return !items.contains { $0.types.contains(PasteboardType(TabItemType.type.identifier)) }
             && items.contains { content(of: $0) != nil }
     }
 

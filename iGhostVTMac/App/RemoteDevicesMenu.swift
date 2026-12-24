@@ -9,10 +9,9 @@ import AppKit
 /// an open menu that changes moves rows from under the pointer.
 @MainActor
 final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
-    private static let answerFreshness: TimeInterval = 5
-
     func menuNeedsUpdate(_ menu: NSMenu) {
-        askDevices()
+        // For the next time it opens.
+        NewTabDirectoryChoices.askRemoteDevices()
         menu.items = items()
     }
 
@@ -24,17 +23,6 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
         action _: UnsafeMutablePointer<Selector?>,
     ) -> Bool {
         false
-    }
-
-    /// For the next time the menu opens. Browses the network only once something is paired.
-    private func askDevices() {
-        let directory = RemoteHostDirectory.shared
-        directory.startIfPaired()
-        for host in directory.reachablePaired where directory.mismatchedVersion(of: host.id) == nil {
-            Task {
-                await RemoteSessionCatalog.shared.refresh(hostID: host.id, freshness: Self.answerFreshness)
-            }
-        }
     }
 
     private func items() -> [NSMenuItem] {

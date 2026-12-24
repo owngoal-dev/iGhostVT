@@ -38,8 +38,9 @@ enum AppWindows {
         return (controllers.filter { !isMinimized($0) } + controllers.filter(isMinimized)).map(\.tabManager)
     }
 
+    /// Whether the window is still on screen, so an alert in it would be seen.
     static func isFront(_ window: PlatformWindow) -> Bool {
-        window.isKeyWindow
+        window.isVisible
     }
 
     /// A popover is a window of its own; it stands for the one it hangs from.
@@ -68,7 +69,6 @@ enum AppWindows {
         guard TabWindowMove.canMove(tab, in: tabManager), let source = TabWindowMove.source(ofTab: tab.id) else {
             return
         }
-        AppLog.info(.tabs, "tab \(tab.id) moves to a new window, session \(TabManager.describeSession(of: tab))")
         TerminalWindowController(moving: source, origin: origin).open()
     }
 
