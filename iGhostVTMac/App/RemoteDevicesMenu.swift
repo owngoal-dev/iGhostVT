@@ -132,6 +132,7 @@ private final class ActionItem: NSMenuItem, NSMenuItemValidation {
     private let run: @MainActor () -> Void
     private let isOn: Bool
 
+    @MainActor
     init(_ title: String, _ image: String, isOn: Bool = true, run: @escaping @MainActor () -> Void) {
         self.run = run
         self.isOn = isOn
@@ -149,6 +150,7 @@ private final class ActionItem: NSMenuItem, NSMenuItemValidation {
         isOn
     }
 
+    @MainActor
     @objc private func perform(_: Any?) {
         run()
     }

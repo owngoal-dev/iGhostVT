@@ -5,6 +5,7 @@
 
 import AppKit
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// What the app was launched to open, until there is a window for it; nil from then on.
     private var urlsToOpen: [URL]? = []

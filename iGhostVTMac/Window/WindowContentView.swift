@@ -94,7 +94,7 @@ final class WindowContentView: NSView {
             size: stage.bounds.size,
             sidebarWidth: WindowInterfaceState.shownWidth(of: sidebarState),
             showsSidebar: sidebarState.showsSidebar,
-            isRightToLeft: isRightToLeft,
+            isRightToLeft: isMirrored,
         )
         sidebar.frame = layout.sidebar
         divider.place(at: layout.sidebarEdge, height: layout.sidebar.height)
@@ -103,7 +103,7 @@ final class WindowContentView: NSView {
         findDock.frame = layout.findDock
     }
 
-    private var isRightToLeft: Bool {
+    private var isMirrored: Bool {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
@@ -136,7 +136,7 @@ final class WindowContentView: NSView {
             self.strip.layoutSubtreeIfNeeded()
         }
         let width = sidebar.frame.width
-        let away = CGSize(width: isRightToLeft ? width : -width, height: 0)
+        let away = CGSize(width: isMirrored ? width : -width, height: 0)
         let back = CGSize(width: -away.width, height: 0)
         let moves: [ViewSlide.Move] = shown
             ? [sidebar, divider, panes].map { .init(view: $0, from: away) }

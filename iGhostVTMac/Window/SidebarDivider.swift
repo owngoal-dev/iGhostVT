@@ -34,16 +34,16 @@ final class SidebarDivider: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private var isRightToLeft: Bool {
+    private var isMirrored: Bool {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
     /// `x`: the sidebar's edge, in the superview.
     func place(at x: CGFloat, height: CGFloat) {
-        let left = isRightToLeft ? Self.reachOverTerminal : Self.reachOverSidebar
+        let left = isMirrored ? Self.reachOverTerminal : Self.reachOverSidebar
         frame = NSRect(x: x - left, y: 0, width: Self.reachOverSidebar + Self.reachOverTerminal, height: height)
         // On the sidebar's side of its edge.
-        line.frame = NSRect(x: isRightToLeft ? left : left - 1, y: 0, width: 1, height: height)
+        line.frame = NSRect(x: isMirrored ? left : left - 1, y: 0, width: 1, height: height)
     }
 
     override var isFlipped: Bool {
@@ -64,7 +64,7 @@ final class SidebarDivider: NSView {
     private var grips: [NSRect] {
         let bar = TabStripView.height
         let sidebarHalf = NSRect(
-            x: isRightToLeft ? Self.reachOverTerminal : 0,
+            x: isMirrored ? Self.reachOverTerminal : 0,
             y: 0,
             width: Self.reachOverSidebar,
             height: bar,
@@ -100,7 +100,7 @@ final class SidebarDivider: NSView {
         interface.sidebarWidth = scale * SidebarDividerRules.width(
             start: drag.width / scale,
             translation: (event.locationInWindow.x - drag.x) / scale,
-            isRightToLeft: isRightToLeft,
+            isRightToLeft: isMirrored,
         )
     }
 

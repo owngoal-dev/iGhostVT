@@ -19,7 +19,7 @@ enum TerminalDrop {
         PasteboardType(UTType.data.identifier),
     ] + promiseTypes
 
-    private static let promiseTypes = NSFilePromiseReceiver.readableDraggedTypes.map(PasteboardType.init)
+    private static let promiseTypes = NSFilePromiseReceiver.readableDraggedTypes.map { PasteboardType($0) }
     private static let promisedType = PasteboardType("com.apple.pasteboard.promised-file-content-type")
     private static let promisedName = PasteboardType("com.apple.pasteboard.promised-suggested-file-name")
 
