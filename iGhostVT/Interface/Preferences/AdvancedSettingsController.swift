@@ -46,7 +46,7 @@ final class AdvancedSettingsController: SettingsPageController {
     private var addresses: [String: AddressCell] = [:]
 
     /// Read by the daemon when it starts a shell; empty lets it pick.
-    private static let shellPathKey = "Shell.path"
+    private nonisolated static let shellPathKey = "Shell.path"
     /// Nil until the daemon has answered. Before that a path is not called custom, or the field would flash in.
     private var availableShells: [String]?
     private var isEditingShellPath = false
