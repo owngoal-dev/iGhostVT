@@ -75,6 +75,7 @@ import UIKit
             for view in [changeButton, glyph, names, note, chevron] {
                 row.addArrangedSubview(view)
             }
+            names.onLayout = { [weak self] in self?.setNeedsLayout() }
         }
 
         /// `onSelect`: what a tap on the row does, if anything. Nil `key` is the row that makes a custom one.
@@ -109,6 +110,18 @@ import UIKit
             chevron.isHidden = key == nil || onSelect == nil
         }
 
+        /// The line under the row starts where the name does, which the text size decides. The table counts from where
+        /// it would start the line itself, which is where the row does.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let isMirrored = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let start = isMirrored ? row.bounds.maxX - names.frame.maxX : names.frame.minX
+            let inset = UIEdgeInsets(top: 0, left: start, bottom: 0, right: 0)
+            if separatorInset != inset {
+                separatorInset = inset
+            }
+        }
+
         private static func sends(_ text: String) -> String {
             String(
                 format: NSLocalizedString("Sends “%@”", comment: "What a custom accessory key types"),
@@ -122,6 +135,9 @@ import UIKit
         var onSelect: (() -> Void)? {
             didSet { accessibilityTraits = onSelect == nil ? .staticText : .button }
         }
+
+        /// The row is laid out before the stack view in it has put the names in place.
+        var onLayout: (() -> Void)?
 
         private let name = StyledLabel(.body)
         private let detail = StyledLabel(.detail, color: .secondaryLabel)
@@ -153,6 +169,11 @@ import UIKit
             self.detail.text = detail
             self.detail.isHidden = detail == nil
             accessibilityLabel = [name, detail].compactMap(\.self).joined(separator: ", ")
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onLayout?()
         }
 
         override func accessibilityActivate() -> Bool {

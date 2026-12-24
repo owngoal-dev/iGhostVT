@@ -82,6 +82,7 @@ import UIKit
             navigationItem.rightBarButtonItem = add
 
             tableView.sectionHeaderTopPadding = 0
+            tableView.separatorInsetReference = .fromAutomaticInsets
             tableView.allowsSelectionDuringEditing = true
             for type in [
                 KeyBarPreviewCell.self,
