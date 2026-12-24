@@ -34,12 +34,24 @@ enum TerminalFontSize {
         return clamped(value)
     }
 
-    static var preferred: Float {
-        Float(base)
-    }
-
     static func size(offset: Int) -> Float {
         Float(clamped(base + offset))
+    }
+
+    #if os(macOS)
+        /// Sizes are kept, and shown in Settings, in the points of the Catalyst app, which macOS drew at 77%.
+        private static let drawnScale: Float = 0.77
+    #else
+        private static let drawnScale: Float = 1
+    #endif
+
+    /// What Ghostty is told for a kept size.
+    static func drawn(_ size: Float) -> Float {
+        max(size * drawnScale, Float(range.lowerBound))
+    }
+
+    static func kept(_ drawn: Float) -> Float {
+        drawn / drawnScale
     }
 
     private static func clamped(_ value: Int) -> Int {

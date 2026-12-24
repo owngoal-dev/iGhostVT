@@ -18,7 +18,7 @@ enum GhosttyAppConfiguration {
 
     static var terminal: TerminalConfiguration {
         TerminalConfiguration { builder in
-            builder.withFontSize(TerminalFontSize.preferred)
+            builder.withFontSize(TerminalFontSize.drawn(TerminalFontSize.size(offset: 0)))
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
             #if os(macOS) || targetEnvironment(macCatalyst)

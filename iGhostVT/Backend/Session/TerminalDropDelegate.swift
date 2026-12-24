@@ -3,34 +3,25 @@
 //  iGhostVT
 //
 
+import Foundation
 import GhosttyTerminal
 #if os(iOS) && !targetEnvironment(macCatalyst)
     import ImageIO
 #endif
-import UIKit
 import UniformTypeIdentifiers
 
 /// Resolves dropped items (and remote file pastes) into shell-escaped paths or raw text,
-/// using in-place paths on Catalyst and staged copies on iOS, where an image tools may not read, such as a HEIC photo, becomes a PNG.
+/// using in-place paths on the Mac and staged copies on iOS, where an image tools may not read, such as a HEIC photo, becomes a PNG.
 @MainActor
-final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
-    private weak var terminal: LockableTerminalView?
+final class TerminalDropDelegate: NSObject {
+    fileprivate weak var terminal: LockableTerminalView?
 
     init(terminal: LockableTerminalView) {
         self.terminal = terminal
     }
 
-    func dropInteraction(_: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        session.items.contains { Payload(provider: $0.itemProvider) != nil }
-    }
-
-    func dropInteraction(_: UIDropInteraction, sessionDidUpdate _: UIDropSession) -> UIDropProposal {
-        UIDropProposal(operation: .copy)
-    }
-
-    func dropInteraction(_: UIDropInteraction, performDrop session: UIDropSession) {
-        guard let terminal else { return }
-        Self.deliver(session.items.map(\.itemProvider), to: terminal)
+    static func accepts(_ provider: NSItemProvider) -> Bool {
+        Payload(provider: provider) != nil
     }
 
     static func deliver(_ providers: [NSItemProvider], to terminal: LockableTerminalView) {
@@ -70,18 +61,6 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
             AppLog.info(.drop, "drop pasting \(resolved.count) of \(payloads.count) item(s)")
             terminal.pasteWithProtection(text: text + trailer)
             terminal.onDroppedPaths?(resolved.compactMap(\.path))
-        }
-    }
-
-    /// Checks pasteboard metadata only (no content read, so no paste prompt) for files/images needing remote upload.
-    static func pasteNeedsUpload(_ pasteboard: UIPasteboard = .general) -> Bool {
-        if pasteboard.contains(pasteboardTypes: [UTType.fileURL.identifier]) || pasteboard.hasImages {
-            return true
-        }
-        guard !pasteboard.hasStrings, !pasteboard.hasURLs else { return false }
-        return pasteboard.types.contains { identifier in
-            guard let type = UTType(identifier), !type.isDynamic else { return false }
-            return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
         }
     }
 
@@ -412,3 +391,34 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
         path.unicodeScalars.contains { $0.value < 0x20 || (0x7F ... 0x9F).contains($0.value) }
     }
 }
+
+#if os(iOS)
+    extension TerminalDropDelegate: UIDropInteractionDelegate {
+        func dropInteraction(_: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+            session.items.contains { Self.accepts($0.itemProvider) }
+        }
+
+        func dropInteraction(_: UIDropInteraction, sessionDidUpdate _: UIDropSession) -> UIDropProposal {
+            UIDropProposal(operation: .copy)
+        }
+
+        func dropInteraction(_: UIDropInteraction, performDrop session: UIDropSession) {
+            guard let terminal else { return }
+            Self.deliver(session.items.map(\.itemProvider), to: terminal)
+        }
+    }
+
+    extension TerminalDropDelegate {
+        /// Checks pasteboard metadata only (no content read, so no paste prompt) for files/images needing remote upload.
+        static func pasteNeedsUpload(_ pasteboard: UIPasteboard = .general) -> Bool {
+            if pasteboard.contains(pasteboardTypes: [UTType.fileURL.identifier]) || pasteboard.hasImages {
+                return true
+            }
+            guard !pasteboard.hasStrings, !pasteboard.hasURLs else { return false }
+            return pasteboard.types.contains { identifier in
+                guard let type = UTType(identifier), !type.isDynamic else { return false }
+                return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
+            }
+        }
+    }
+#endif

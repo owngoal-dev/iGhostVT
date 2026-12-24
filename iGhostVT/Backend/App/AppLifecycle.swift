@@ -3,12 +3,15 @@
 //  iGhostVT
 //
 
+import Combine
 import Foundation
 import GhosttyTerminal
 
 /// What the app does as it starts and as it quits, whichever `AppDelegate` it has.
 @MainActor
 enum AppLifecycle {
+    private static var colorObservations: Set<AnyCancellable> = []
+
     static func didLaunch() {
         // Start first so subsequent startup logs enter this launch's journal file.
         AppLog.start()
@@ -39,6 +42,21 @@ enum AppLifecycle {
             HostSessionWatcher.shared.start()
             ShortcutBridge.observeShowRequests()
         }
+        followColorSettings()
+    }
+
+    private static func followColorSettings() {
+        UserDefaults.observeChanges({ AppearancePreference.current }) { _ in
+            AppearancePreference.applyToWindows()
+        }
+        .store(in: &colorObservations)
+        UserDefaults.observeChanges({ GhosttyAppConfiguration.customConfiguration }) { _ in
+            InterfaceAccent.applyToWindows()
+        }
+        .store(in: &colorObservations)
+        AppTheme.shared.didChange
+            .sink { InterfaceAccent.applyToWindows() }
+            .store(in: &colorObservations)
     }
 
     static func willTerminate() {

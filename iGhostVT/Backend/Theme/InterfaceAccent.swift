@@ -3,9 +3,8 @@
 //  iGhostVT
 //
 
+import Foundation
 import GhosttyTheme
-import SwiftUI
-import UIKit
 
 /// Derives the UI accent color from the active terminal theme's blue slot (12 dark / 4 light, darkened for contrast).
 enum InterfaceAccent {
@@ -39,7 +38,10 @@ enum InterfaceAccent {
             self.init(hexValue: value)
         }
 
-        init(_ color: UIColor) {
+        init(_ color: PlatformColor) {
+            #if os(macOS)
+                let color = color.usingColorSpace(.sRGB) ?? color
+            #endif
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
             color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
             self.init(red: red, green: green, blue: blue)
@@ -64,8 +66,8 @@ enum InterfaceAccent {
             RGB(red: red * factor, green: green * factor, blue: blue * factor)
         }
 
-        var uiColor: UIColor {
-            UIColor(red: red, green: green, blue: blue, alpha: 1)
+        var color: PlatformColor {
+            PlatformColor(rgb: self)
         }
     }
 
@@ -127,68 +129,59 @@ enum InterfaceAccent {
             return cached.pair
         }
         let entries = GhosttyAppConfiguration.customEntries(in: custom)
-        let fallback = UIColor(named: "AccentColor") ?? .systemBlue
         let pair = Pair(
-            light: derive(from: theme.lightDefinition, custom: entries)
-                ?? RGB(fallback.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))),
-            dark: derive(from: theme.darkDefinition, custom: entries)
-                ?? RGB(fallback.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))),
+            light: derive(from: theme.lightDefinition, custom: entries) ?? catalogAccent(isDark: false),
+            dark: derive(from: theme.darkDefinition, custom: entries) ?? catalogAccent(isDark: true),
         )
         cached = (theme.selection, custom, pair)
         return pair
     }
 
     @MainActor
+    private static func catalogAccent(isDark: Bool) -> RGB {
+        let accent = PlatformColor(named: "AccentColor") ?? .systemBlue
+        #if os(macOS)
+            var resolved = RGB(accent)
+            NSAppearance(named: isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                resolved = RGB(accent)
+            }
+            return resolved
+        #else
+            return RGB(accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)))
+        #endif
+    }
+
+    @MainActor
     private static var cached: (selection: AppTheme.Selection, custom: String, pair: Pair)?
 
-    /// Provider must be `@Sendable` (nonisolated): SwiftUI resolves dynamic colors on its off-main renderer thread and traps under Swift 6 isolation checks otherwise.
     @MainActor
-    static var uiColor: UIColor {
-        let light = current.light.uiColor
-        let dark = current.dark.uiColor
-        return UIColor { @Sendable traits in
-            traits.userInterfaceStyle == .dark ? dark : light
-        }
+    static var color: PlatformColor {
+        .dynamic(light: current.light.color, dark: current.dark.color)
     }
 
+    /// Windows already open. A new one calls this for itself.
     @MainActor
     static func applyToWindows() {
-        #if os(macOS) || targetEnvironment(macCatalyst)
-            CatalystAccentColor.update(current)
+        #if os(macOS)
+            MacAccentColor.update(current)
+        #else
+            #if targetEnvironment(macCatalyst)
+                CatalystAccentColor.update(current)
+            #endif
+            let tint = color
+            for window in UIApplication.shared.connectedWindows {
+                window.tintColor = tint
+            }
         #endif
-        let tint = uiColor
-        for window in UIApplication.shared.connectedWindows {
-            window.tintColor = tint
-        }
     }
 }
 
-/// SwiftUI's half: the tint and the accent colour every view under a
-/// hosting controller's root reads (`Color.accentColor` included), and the
-/// windows' UIKit tint kept in step as the theme or the user's lines change.
-private struct InterfaceAccentModifier: ViewModifier {
-    @ObservedObject private var theme = AppTheme.shared
-    @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
-
-    func body(content: Content) -> some View {
-        let color = Color(uiColor: InterfaceAccent.uiColor)
-        content
-            .accentColor(color)
-            .tint(color)
-            .onAppear(perform: InterfaceAccent.applyToWindows)
-            .onChange(of: theme.selection) { _ in
-                InterfaceAccent.applyToWindows()
-            }
-            .onChange(of: customConfiguration) { _ in
-                InterfaceAccent.applyToWindows()
-            }
-    }
-}
-
-extension View {
-    /// Tints everything under this view with the theme's accent; goes at
-    /// the root of every hosting controller, beside `interfaceTextSize()`.
-    func interfaceAccent() -> some View {
-        modifier(InterfaceAccentModifier())
+extension PlatformColor {
+    convenience init(rgb: InterfaceAccent.RGB) {
+        #if os(macOS)
+            self.init(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+        #else
+            self.init(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+        #endif
     }
 }

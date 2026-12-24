@@ -1,5 +1,5 @@
 import Combine
-import UIKit
+import Foundation
 
 /// Coordinates batch self-updates across paired Macs, surviving sheet dismissal.
 @MainActor
@@ -59,7 +59,7 @@ final class HostUpdateBatch: ObservableObject {
     /// Checks each host not already busy, then asks once to install on
     /// every one that has an update. Nothing while another check, or its
     /// confirmation, is still up.
-    func update(_ hostIDs: [String], in window: UIWindow?) {
+    func update(_ hostIDs: [String], in window: PlatformWindow?) {
         let hostIDs = hostIDs.filter { phases[$0]?.isBusy != true }
         guard !hostIDs.isEmpty, !isAsking else { return }
         asking += 1
@@ -183,7 +183,7 @@ final class HostUpdateBatch: ObservableObject {
         return nil
     }
 
-    private func confirm(_ found: [Found], in window: UIWindow?, ask: Int) {
+    private func confirm(_ found: [Found], in window: PlatformWindow?, ask: Int) {
         let versions = Set(found.map(\.version))
         let content: AlertContent
         if found.count == 1, let only = found.first {

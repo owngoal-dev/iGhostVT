@@ -1,4 +1,4 @@
-import UIKit
+import Foundation
 
 /// Holds an iOS background task while backgrounded with open remote tabs so brief app switches do not drop links.
 @MainActor

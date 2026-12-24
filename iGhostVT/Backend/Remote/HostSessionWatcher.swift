@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 @preconcurrency import XPC
 
 /// Keeps host windows synchronized with sessions opened, taken, or released by remote clients via `watchSessions`.
@@ -17,7 +16,7 @@ final class HostSessionWatcher {
     func start() {
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
+            forName: AppActivity.didBecomeActive,
             object: nil,
             queue: .main,
         ) { _ in

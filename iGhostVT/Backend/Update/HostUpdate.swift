@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 import XPC
 
 /// One-shot `hostUpdate` client and status polling helper.
@@ -99,7 +99,7 @@ final class HostUpdateFlow {
 
     private let endpoint: DaemonEndpoint
     private let hostName: String?
-    private weak var window: UIWindow?
+    private weak var window: PlatformWindow?
     private let unsupported: ((String?) -> Void)?
     private let finished: () -> Void
     private var alert: AlertViewController?
@@ -109,7 +109,7 @@ final class HostUpdateFlow {
 
     static func run(
         endpoint: DaemonEndpoint,
-        in window: UIWindow?,
+        in window: PlatformWindow?,
         unsupported: ((String?) -> Void)? = nil,
         finished: @escaping () -> Void = {},
     ) {
@@ -142,7 +142,7 @@ final class HostUpdateFlow {
     private init(
         endpoint: DaemonEndpoint,
         hostName: String?,
-        window: UIWindow?,
+        window: PlatformWindow?,
         unsupported: ((String?) -> Void)?,
         finished: @escaping () -> Void,
     ) {
