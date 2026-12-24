@@ -95,8 +95,10 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
     }
 
     override func keyDown(with event: NSEvent) {
-        // AppKit asks nobody about a key equivalent without ⌘ or ⌃.
-        if !event.modifierFlags.isDisjoint(with: [.option, .function]), takeAppShortcut(event) {
+        // AppKit asks nobody about a key equivalent without ⌘ or ⌃. With ⇧ alone only a key like Return can be one.
+        if !event.modifierFlags.isDisjoint(with: [.option, .function]) || KeyShortcuts.shortcut(for: event) != nil,
+           takeAppShortcut(event)
+        {
             return
         }
         pressedKeys.insert(event.keyCode)
