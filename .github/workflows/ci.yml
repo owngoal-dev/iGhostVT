@@ -339,6 +339,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # The native app that is to replace the Catalyst one is only compiled for
+      # now. After the upload, since its dSYM lands beside the helpers'.
+      - name: Compile the AppKit app
+        run: make mac-build
+
   package-ipa:
     if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'ipa')
     runs-on: ${{ github.event.inputs.runner_ipa || 'xcode-27' }}
