@@ -238,7 +238,7 @@ extension NSWindow {
     }
 }
 
-/// Takes every click and scroll meant for what it covers.
+/// Takes every click, scroll and drop meant for what it covers.
 final class AlertBackdropView: NSView {
     var onLeavingWindow: () -> Void = {}
 
@@ -251,6 +251,9 @@ final class AlertBackdropView: NSView {
             options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
             owner: self,
         ))
+        // A drag goes to the frontmost view registered for it, not the frontmost view: turned down here, it stays off
+        // the terminal.
+        registerForDraggedTypes(TerminalDrop.types)
     }
 
     @available(*, unavailable)

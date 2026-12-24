@@ -11,6 +11,7 @@ enum SettingsWindow {
 
     /// Opens the window, or brings the open one forward, showing `pane` when one is named, the last one shown otherwise.
     static func open(showing pane: SettingsPane?) {
+        let isNew = controller == nil
         let controller = controller ?? SettingsWindowController { self.controller = nil }
         self.controller = controller
         if let pane {
@@ -21,6 +22,10 @@ enum SettingsWindow {
             window.deminiaturize(nil)
         }
         window.makeKeyAndOrderFront(nil)
+        if isNew {
+            // AppKit starts out in the first field there is, the device's name selected for the next key to replace.
+            window.makeFirstResponder(nil)
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
