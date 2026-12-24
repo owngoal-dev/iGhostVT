@@ -113,6 +113,8 @@ struct RootView: View {
 
     private var terminalColumn: some View {
         panes
+            // The keyboard reports its final frame up front: resize the grid once, not at every height of the slide.
+            .animation(nil, value: keyboard.overlap)
             // UIKit moves a docked keyboard; animating the bottom gap away as well would resize the grid twice.
             .animation(nil, value: isRegularWidth && keyboard.isVisible)
             .overlay {
