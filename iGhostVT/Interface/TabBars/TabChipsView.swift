@@ -223,7 +223,9 @@ final class TabChipsView: UIView {
         for tab in tabs {
             chips[tab.id]?.setActive(tab.id == tabManager.activeTabID, isAlone: tabs.count == 1)
         }
-        let showsAnother = !arriving.isEmpty || !leaving.isEmpty || shownActiveID != tabManager.activeTabID
+        // Not for a tab that only left: a strip scrolled along to close several would jump back after each.
+        let showsAnother = !arriving.isEmpty || shownActiveID != tabManager.activeTabID
+            || contentLength <= visibleLength
         shownActiveID = tabManager.activeTabID
 
         // The tab ended under the finger.
