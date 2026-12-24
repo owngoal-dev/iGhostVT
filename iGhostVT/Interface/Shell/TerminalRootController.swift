@@ -35,8 +35,6 @@ final class TerminalRootController: UIViewController {
     private var controlInsets = WindowControlInsets()
     /// Set while the window turns, folds or is resized: size class, size and safe area do not change together.
     private var isInTransition = false
-    /// How the next layout pass moves what is around the terminals, for a change that waits for one.
-    private var pendingSpring: DS.Spring?
 
     private var sidebarState: SidebarState
     /// The width under the finger, stored only when it lifts.
@@ -76,6 +74,8 @@ final class TerminalRootController: UIViewController {
         super.viewDidLoad()
         for view in [paneHost, noTabs, findDock, bottomBar, topStrip, sideStrip] {
             self.view.addSubview(view)
+            // VoiceOver reads each part through before the next, rather than across the window line by line.
+            view.shouldGroupAccessibilityChildren = true
         }
         noTabs.isHidden = true
         topStrip.isHidden = true
@@ -87,20 +87,12 @@ final class TerminalRootController: UIViewController {
         tabsDidChange(nil)
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        focus.restore()
-    }
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         paneHost.frame = view.bounds
-        if let window = view.window {
-            attach(to: window)
-        }
-        let spring = pendingSpring
-        pendingSpring = nil
-        layoutPanes(spring)
+        guard let window = view.window else { return }
+        attach(to: window)
+        layoutPanes()
     }
 
     /// A full-screen page takes this view off the window for a while; the window it belongs to stays the same.
@@ -108,7 +100,7 @@ final class TerminalRootController: UIViewController {
         guard keyboard.window !== window else { return }
         keyboard.window = window
         prompts = WindowPrompts(tabManager: tabManager, window: window) { [weak self] in
-            self?.focus.alertsDidClose()
+            self?.focus.keyboardMayReturn()
         }
     }
 
@@ -157,16 +149,13 @@ final class TerminalRootController: UIViewController {
             interface.keyboardVisibleBeforeSwitcher = keyboard.cover.isVisible
             tabManager.capturePreviews()
         }
-        interface.didHideSwitcher = { [weak self] in
-            guard let self else { return }
-            focus.restoreAfterTabSwitch(keyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
-        }
+        interface.didHideSwitcher = { [weak self] in self?.focus.overviewDidClose() }
         keyboard.onChange = { [weak self] animated in self?.layoutPanes(animated ? .keyboard : nil) }
 
         tabManager.didChange
             .sink { [weak self] motion in self?.tabsDidChange(motion) }
             .store(in: &cancellables)
-        // Published before they are stored: these three go by the value they are sent.
+        // Published before they are stored: all three go by the value they are sent.
         tabManager.$closeRequest
             .sink { [weak self] request in
                 self?.panes.values.forEach { $0.isAwaitingClose = $0.tab === request }
@@ -191,15 +180,17 @@ final class TerminalRootController: UIViewController {
             .sink { [weak self] _ in self?.focus.restore() }
             .store(in: &cancellables)
 
-        for (name, isActive) in [
-            (UIScene.willEnterForegroundNotification, false),
-            (UIScene.didActivateNotification, true),
+        for name in [
+            UIScene.willDeactivateNotification,
+            UIScene.willEnterForegroundNotification,
+            UIScene.didActivateNotification,
         ] {
             NotificationCenter.default.publisher(for: name)
                 .sink { [weak self] notification in
-                    guard let self, let scene = view.window?.windowScene, notification.object as? UIScene === scene
+                    guard let self, let scene = interface.window?.windowScene,
+                          notification.object as? UIScene === scene
                     else { return }
-                    returned(isActive: isActive)
+                    sceneDidChange(name)
                 }
                 .store(in: &cancellables)
         }
@@ -209,13 +200,18 @@ final class TerminalRootController: UIViewController {
             .store(in: &cancellables)
     }
 
-    /// Nothing is measured or resized in the background, where the system turns the window for its snapshots.
-    private func returned(isActive: Bool) {
+    private func sceneDidChange(_ notification: Notification.Name) {
+        guard notification != UIScene.willDeactivateNotification else {
+            if !focus.isCovered() {
+                focus.keyboardWillBeTaken()
+            }
+            return
+        }
+        // Nothing was measured or resized in the background, where the system turns the window for its snapshots.
         keyboard.remeasure()
         view.setNeedsLayout()
-        // The system took the keyboard away when the window left.
-        if isActive {
-            focus.restore()
+        if notification == UIScene.didActivateNotification {
+            focus.keyboardMayReturn()
         }
     }
 
@@ -231,11 +227,7 @@ final class TerminalRootController: UIViewController {
     /// A new tab is shown first, then given the keyboard, and only then is the old one hidden or removed: the keyboard
     /// passes from one terminal to the other without going down.
     private func tabsDidChange(_ motion: TabMotion?) {
-        let keyboardWasVisible = if interface.showsSwitcher {
-            interface.keyboardVisibleBeforeSwitcher
-        } else {
-            focus.isOwedFocusAfterAlert ?? keyboard.cover.isVisible
-        }
+        let keyboardWasVisible = focus.keyboardBeforeTabSwitch
         let spring = motion.map { $0 == .structure ? DS.Spring.structure : .smooth }
         let mounted = tabManager.tabs.filter { panes[$0.id] == nil }.map(mountPane(for:))
         let previous = frontPane
@@ -288,12 +280,11 @@ final class TerminalRootController: UIViewController {
         return pane
     }
 
-    /// Only a new pane fades in, over the one it replaces rather than through it: two terminals drawing at once hold
+    /// Only a new pane fades in, and the one it replaces is gone at once: two terminals drawing at the same time hold
     /// twice the memory.
     private func show(_ pane: TerminalPaneView?, fading spring: DS.Spring?) {
         guard let pane else { return }
         pane.setFront(true)
-        paneHost.bringSubviewToFront(pane)
         guard let spring, layout != nil else { return }
         pane.alpha = 0
         DS.animate(spring) { pane.alpha = 1 }
@@ -379,17 +370,12 @@ final class TerminalRootController: UIViewController {
             .sink { [weak self] isPresented in
                 guard let self, isPresented != isFinding else { return }
                 isFinding = isPresented
-                // Opening it brings the keyboard too, in this same turn: one size for both.
-                setNeedsLayout(.snappy)
+                // Not at once: opening it brings the keyboard too, and one size does for both.
+                view.setNeedsLayout()
             }
     }
 
     // MARK: - Layout
-
-    private func setNeedsLayout(_ spring: DS.Spring) {
-        pendingSpring = spring
-        view.setNeedsLayout()
-    }
 
     /// Reads the window in this one place, for `PaneLayout` to work everything out from.
     private func currentInput(of window: UIWindow) -> PaneLayout.Input {
@@ -421,7 +407,9 @@ final class TerminalRootController: UIViewController {
     /// Terminals take their final size at once; `spring` moves what is around them. Without one, that follows whatever
     /// animation this is called in.
     private func layoutPanes(_ spring: DS.Spring? = nil) {
-        guard let window = view.window, !isInTransition else { return }
+        guard !isInTransition else { return }
+        // Under a full-screen page this waits until the view is back in its window.
+        guard let window = view.window else { return view.setNeedsLayout() }
         if layout != nil, window.windowScene?.activationState == .background {
             return
         }
@@ -443,7 +431,7 @@ final class TerminalRootController: UIViewController {
             noTabs.showsCredit = input.isRegular
             noTabs.layoutIfNeeded()
             swapBars(for: layout)
-            prepareSidebar(for: layout)
+            prepareSidebar(for: layout, input)
         }
         if let spring, !isFirst {
             DS.animate(spring) {
@@ -486,6 +474,7 @@ final class TerminalRootController: UIViewController {
             bottomBar.alpha = isCovered ? 0 : 1
             bottomBar.isUserInteractionEnabled = !isCovered
             bottomBar.accessibilityElementsHidden = isCovered
+            bottomBar.layoutIfNeeded()
         case .topStrip:
             topStrip.frame = layout.tabBar
             topStrip.leadingInset = layout.sidebar == nil ? controlInsets.leading : 0
@@ -495,15 +484,8 @@ final class TerminalRootController: UIViewController {
             sideStrip.bottomInset = layout.sideStripBottomInset
             sideStrip.layoutIfNeeded()
         }
+        findDock.layoutIfNeeded()
         placeSidebar(layout, input)
-        view.accessibilityElements = accessibilityOrder(for: layout)
-    }
-
-    /// The sidebar, the tabs, the terminal: the order they are read in is not the one they lie in.
-    private func accessibilityOrder(for layout: PaneLayout) -> [Any] {
-        let sidebarParts: [UIView?] = layout.sidebar == nil ? [] : [sidebar, divider?.handle]
-        let bars: [UIView] = [topStrip, sideStrip].filter { !$0.isHidden }
-        return sidebarParts.compactMap(\.self) + bars + [noTabs, paneHost, findDock, bottomBar].filter { !$0.isHidden }
     }
 
     // MARK: - Sidebar
@@ -515,11 +497,12 @@ final class TerminalRootController: UIViewController {
     }
 
     /// Puts a sidebar about to open outside the window, past the notch of a phone on its side.
-    private func prepareSidebar(for layout: PaneLayout) {
+    private func prepareSidebar(for layout: PaneLayout, _ input: PaneLayout.Input) {
         guard let frame = layout.sidebar else { return }
         let sidebar = sidebar ?? makeSidebar()
         guard sidebar.isHidden else { return }
         sidebar.frame = closedSidebarFrame(width: frame.width)
+        sidebar.insets = sidebarInsets(layout, input)
         sidebar.isHidden = false
         sidebar.layoutIfNeeded()
     }
@@ -532,14 +515,7 @@ final class TerminalRootController: UIViewController {
             return
         }
         sidebar.frame = frame
-        sidebar.insets = SidebarListView.Insets(
-            top: input.safeTop,
-            leading: controlInsets.leading,
-            safeBottom: layout.sidebarSafeBottom,
-            bottomGap: layout.sidebarBottomGap,
-            footerLift: layout.sidebarFooterLift,
-            listCover: layout.sidebarListCover,
-        )
+        sidebar.insets = sidebarInsets(layout, input)
         sidebar.layoutIfNeeded()
         let line = input.isRightToLeft ? frame.minX : frame.maxX
         divider?.handle.isHidden = false
@@ -548,6 +524,17 @@ final class TerminalRootController: UIViewController {
             y: 0,
             width: SidebarDivider.Handle.width,
             height: frame.height,
+        )
+    }
+
+    private func sidebarInsets(_ layout: PaneLayout, _ input: PaneLayout.Input) -> SidebarListView.Insets {
+        SidebarListView.Insets(
+            top: input.safeTop,
+            leading: controlInsets.leading,
+            safeBottom: layout.sidebarSafeBottom,
+            bottomGap: layout.sidebarBottomGap,
+            footerLift: layout.sidebarFooterLift,
+            listCover: layout.sidebarListCover,
         )
     }
 
@@ -569,6 +556,7 @@ final class TerminalRootController: UIViewController {
     private func makeSidebar() -> SidebarListView {
         let sidebar = SidebarListView(tabManager: tabManager, interface: interface)
         sidebar.isHidden = true
+        sidebar.shouldGroupAccessibilityChildren = true
         sidebar.backgroundColor = AppTheme.shared.backgroundColor
         view.insertSubview(sidebar, aboveSubview: sideStrip)
         self.sidebar = sidebar
@@ -598,6 +586,7 @@ final class TerminalRootController: UIViewController {
     private func settingsRequested(_ isShown: Bool) {
         if isShown {
             guard settings == nil else { return }
+            focus.keyboardWillBeTaken()
             let controller = SettingsController { [weak self] in self?.settingsDidClose() }
             settings = controller
             presentSettings(controller, until: CFAbsoluteTimeGetCurrent() + Self.presentationLimit)
@@ -631,7 +620,7 @@ final class TerminalRootController: UIViewController {
     private func settingsDidClose() {
         settings = nil
         interface.showsSettingsSheet = false
-        focus.restore()
+        focus.keyboardMayReturn()
     }
 
     /// Alerts are presented from here when nothing else is up, which is the only time they take the keyboard from a
@@ -642,7 +631,7 @@ final class TerminalRootController: UIViewController {
         completion: (() -> Void)? = nil,
     ) {
         if viewControllerToPresent is AlertViewController {
-            focus.alertWillShow()
+            focus.keyboardWillBeTaken()
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
@@ -652,7 +641,7 @@ final class TerminalRootController: UIViewController {
         guard let window = view.window, prompts?.isShowing != true, !AlertViewController.isShowing(in: window) else {
             return
         }
-        focus.alertsDidClose()
+        focus.keyboardMayReturn()
     }
 
     // MARK: - Checks

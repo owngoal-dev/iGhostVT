@@ -13,12 +13,13 @@ final class FocusCoordinator {
     private let tabManager: TabManager
     private let interface: WindowInterfaceState
     private let isKeyboardVisible: () -> Bool
-    private let isCovered: () -> Bool
+    /// Settings or the tab overview is over the terminals, or on its way there.
+    let isCovered: () -> Bool
 
-    /// Whether the terminal is owed the keyboard once the alert on screen is gone. Nil while there is no alert.
-    private(set) var isOwedFocusAfterAlert: Bool?
+    /// Whether the terminal gets the keyboard once an alert, Settings or another app is out of the way. Nil while nothing
+    /// has taken it. A window that has not been in front yet is to come up with the keyboard.
+    private var isOwedKeyboard: Bool? = true
 
-    /// `isCovered`: Settings or the tab overview is over the terminals, or on its way there.
     init(
         tabManager: TabManager,
         interface: WindowInterfaceState,
@@ -77,25 +78,42 @@ final class FocusCoordinator {
         return tab.terminalView
     }
 
-    // MARK: - Alerts
+    // MARK: - Interruptions
 
-    /// Before the alert takes the keyboard. One that takes another's place changes nothing.
-    func alertWillShow() {
-        guard isOwedFocusAfterAlert == nil else { return }
-        guard let tab = tabManager.activeTab, tab.hasTerminalFocus else {
-            isOwedFocusAfterAlert = false
+    /// Before an alert or Settings comes up, or the window leaves the front. Of several in a row the first one counts:
+    /// by the next the terminal has lost the keyboard already.
+    func keyboardWillBeTaken() {
+        guard isOwedKeyboard == nil else { return }
+        guard let tab = tabManager.activeTab, tab.hasTerminalFocus || tab.search.isEditing else {
+            isOwedKeyboard = false
             return
         }
         // From iOS 27 the keys can be put away with the terminal still focused; focusing it again would raise them.
-        isOwedFocusAfterAlert = isKeyboardVisible() || tab.isKeyboardLocked || GCKeyboard.coalesced != nil
+        isOwedKeyboard = isKeyboardVisible() || tab.isKeyboardLocked || GCKeyboard.coalesced != nil
     }
 
-    /// The last alert is gone: the keyboard is as it was before the first.
-    func alertsDidClose() {
-        guard let isOwed = isOwedFocusAfterAlert else { return }
-        isOwedFocusAfterAlert = nil
+    /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
+    /// stays down.
+    func keyboardMayReturn() {
+        guard let isOwed = isOwedKeyboard, !isCovered(),
+              interface.window.map(AlertViewController.isShowing(in:)) != true
+        else { return }
+        isOwedKeyboard = nil
         if isOwed {
             restore()
         }
+    }
+
+    /// The tab overview keeps its own note of the keyboard.
+    func overviewDidClose() {
+        isOwedKeyboard = nil
+        restoreAfterTabSwitch(keyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
+    }
+
+    /// The software keyboard as a switch of tabs should find it, whatever covers the terminals just now.
+    var keyboardBeforeTabSwitch: Bool {
+        interface.showsSwitcher
+            ? interface.keyboardVisibleBeforeSwitcher
+            : isOwedKeyboard ?? isKeyboardVisible()
     }
 }
