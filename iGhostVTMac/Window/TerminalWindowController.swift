@@ -48,6 +48,7 @@ final class TerminalWindowController: NSWindowController {
         shouldCascadeWindows = false
         window.delegate = self
         // Sized first: a terminal that enters a window builds its grid for the size it has.
+        place(window, besides: AppWindows.controllers.first?.window)
         content.frame = NSRect(origin: .zero, size: window.frame.size)
         window.contentView = content
         prompts = WindowPrompts(tabManager: tabManager, window: window) { [weak self] in
@@ -66,9 +67,7 @@ final class TerminalWindowController: NSWindowController {
 
     func open() {
         guard let window = window as? TerminalWindow else { return }
-        let front = AppWindows.controllers.first?.window
         AppWindows.add(self)
-        place(window, besides: front)
         window.placeButtons()
         window.makeKeyAndOrderFront(nil)
         WindowTranslucency.apply(to: window)
@@ -210,6 +209,11 @@ extension TerminalWindowController: NSWindowDelegate {
 
     func windowDidDeminiaturize(_: Notification) {
         noteActive()
+    }
+
+    /// The window can be key again before its sheet is off it.
+    func windowDidEndSheet(_: Notification) {
+        focus.update()
     }
 
     func windowDidResize(_: Notification) {
