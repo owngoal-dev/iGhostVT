@@ -47,6 +47,8 @@ final class TerminalWindowController: NSWindowController {
         super.init(window: window)
         shouldCascadeWindows = false
         window.delegate = self
+        // Sized first: a terminal that enters a window builds its grid for the size it has.
+        content.frame = NSRect(origin: .zero, size: window.frame.size)
         window.contentView = content
         prompts = WindowPrompts(tabManager: tabManager, window: window) { [weak self] in
             self?.focus.update()

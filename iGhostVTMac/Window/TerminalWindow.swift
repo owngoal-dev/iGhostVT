@@ -33,7 +33,6 @@ final class TerminalWindow: NSWindow {
         isReleasedWhenClosed = false
         // Or a press on a tab, in the title bar's band, would move the window. The bare chrome moves it by itself.
         isMovable = false
-        acceptsMouseMovedEvents = true
     }
 
     /// In the middle of the tab strip. AppKit puts them back whenever it lays the title bar out.
