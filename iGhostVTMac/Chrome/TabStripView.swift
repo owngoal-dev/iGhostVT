@@ -245,10 +245,20 @@ private final class ActiveTabTitleView: NSView {
         return words.contains(convert(point, from: superview)) ? self : nil
     }
 
-    override func mouseDown(with _: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+    }
 
-    override func menu(for _: NSEvent) -> NSMenu? {
-        tab.map { TabMenu.menu(for: $0, in: tabManager, interface: interface) }
+    /// Made when it is asked for, so it is about the tab of that moment.
+    override var menu: NSMenu? {
+        get { tab.map { TabMenu.menu(for: $0, in: tabManager, interface: interface) } }
+        set { super.menu = newValue }
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        menu?.popUp(positioning: nil, at: NSPoint(x: title.frame.minX, y: bounds.minY), in: self) ?? false
     }
 
     override func accessibilityLabel() -> String? {
