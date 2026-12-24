@@ -122,6 +122,10 @@ enum PromptAlerts {
         )
         // Window close dismisses without an answer; clear the slot instead of running Quit.
         alert.onDismissUnanswered = finish
+        #if os(macOS)
+            // Nor on Escape.
+            alert.cancelAction = nil
+        #endif
         return alert
     }
 

@@ -36,6 +36,9 @@ final class AlertViewController: NSViewController {
     /// defaults to the last `.normal` action.
     var onDismissUnanswered: (() -> Void)?
 
+    /// What Escape and ⌘. press: also the last `.normal` action. Without one they do nothing.
+    var cancelAction: AlertAction?
+
     convenience init(title: String.LocalizationValue, message: String.LocalizationValue, actions: [AlertAction]) {
         self.init(
             content: Content(title: String(localized: title), message: String(localized: message)),
@@ -46,7 +49,8 @@ final class AlertViewController: NSViewController {
     init(content: Content, actions: [AlertAction]) {
         self.content = content
         self.actions = actions
-        onDismissUnanswered = actions.last { $0.kind == .normal }?.handler
+        cancelAction = actions.last { $0.kind == .normal }
+        onDismissUnanswered = cancelAction?.handler
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -58,11 +62,8 @@ final class AlertViewController: NSViewController {
     override func loadView() {
         let backdrop = AlertBackdropView()
         let card = AlertCard(
-            actions: actions.map { action in
-                AlertAction(verbatim: action.title, kind: action.kind) { [weak self] in
-                    self?.answer(action)
-                }
-            },
+            actions: actions.map(button),
+            cancelAction: cancelAction.map(button),
             isOverEverything: true,
         )
         // Each value arrives before `content` holds it.
@@ -133,6 +134,12 @@ final class AlertViewController: NSViewController {
         case .waiting, .shown, .leaving:
             completion.map { completions.append($0) }
             leave()
+        }
+    }
+
+    private func button(for action: AlertAction) -> AlertAction {
+        AlertAction(verbatim: action.title, kind: action.kind) { [weak self] in
+            self?.answer(action)
         }
     }
 

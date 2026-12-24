@@ -7,7 +7,8 @@ import AppKit
 import Combine
 
 /// The glass card of an alert (`AlertViewController`) and of a terminal that cannot be used (`SessionStatusView`).
-/// While it is up it is the first responder: nothing typed reaches the terminal, and Return presses the default button.
+/// While it is up it is the first responder: nothing typed reaches the terminal, Return presses the default button, and
+/// Escape or ⌘. the one that cancels.
 final class AlertCard: GlassPanelView {
     static let backdropColor = NSColor.black.withAlphaComponent(0.25)
     private static let width: CGFloat = 270
@@ -25,6 +26,7 @@ final class AlertCard: GlassPanelView {
     }
 
     private let defaultAction: AlertAction?
+    private let cancelAction: AlertAction?
     private let isOverEverything: Bool
     private var focusChanges: AnyCancellable?
 
@@ -35,9 +37,15 @@ final class AlertCard: GlassPanelView {
 
     /// `isOverEverything`: the keyboard is taken from whatever has it. A card within a tab takes it only from the
     /// terminal it covers, not from the overview or an alert.
-    init(actions: [AlertAction], isOverEverything: Bool, claimsFirstResponder: Bool = true) {
+    init(
+        actions: [AlertAction],
+        cancelAction: AlertAction? = nil,
+        isOverEverything: Bool,
+        claimsFirstResponder: Bool = true,
+    ) {
         assert(actions.filter { $0.kind == .highlighted }.count <= 1, "an alert highlights one action at most")
         defaultAction = actions.defaultAction
+        self.cancelAction = cancelAction
         self.isOverEverything = isOverEverything
         self.claimsFirstResponder = claimsFirstResponder
 
@@ -166,15 +174,71 @@ final class AlertCard: GlassPanelView {
         if modifiers.isEmpty,
            event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}"
         {
-            if !event.isARepeat {
-                defaultAction?.handler()
-            }
+            press(defaultAction, with: event)
+        } else if event.isCancelKey {
+            press(cancelAction, with: event)
         } else {
             MainMenu.perform(event)
         }
     }
 
     override func keyUp(with _: NSEvent) {}
+
+    /// ⌘. is asked about here first, ahead of a menu command someone may have given it to.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard cancelAction != nil, event.type == .keyDown, event.isCancelKey else {
+            return super.performKeyEquivalent(with: event)
+        }
+        press(cancelAction, with: event)
+        return true
+    }
+
+    private func press(_ action: AlertAction?, with event: NSEvent) {
+        guard let action, !event.isARepeat else { return }
+        HeldKey.ignore(event)
+        action.handler()
+    }
+}
+
+private extension NSEvent {
+    var isCancelKey: Bool {
+        let modifiers = modifierFlags.intersection([.command, .control, .option, .shift])
+        return switch charactersIgnoringModifiers {
+        case "\u{1B}": modifiers.isEmpty
+        // Some layouts have the period on ⇧.
+        case ".": modifiers.subtracting(.shift) == .command
+        default: false
+        }
+    }
+}
+
+/// A key that answered an alert is often still down once the alert is gone. Its repeats and its release are not for the
+/// terminal, or whatever else has the keyboard by then.
+@MainActor
+enum HeldKey {
+    private static var held: (key: UInt16, monitor: Any?)?
+
+    static func ignore(_ press: NSEvent) {
+        forget()
+        held = (press.keyCode, NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            takes(event) ? nil : event
+        })
+    }
+
+    static func takes(_ event: NSEvent) -> Bool {
+        guard let held, event.keyCode == held.key else { return false }
+        if event.type == .keyDown, event.isARepeat {
+            return true
+        }
+        forget()
+        // Down again without a release: that one went to another app.
+        return event.type == .keyUp
+    }
+
+    private static func forget() {
+        held?.monitor.map(NSEvent.removeMonitor)
+        held = nil
+    }
 }
 
 private final class AlertButton: NSButton {

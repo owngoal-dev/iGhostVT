@@ -525,6 +525,14 @@ harness:
 		$$(find "$(ROOT_DIR)/Tests/WindowButtons" -name '*.swift' | sort) \
 		-o "$$harness_dir/window-buttons" && \
 	"$$harness_dir/window-buttons" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)"/iGhostVT/Backend/Presentation/{AlertAction,DesignTokens,TextRoleFont}.swift \
+		"$(ROOT_DIR)/iGhostVT/Backend/Theme/TextSize.swift" "$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
+		"$(ROOT_DIR)"/iGhostVTMac/Overlays/{AlertCard,AlertViewController,GlassPanelView,WrappingLabel}.swift \
+		"$(ROOT_DIR)"/iGhostVTMac/Style/{DesignSystem+AppKit,GlassView,StyledLabel}.swift \
+		$$(find "$(ROOT_DIR)/Tests/AlertKeys" -name '*.swift' | sort) \
+		-o "$$harness_dir/alert-keys" && \
+	"$$harness_dir/alert-keys" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \

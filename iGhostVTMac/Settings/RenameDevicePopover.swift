@@ -49,7 +49,13 @@ final class RenameDevicePopover: PopoverPage {
         view.window?.makeFirstResponder(field)
     }
 
-    /// However it closes: Done, Return, or a click outside.
+    /// Escape leaves the name as it was.
+    override func cancelOperation(_ sender: Any?) {
+        nickname = host.nickname ?? ""
+        super.cancelOperation(sender)
+    }
+
+    /// However else it closes: Done, Return, or a click outside.
     override func popoverDidClose(_ notification: Notification) {
         super.popoverDidClose(notification)
         if nickname != (host.nickname ?? "") {
