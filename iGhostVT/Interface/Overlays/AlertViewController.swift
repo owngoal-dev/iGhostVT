@@ -84,7 +84,23 @@ final class AlertViewController: OverlayPanelController {
 
     static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
 
+    /// Alerts on their way into a window that is still clearing what was there. Often nobody else holds them, and a
+    /// prompt that took the moment between two alerts for a free window would take the second one down.
+    private static var waiting: [AlertViewController: UIWindow] = [:]
+
+    override func present(in window: UIWindow?) {
+        Self.waiting[self] = window
+        super.present(in: window)
+        guard presentingViewController != nil || !wantsPresentation || window?.rootViewController == nil else { return }
+        Self.waiting[self] = nil
+        if hasAnswered {
+            NotificationCenter.default.post(name: Self.didDisappear, object: self)
+        }
+    }
+
+    /// Counts one that is about to be shown.
     static func isShowing(in window: UIWindow) -> Bool {
+        guard !waiting.values.contains(window) else { return true }
         var controller = window.rootViewController?.presentedViewController
         while let current = controller {
             if current is AlertViewController, !current.isBeingDismissed {
@@ -99,6 +115,7 @@ final class AlertViewController: OverlayPanelController {
         super.viewDidDisappear(animated)
         guard isBeingDismissed || presentingViewController == nil else { return }
         leaveUnanswered()
+        NotificationCenter.default.post(name: Self.didDisappear, object: self)
     }
 
     override func presentationDidFail() {
@@ -107,11 +124,9 @@ final class AlertViewController: OverlayPanelController {
     }
 
     private func leaveUnanswered() {
-        if !hasAnswered {
-            hasAnswered = true
-            onDismissUnanswered?()
-        }
-        NotificationCenter.default.post(name: Self.didDisappear, object: self)
+        guard !hasAnswered else { return }
+        hasAnswered = true
+        onDismissUnanswered?()
     }
 
     private func answer(_ action: AlertAction) {

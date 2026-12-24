@@ -29,10 +29,10 @@ class OverlayPanelController: UIViewController {
         true
     }
 
-    /// The window stayed busy for the whole of `presentLimit`: nobody will see this.
+    /// UIKit kept refusing for two seconds: nobody will see this.
     func presentationDidFail() {}
 
-    private static let presentLimit: TimeInterval = 2
+    private var refusals = 0
 
     func install(_ pane: some View) {
         let host = UIHostingController(rootView: pane.interfaceTextSize().interfaceAccent().interfaceAppearance())
@@ -51,10 +51,6 @@ class OverlayPanelController: UIViewController {
 
     /// Presents on the window's front-most context, waiting on in-flight transitions so UIKit doesn't drop it.
     func present(in window: UIWindow?) {
-        present(in: window, until: Date(timeIntervalSinceNow: Self.presentLimit))
-    }
-
-    private func present(in window: UIWindow?, until deadline: Date) {
         guard wantsPresentation, var presenter = window?.rootViewController else { return }
         while let presented = presenter.presentedViewController {
             guard !presented.isBeingDismissed else {
@@ -84,9 +80,10 @@ class OverlayPanelController: UIViewController {
         presenter.present(self, animated: true)
         // UIKit refuses without a word: a menu still closing, a window that has yet to come up.
         guard presentingViewController == nil else { return }
-        guard Date() < deadline else { return presentationDidFail() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
-            present(in: window, until: deadline)
+        refusals += 1
+        guard refusals < 20 else { return presentationDidFail() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.present(in: window)
         }
     }
 }
