@@ -54,7 +54,7 @@ final class ThemeListController: UITableViewController, UISearchResultsUpdating 
         // On screen as the page opens, scrolled away with the list after that.
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
-        navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: UIAction { [weak self] _ in
+        navigationItem.rightBarButtonItem = AccentBarButtonItem(primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             showsAll.toggle()
             showButtonTitle()

@@ -74,7 +74,7 @@ import UIKit
             navigationItem.title = String(localized: "Accessory Keys")
             navigationItem.largeTitleDisplayMode = .never
             // The same as Add Custom Key… under More Keys, which sits below every key on the bar and the spare ones.
-            let add = UIBarButtonItem(
+            let add = AccentBarButtonItem(
                 image: UIImage(systemName: "plus"),
                 primaryAction: UIAction { [weak self] _ in self?.editKey(nil) },
             )
@@ -82,6 +82,7 @@ import UIKit
             navigationItem.rightBarButtonItem = add
 
             tableView.sectionHeaderTopPadding = 0
+            tableView.separatorInsetReference = .fromAutomaticInsets
             tableView.allowsSelectionDuringEditing = true
             for type in [
                 KeyBarPreviewCell.self,

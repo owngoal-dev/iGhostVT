@@ -42,7 +42,7 @@ class SetupStepController: UITableViewController {
     /// Puts `step` in the place of the one on screen. Cancel is there until the step has come to its end.
     func show(_ step: Step, canCancel: Bool) {
         let cancel = UIAction(title: String(localized: "Cancel")) { [weak self] _ in self?.close() }
-        navigationItem.leftBarButtonItem = canCancel ? UIBarButtonItem(primaryAction: cancel) : nil
+        navigationItem.leftBarButtonItem = canCancel ? AccentBarButtonItem(primaryAction: cancel) : nil
         page = SetupStepView(step: step)
         guard view.window != nil else { return view.setNeedsLayout() }
         UIView.transition(with: tableView, duration: 0.25, options: .transitionCrossDissolve) {

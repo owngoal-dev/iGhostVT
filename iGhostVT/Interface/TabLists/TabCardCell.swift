@@ -190,6 +190,9 @@ private final class TabCardPreview: UIView {
         picture.image = nil
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 1
+        // As the terminal lays it out, whichever way the interface reads.
+        style.alignment = .left
+        style.baseWritingDirection = .leftToRight
         text.attributedText = NSAttributedString(string: screen, attributes: [
             .font: UIFont.monospacedSystemFont(ofSize: 7, weight: .regular),
             .foregroundColor: UIColor.label,
