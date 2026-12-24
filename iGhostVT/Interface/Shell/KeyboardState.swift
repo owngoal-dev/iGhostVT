@@ -54,15 +54,22 @@ final class KeyboardState: ObservableObject {
         #endif
     }
 
-    /// The window moved, was resized or came back to the front: the keyboard covers another part of it now.
+    /// The window moved, was resized, lost a terminal or came back to the front: the keyboard covers another part of it
+    /// now.
     func remeasure() {
-        guard let lastScreenFrame else { return }
-        let measured = measure(lastScreenFrame, isSettled: true)
-        if #available(iOS 27.0, *), !measured.isVisible, window?.firstResponderView?.inputAccessoryView != nil {
-            update(keyBar(), animated: false)
-        } else {
-            update(measured, animated: false)
+        // The system turns a window in the background for its snapshots; what it measures then is no use.
+        guard let lastScreenFrame, window?.windowScene?.activationState != .background else { return }
+        var measured = measure(lastScreenFrame, isSettled: true)
+        if #available(iOS 27.0, *), !measured.isVisible {
+            let responder = window?.firstResponderView
+            if responder?.inputAccessoryView != nil {
+                measured = keyBar()
+            } else if responder == nil || cover.overlap == 0 {
+                // iOS 27 does not announce that a key bar went: the last frame may still be that of one.
+                measured = KeyboardCover()
+            }
         }
+        update(measured, animated: false)
     }
 
     private func update(_ measured: KeyboardCover, animated: Bool) {
@@ -154,7 +161,7 @@ final class KeyboardState: ObservableObject {
         return screenFrame.union(bar)
     }
 
-    // Floating/split keyboards omit their docked accessory bar from the keyboard frame notification.
+    /// Floating/split keyboards omit their docked accessory bar from the keyboard frame notification.
     private func dockedAccessoryBar(
         under screenFrame: CGRect,
         isSettled: Bool,
@@ -193,11 +200,15 @@ final class KeyboardState: ObservableObject {
     }
 }
 
-private extension UIView {
+extension UIView {
     var firstResponderView: UIView? {
-        if isFirstResponder { return self }
+        if isFirstResponder {
+            return self
+        }
         for subview in subviews {
-            if let found = subview.firstResponderView { return found }
+            if let found = subview.firstResponderView {
+                return found
+            }
         }
         return nil
     }

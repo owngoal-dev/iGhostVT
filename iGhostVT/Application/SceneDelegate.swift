@@ -82,6 +82,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         window.makeKeyAndVisible()
         self.window = window
+        // Later changes reach every open window; one that opens takes on what is set now.
+        AppearancePreference.applyToWindows()
+        InterfaceAccent.applyToWindows()
 
         observeLaunchAgent()
         for context in options.urlContexts {
@@ -148,6 +151,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 liftWindowSizeCapIfReady(windowScene)
                 placeWindowIfPending(windowScene)
             }
+        }
+    #else
+        @available(iOS 26.0, *)
+        func windowScene(_: UIWindowScene, didUpdateEffectiveGeometry _: UIWindowScene.Geometry) {
+            geometryDidChange()
+        }
+
+        /// What tells of it before iOS 26.
+        func windowScene(
+            _: UIWindowScene,
+            didUpdate _: UICoordinateSpace,
+            interfaceOrientation _: UIInterfaceOrientation,
+            traitCollection _: UITraitCollection,
+        ) {
+            geometryDidChange()
+        }
+
+        private func geometryDidChange() {
+            (window?.rootViewController as? TerminalRootController)?.windowGeometryDidChange()
         }
     #endif
 
