@@ -33,7 +33,7 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
                 action: #selector(AppCommandResponder.showSettings(_:)),
                 keyEquivalent: "",
             )
-            settings.image = Self.image("gearshape")
+            settings.setSymbol("gearshape")
             return [Self.disabled(String(localized: "No Paired Devices Nearby")), settings]
         }
         return hosts.map(item(for:))
@@ -52,16 +52,17 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
         } else {
             item = NSMenuItem(title: host.displayName, action: nil, keyEquivalent: "")
             let submenu = NSMenu(title: host.displayName)
+            submenu.autoenablesItems = false
             submenu.items = terminals(of: host, listing: listing)
             item.submenu = submenu
         }
-        item.image = Self.image("network")
+        item.setSymbol("network")
         return item
     }
 
     private func terminals(of host: PairedRemoteHost, listing: RemoteSessionCatalog.Listing) -> [NSMenuItem] {
         var items: [NSMenuItem] = [
-            ActionItem(
+            Self.action(
                 String(localized: "New Terminal", comment: "Menu item: a fresh shell on another device"),
                 "plus",
             ) { Self.openFresh(on: host) },
@@ -75,7 +76,7 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
         if !recents.isEmpty {
             items += Self.section(String(localized: "Recent"))
             items += recents.map { directory in
-                ActionItem(directory.name, "clock") { Self.openFresh(on: host, in: directory) }
+                Self.action(directory.name, "clock") { Self.openFresh(on: host, in: directory) }
             }
         }
         return items
@@ -89,11 +90,12 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
         let open = Set(AppWindows.tabManagers().flatMap(\.tabs).filter { $0.remoteHostID == host.id }
             .compactMap(\.remoteSessionID))
         let closed = sessions.filter { !open.contains($0.id) }
-        let openAll = ActionItem(String(localized: "Open All"), "square.stack", isOn: !closed.isEmpty) {
+        let openAll = Self.action(String(localized: "Open All"), "square.stack") {
             closed.forEach { Self.attach($0, on: host) }
         }
+        openAll.isEnabled = !closed.isEmpty
         return [openAll] + Self.section(String(localized: "Open Terminals")) + sessions.map { session in
-            ActionItem(session.menuTitle, open.contains(session.id) ? "checkmark" : "terminal") {
+            Self.action(session.menuTitle, open.contains(session.id) ? "checkmark" : "terminal") {
                 Self.attach(session, on: host)
             }
         }
@@ -113,45 +115,23 @@ final class RemoteDevicesMenu: NSObject, NSMenuDelegate {
 
     // MARK: - Items
 
+    private static func action(
+        _ title: String,
+        _ symbol: String,
+        run: @escaping @MainActor () -> Void,
+    ) -> NSMenuItem {
+        let item = ClosureMenuItem(title, action: run)
+        item.setSymbol(symbol)
+        return item
+    }
+
     private static func section(_ title: String) -> [NSMenuItem] {
-        [.separator(), disabled(title)]
+        [.separator(), .header(title)]
     }
 
     private static func disabled(_ title: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         return item
-    }
-
-    fileprivate static func image(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)
-    }
-}
-
-private final class ActionItem: NSMenuItem, NSMenuItemValidation {
-    private let run: @MainActor () -> Void
-    private let isOn: Bool
-
-    @MainActor
-    init(_ title: String, _ image: String, isOn: Bool = true, run: @escaping @MainActor () -> Void) {
-        self.run = run
-        self.isOn = isOn
-        super.init(title: title, action: #selector(perform(_:)), keyEquivalent: "")
-        target = self
-        self.image = RemoteDevicesMenu.image(image)
-    }
-
-    @available(*, unavailable)
-    required init(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func validateMenuItem(_: NSMenuItem) -> Bool {
-        isOn
-    }
-
-    @MainActor
-    @objc private func perform(_: Any?) {
-        run()
     }
 }

@@ -50,7 +50,7 @@ final class WindowContentView: NSView {
         findDock.search = tabManager.activeTab?.search
         strip.leadingInset = sidebarState.showsSidebar ? 0 : Self.windowButtonsEnd
         hideSidebarIfClosed()
-        registerForDraggedTypes([Self.tabType])
+        registerForDraggedTypes([TabPasteboardItem.type])
 
         tabManager.didChange.sink { [weak self] _ in
             self?.findDock.search = self?.tabManager.activeTab?.search
@@ -163,21 +163,12 @@ final class WindowContentView: NSView {
 
     // MARK: - Tabs from other windows
 
-    private static let tabType = NSPasteboard.PasteboardType(TabItemType.type.identifier)
-
-    private func source(of info: any NSDraggingInfo) -> TabWindowMove.Source? {
-        let id = info.draggingPasteboard.string(forType: Self.tabType).flatMap(UUID.init(uuidString:))
-        guard let source = id.flatMap(TabWindowMove.source(ofTab:)) else { return nil }
-        let drop = TabDrop(
-            from: source.window,
-            to: tabManager,
-            canChangeWindows: TabWindowMove.canMerge(source.tab),
-        )
-        return drop == .join ? source : nil
+    private func takes(_ info: any NSDraggingInfo) -> Bool {
+        TabPasteboardItem.outcome(of: info, in: tabManager) == .join
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        source(of: sender) == nil ? [] : .move
+        takes(sender) ? .move : []
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -186,9 +177,7 @@ final class WindowContentView: NSView {
 
     /// Let go anywhere that is not a tab, it goes last.
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let source = source(of: sender) else { return false }
-        TabWindowMove.merge(source, into: tabManager)
-        return true
+        takes(sender) && TabPasteboardItem.drop(sender, in: tabManager)
     }
 }
 

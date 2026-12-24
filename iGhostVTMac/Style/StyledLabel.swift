@@ -22,6 +22,8 @@ class StyledLabel: NSTextField {
         isBezeled = false
         drawsBackground = false
         lineBreakMode = .byTruncatingTail
+        // Without a coder it starts out on the left in every language.
+        alignment = .natural
         font = DS.font(role)
         textColor = color
         textSize = DS.textSizeDidChange.sink { [weak self] in
