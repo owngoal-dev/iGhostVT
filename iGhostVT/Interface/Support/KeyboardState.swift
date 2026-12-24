@@ -79,7 +79,13 @@ final class KeyboardState: ObservableObject {
 
     /// A keyboard dismissed while still coming up keeps announcing the frame it was heading for.
     private func keyboardDidHide() {
-        guard isVisible else { return }
+        // Every turn of the screen ends in a hide, after which SwiftUI no longer avoids a bar that stayed up.
+        if #available(iOS 27.0, *), !isVisible, self.overlap > 0,
+           measure(.zero, isSettled: true).overlap >= self.overlap
+        {
+            holdsUnannouncedBar = true
+        }
+        guard isVisible || holdsUnannouncedBar else { return }
         lastScreenFrame = .zero
         let (visible, overlap, undocked) = measure(.zero, isSettled: true)
         holdsUnannouncedBar = unannouncedBarOverlap() > 0
