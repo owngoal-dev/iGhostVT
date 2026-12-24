@@ -93,11 +93,12 @@ final class ThemeListController: UITableViewController, UISearchResultsUpdating 
     private func refresh(animated: Bool) {
         var snapshot = NSDiffableDataSourceSnapshot<Int, GhosttyThemeDefinition>()
         snapshot.appendSections([0])
+        let themes = themes
         snapshot.appendItems(themes)
+        // The mark moves between rows that stay. `visibleCells` leaves out those made ready for the next scroll.
+        let kept = Set(rows.snapshot().itemIdentifiers)
+        snapshot.reconfigureItems(themes.filter(kept.contains))
         rows.apply(snapshot, animatingDifferences: animated && view.window != nil)
-        for case let cell as ThemeCell in tableView.visibleCells {
-            cell.isChosen = cell.themeName == chosenName
-        }
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -111,15 +112,7 @@ final class ThemeListController: UITableViewController, UISearchResultsUpdating 
 private final class ThemeCell: UITableViewCell {
     static let identifier = "theme"
 
-    private(set) var themeName = ""
-    var isChosen = false {
-        didSet {
-            if isChosen != oldValue {
-                setNeedsUpdateConfiguration()
-            }
-        }
-    }
-
+    private var isChosen = false
     private let swatch = UIView()
     private let prompt = UILabel()
     private let check = UIImageView(image: UIImage(
@@ -182,7 +175,6 @@ private final class ThemeCell: UITableViewCell {
     }
 
     func show(_ theme: GhosttyThemeDefinition, isChosen: Bool) {
-        themeName = theme.name
         nameLabel.text = theme.name
         swatch.backgroundColor = UIColor(hex: theme.background)
         prompt.textColor = UIColor(hex: theme.foreground)
