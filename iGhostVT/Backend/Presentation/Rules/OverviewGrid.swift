@@ -32,7 +32,7 @@ struct SidebarLayout: Equatable {
         var bottomGap: CGFloat?
         /// How much higher the settings button sits over an accessory bar.
         var footerLift: CGFloat = 0
-        /// How far up from the bottom the keyboard or its accessory bar reaches.
+        /// How far the keyboard or its accessory bar reaches above the safe area.
         var listCover: CGFloat = 0
         var headerHeight: CGFloat = 0
         var glyphHeight: CGFloat = 0
@@ -66,7 +66,7 @@ struct SidebarLayout: Equatable {
         listTop = input.top + input.headerHeight
         listBottom = max(listTop, settingsBottom - settingsHeight - Self.footerPadding)
 
-        let uncoveredBottom = max(listTop, min(listBottom, input.height - input.listCover))
+        let uncoveredBottom = max(listTop, min(listBottom, input.height - input.safeBottom - input.listCover))
         let newTabRoom = input.newTabHeight + Self.listPadding
         listBottomInset = Self.rowSpacing / 2 + newTabRoom + listBottom - uncoveredBottom
         let rowsEnd = listTop + Self.listHeaderHeight + input.rowsHeight - input.scrolled

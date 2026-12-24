@@ -17,7 +17,7 @@ final class SidebarListView: UIView {
         var bottomGap: CGFloat?
         /// How much higher the settings button sits over an accessory bar.
         var footerLift: CGFloat = 0
-        /// How far up from the bottom the keyboard or its accessory bar reaches.
+        /// How far the keyboard or its accessory bar reaches above `safeBottom`.
         var listCover: CGFloat = 0
     }
 
@@ -37,7 +37,7 @@ final class SidebarListView: UIView {
     private let name = StyledLabel(.title)
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let newTabBar = UIView()
-    private let newTabButton = UIButton(type: .custom)
+    private let newTabButton = TextSizedButton(type: .custom)
     private let settingsButton = BarButton(
         symbol: "gearshape",
         label: String(localized: "Settings"),
@@ -130,6 +130,7 @@ final class SidebarListView: UIView {
     private func buildList() {
         tableView.backgroundColor = .clear
         tableView.separatorStyle = .none
+        tableView.rowHeight = SidebarTabCell.height
         tableView.estimatedRowHeight = 0
         tableView.sectionHeaderTopPadding = 0
         tableView.contentInsetAdjustmentBehavior = .never
@@ -195,9 +196,6 @@ final class SidebarListView: UIView {
             bottom: 0,
             trailing: DS.Padding.s,
         )
-        if tableView.rowHeight != SidebarTabCell.height {
-            tableView.rowHeight = SidebarTabCell.height
-        }
         layoutInput = SidebarLayout.Input(
             height: bounds.height,
             top: insets.top,
@@ -257,6 +255,8 @@ final class SidebarListView: UIView {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         if traitCollection.preferredContentSizeCategory != previous?.preferredContentSizeCategory {
+            tableView.rowHeight = SidebarTabCell.height
+            tableView.reloadData()
             setNeedsLayout()
         }
     }

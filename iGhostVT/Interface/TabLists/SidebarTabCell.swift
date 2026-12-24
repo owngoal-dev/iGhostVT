@@ -89,6 +89,11 @@ final class SidebarTabCell: UITableViewCell {
             : -(DS.Padding.m + Self.slotSide + Self.slotSpacing)
     }
 
+    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+        super.setHighlighted(highlighted, animated: animated)
+        plate.alpha = highlighted ? 0.7 : 1
+    }
+
     /// The plate alone, on the sidebar's own color, for a lifted row.
     func previewParameters() -> UIDragPreviewParameters {
         let parameters = UIDragPreviewParameters()

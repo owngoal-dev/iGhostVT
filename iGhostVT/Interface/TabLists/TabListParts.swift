@@ -40,8 +40,18 @@ class TabNameStack: UIStackView {
     }
 }
 
+/// A button whose configuration takes its fonts from `DS`, again at every text size.
+class TextSizedButton: UIButton {
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.preferredContentSizeCategory != previous?.preferredContentSizeCategory {
+            setNeedsUpdateConfiguration()
+        }
+    }
+}
+
 /// The × of a row or a card.
-final class TabListCloseButton: UIButton {
+final class TabListCloseButton: TextSizedButton {
     static let side: CGFloat = 24
 
     init(onTap: @escaping () -> Void) {

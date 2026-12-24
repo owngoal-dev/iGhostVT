@@ -92,7 +92,8 @@ final class TabOverviewController: UIViewController {
     private func buildBar() {
         let settings = BarButton(symbol: "gearshape", label: String(localized: "Settings"))
         settings.addAction(
-            UIAction { [weak interface] _ in interface?.showsSettingsSheet = true },
+            // Over the overview: closing that first would set two transitions against each other.
+            UIAction { [weak self] _ in self?.present(SettingsController(onDismiss: {}), animated: true) },
             for: .primaryActionTriggered,
         )
         closeAll.contentView.fill(with: Self.textButton(
@@ -141,7 +142,7 @@ final class TabOverviewController: UIViewController {
             attributes.font = DS.font(role)
             return attributes
         }
-        let button = UIButton(configuration: configuration)
+        let button = TextSizedButton(configuration: configuration)
         button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
         button.heightAnchor.constraint(equalToConstant: OverviewBar.height).isActive = true
         return button
@@ -260,6 +261,10 @@ final class TabOverviewController: UIViewController {
         onClose()
     }
 
+    private var items: [Item] {
+        tabManager.tabs.map { .tab($0.id) } + [.newTab]
+    }
+
     private var headingText: String {
         tabManager.tabs.isEmpty ? String(localized: "No Tabs") : tabManager.tabCountText
     }
@@ -271,16 +276,14 @@ final class TabOverviewController: UIViewController {
             else { continue }
             cell.isActive = id == tabManager.activeTabID
         }
-        guard dataSource.snapshot().numberOfItems != tabManager.tabs.count + 1
-            || dataSource.snapshot().itemIdentifiers.dropLast() != tabManager.tabs.map { .tab($0.id) }[...]
-        else { return }
+        guard dataSource.snapshot().itemIdentifiers != items else { return }
         UIView.updateTabList(motion) { self.showTabs(animated: $0) }
     }
 
     private func showTabs(animated: Bool) {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Item>()
         snapshot.appendSections([0])
-        snapshot.appendItems(tabManager.tabs.map { .tab($0.id) } + [.newTab])
+        snapshot.appendItems(items)
         dataSource.apply(snapshot, animatingDifferences: animated)
         heading?.text = headingText
         closeAll.isHidden = tabManager.tabs.isEmpty
@@ -357,7 +360,7 @@ extension TabOverviewController: UICollectionViewDelegateFlowLayout {
         menuPreview(at: indexPath)
     }
 
-    // iOS 15.
+    /// iOS 15.
     func collectionView(
         _: UICollectionView,
         contextMenuConfigurationForItemAt indexPath: IndexPath,
@@ -429,12 +432,22 @@ extension TabOverviewController: UICollectionViewDragDelegate, UICollectionViewD
         return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
     }
 
+    func collectionView(_: UICollectionView, dropSessionDidEnter _: UIDropSession) {
+        // Lets a tab go over the bar's buttons too, to the cards behind them.
+        bar.isUserInteractionEnabled = false
+    }
+
     func collectionView(_: UICollectionView, dropSessionDidExit _: UIDropSession) {
-        tabDrop.end()
+        endDrop()
     }
 
     func collectionView(_: UICollectionView, dropSessionDidEnd _: UIDropSession) {
+        endDrop()
+    }
+
+    private func endDrop() {
         tabDrop.end()
+        bar.isUserInteractionEnabled = true
     }
 
     func collectionView(_: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
@@ -483,7 +496,7 @@ private final class OverviewHeading: UICollectionReusableView {
 
 /// The dashed card after the last tab.
 private final class NewTabCardCell: UICollectionViewCell {
-    private let button = UIButton(type: .custom)
+    private let button = TextSizedButton(type: .custom)
     private let outline = CAShapeLayer()
 
     override init(frame: CGRect) {
