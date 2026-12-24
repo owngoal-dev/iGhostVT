@@ -533,6 +533,11 @@ harness:
 		$$(find "$(ROOT_DIR)/Tests/AlertKeys" -name '*.swift' | sort) \
 		-o "$$harness_dir/alert-keys" && \
 	"$$harness_dir/alert-keys" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVTMac/Terminal/BlankFrame.swift" \
+		$$(find "$(ROOT_DIR)/Tests/BlankFrame" -name '*.swift' | sort) \
+		-o "$$harness_dir/blank-frame" && \
+	"$$harness_dir/blank-frame" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \

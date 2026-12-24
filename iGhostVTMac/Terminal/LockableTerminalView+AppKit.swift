@@ -271,12 +271,19 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
 
     private static let imageContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// The frame on screen, or nil. `snapshotImage()` draws the view, which for a Metal layer is a blank picture.
+    /// The frame on screen, or nil, also before there is any text on it: a tab left right after it opened has its text
+    /// later, and no other frame. `snapshotImage()` draws the view, which for a Metal layer is a blank picture.
     func picture() -> PlatformImage? {
         guard state?.isSurfaceVisible == true, !bounds.isEmpty, let contents = layer?.contents,
               CFGetTypeID(contents as CFTypeRef) == IOSurfaceGetTypeID()
         else { return nil }
-        let frame = CIImage(ioSurface: unsafeDowncast(contents as AnyObject, to: IOSurface.self))
+        let surface = unsafeDowncast(contents as AnyObject, to: IOSurface.self)
+        let cell = state?.surfaceSize
+        guard !surface.isBlank(
+            cellWidth: Int(cell?.cellWidthPixels ?? 0),
+            cellHeight: Int(cell?.cellHeightPixels ?? 0),
+        ) else { return nil }
+        let frame = CIImage(ioSurface: surface)
         // Copied now: the terminal draws its next frame into the same surface.
         guard let space = frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
               let image = Self.imageContext.createCGImage(

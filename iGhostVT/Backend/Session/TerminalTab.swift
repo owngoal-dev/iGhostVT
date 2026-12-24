@@ -423,10 +423,11 @@ final class TerminalTab: ObservableObject, Identifiable {
 
     @Published private(set) var previewImage: PlatformImage?
 
-    /// Captures only while visible: a paused surface's picture is empty, not `nil`.
+    /// Captures only while visible: a paused surface's picture is empty, not `nil`. Without a picture the card shows
+    /// the text, not an older picture.
     func capturePreview() {
-        guard terminal.isSurfaceVisible, let image = terminalView?.picture() else { return }
-        previewImage = image
+        guard terminal.isSurfaceVisible, let terminalView, terminalView.window != nil else { return }
+        previewImage = terminalView.picture()
     }
 
     func clearScreen() {
