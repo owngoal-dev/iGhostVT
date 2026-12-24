@@ -91,7 +91,7 @@ enum AppMenus {
     private static func remoteTabMenu() -> UIMenu {
         let devices = UIDeferredMenuElement.uncached { completion in
             MainActor.assumeIsolated {
-                NewTabMenuElements.askRemoteDevices()
+                NewTabDirectoryChoices.askRemoteDevices()
                 completion(remoteTabMenuItems())
             }
         }

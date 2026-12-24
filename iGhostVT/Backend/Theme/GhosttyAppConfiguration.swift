@@ -53,6 +53,19 @@ enum GhosttyAppConfiguration {
         }
     }
 
+    /// The user set the padding above and below the rows, so the app leaves it alone.
+    static func overridesRowPadding(in custom: String) -> Bool {
+        overrides("window-padding-y", in: custom)
+    }
+
+    static func overridesColumnPadding(in custom: String) -> Bool {
+        overrides("window-padding-x", in: custom)
+    }
+
+    private static func overrides(_ padding: String, in custom: String) -> Bool {
+        customEntries(in: custom).contains { $0.key == padding || $0.key == "window-padding-balance" }
+    }
+
     static func customEntries(in text: String) -> [(key: String, value: String)] {
         text.split(whereSeparator: \.isNewline).compactMap { line in
             let line = line.trimmingCharacters(in: .whitespaces)

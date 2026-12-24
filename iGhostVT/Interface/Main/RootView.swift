@@ -428,13 +428,12 @@ private struct TerminalPane: View {
     }
 
     private func gridInsets(height: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
-        guard let bottomGap else { return (0, 0) }
-        return BottomEdgeInset.gridInsets(
+        PaneLayout.gridInsets(
             height: height,
             gap: bottomGap,
-            cellHeightPixels: cellHeightPixels,
             scale: displayScale,
-            customConfiguration: tab.customConfiguration,
+            cellHeightPixels: cellHeightPixels,
+            overridesRowPadding: GhosttyAppConfiguration.overridesRowPadding(in: tab.customConfiguration),
         )
     }
 

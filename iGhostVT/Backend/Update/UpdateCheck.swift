@@ -36,7 +36,7 @@ final class UpdateCheck: ObservableObject {
     private var progressObservation: NSKeyValueObservation?
     /// The alert a check runs under on a device, and what it says.
     private var progressAlert: AlertViewController?
-    private var progressContent: AlertViewController.Content?
+    private var progressContent: AlertContent?
 
     private nonisolated static let latestReleaseURL = URL(string: "https://api.github.com/repos/owngoal-dev/iGhostVT/releases/latest")!
 
@@ -83,7 +83,7 @@ final class UpdateCheck: ObservableObject {
     private func download(in window: UIWindow?) {
         guard work == nil else { return }
         #if os(iOS) && !targetEnvironment(macCatalyst)
-            let content = AlertViewController.Content(
+            let content = AlertContent(
                 title: String(localized: "Checking for Updates…"),
                 progress: .indeterminate,
             )

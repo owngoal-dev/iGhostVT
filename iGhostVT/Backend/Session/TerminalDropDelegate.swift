@@ -134,7 +134,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
         init?(provider: NSItemProvider) {
             // Never accept our own tab-reorder drags.
-            guard !provider.hasItemConformingToTypeIdentifier(TabReorder.itemType.identifier),
+            guard !provider.hasItemConformingToTypeIdentifier(TabItemType.type.identifier),
                   let content = DropContent(
                       typeIdentifiers: provider.registeredTypeIdentifiers,
                       suggestedName: provider.suggestedName,

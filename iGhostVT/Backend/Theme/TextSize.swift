@@ -45,4 +45,11 @@ enum TerminalFontSize {
     private static func clamped(_ value: Int) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
     }
+
+    static func formatted(_ size: Int) -> String {
+        String.localizedStringWithFormat(
+            NSLocalizedString("%lld pt", comment: "A font size in points"),
+            size,
+        )
+    }
 }

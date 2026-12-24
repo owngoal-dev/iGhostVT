@@ -185,10 +185,10 @@ final class HostUpdateBatch: ObservableObject {
 
     private func confirm(_ found: [Found], in window: UIWindow?, ask: Int) {
         let versions = Set(found.map(\.version))
-        let content: AlertViewController.Content
+        let content: AlertContent
         if found.count == 1, let only = found.first {
             let name = Self.name(only.hostID)
-            content = AlertViewController.Content(
+            content = AlertContent(
                 title: String(localized: "Install iGhostVT \(only.version) on \(name)?"),
                 message: only.keepsSessions
                     ? String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
@@ -205,7 +205,7 @@ final class HostUpdateBatch: ObservableObject {
                     comment: "Confirming an update of several paired Macs that found different versions"
                 )
             }
-            content = AlertViewController.Content(
+            content = AlertContent(
                 title: title,
                 message: found.allSatisfy(\.keepsSessions)
                     ? String(

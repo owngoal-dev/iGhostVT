@@ -23,4 +23,20 @@ enum SessionKeepAlive {
         guard isOn != isHeldByRemoteAccess else { return }
         UserDefaults.standard.set(isOn, forKey: remoteAccessKey)
     }
+
+    static func note(heldByRemoteAccess: Bool) -> String {
+        if heldByRemoteAccess {
+            String(localized: """
+            Background Activities keeps your sessions running after you quit \
+            the app. It stays on while Remote Access is on, so paired devices \
+            can reach them.
+            """)
+        } else {
+            String(localized: """
+            Background Activities keeps your sessions running after you quit \
+            the app. With it off, shells and the tasks they run end when the \
+            app quits.
+            """)
+        }
+    }
 }

@@ -60,7 +60,7 @@ final class WindowInterfaceState: ObservableObject {
 
     @MainActor
     func showRemoteAccess() {
-        SettingsSheet.remoteAccessRequest.send(true)
+        SettingsRequest.remoteAccess.send(true)
         showsSettingsSheet = true
     }
 

@@ -30,6 +30,10 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
+    static func title(for rawValue: String) -> String {
+        (Self(rawValue: rawValue) ?? .system).title
+    }
+
     var title: String {
         switch self {
         case .system: String(localized: "Match System")
