@@ -296,4 +296,9 @@ import UIKit
         }
     }
 
+#else
+
+    /// Never shown: the settings on a Mac have no page for a bar it does not have.
+    final class KeyBarEditorController: UITableViewController {}
+
 #endif
