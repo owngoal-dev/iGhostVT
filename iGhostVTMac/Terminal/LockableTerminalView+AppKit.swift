@@ -1,5 +1,5 @@
 //
-//  LockableTerminalView.swift
+//  LockableTerminalView+AppKit.swift
 //  iGhostVT
 //
 
