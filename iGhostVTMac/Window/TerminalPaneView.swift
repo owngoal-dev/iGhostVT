@@ -25,29 +25,27 @@ final class TerminalPaneView: NSView {
         addSubview(status)
         addSubview(lockNote)
 
-        // Both are sent ahead of the change, and the keyboard goes by what the tab says of itself.
-        let lockChanges = tab.attributes.$lock.dropFirst().removeDuplicates()
-        lockChanges.sink { [weak self] lock in
+        let updateFocus = { [weak self] in
+            if self?.isActive == true {
+                onFocusChange()
+            }
+        }
+        tab.attributes.$lock.dropFirst().removeDuplicates().sink { [weak self] lock in
             self?.lockNote.show(lock)
         }.store(in: &subscriptions)
-        lockChanges.map { _ in }
-            .merge(with: tab.store.$status.dropFirst().map { _ in })
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
-                if self?.isActive == true {
-                    onFocusChange()
-                }
-            }.store(in: &subscriptions)
-        tab.store.$status.sink { [weak tab] status in
+        // A turn later: both are sent ahead of the change, and the keyboard goes by what the tab says of itself.
+        tab.attributes.$lock.dropFirst().receive(on: DispatchQueue.main).sink { _ in
+            updateFocus()
+        }.store(in: &subscriptions)
+        tab.store.$status.receive(on: DispatchQueue.main).sink { [weak tab] status in
             switch status {
             case .failed, .elsewhere: tab?.search.dismiss()
             case .idle, .connecting, .connected: break
             }
+            updateFocus()
         }.store(in: &subscriptions)
-        tab.search.dismissals.sink { [weak self] terminalTakesFocus in
-            if terminalTakesFocus, self?.isActive == true {
-                onFocusChange()
-            }
+        tab.search.dismissals.filter(\.self).sink { _ in
+            updateFocus()
         }.store(in: &subscriptions)
     }
 

@@ -142,6 +142,7 @@ final class WindowContentView: NSView {
             (self.strip.frame, self.findDock.frame) = (targets[0], targets[1])
             self.strip.leadingInset = shown ? 0 : Self.windowButtonsEnd
             self.strip.layoutSubtreeIfNeeded()
+            self.findDock.layoutSubtreeIfNeeded()
         }
         let width = sidebar.frame.width
         let away = CGSize(width: isMirrored ? width : -width, height: 0)
