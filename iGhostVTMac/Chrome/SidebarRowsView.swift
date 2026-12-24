@@ -221,7 +221,10 @@ private final class SidebarGroupHeader: FlippedView {
     private let count = StyledLabel(.caption, color: .secondaryLabelColor)
     private let status = GlyphView("arrow.triangle.2.circlepath", role: .caption, color: .secondaryLabelColor)
     private let chevron = GlyphView("chevron.right", role: .captionEmphasis, color: .secondaryLabelColor)
-    private let addButton = GlyphButton("plus", label: String(localized: "New Tab"))
+    private let addButton = GlyphButton("plus", label: String(
+        localized: "New Terminal",
+        comment: "Menu item: a fresh shell on another device",
+    ))
     private let watcher = SidebarGroupStatusWatcher()
     private var watched: [ObjectIdentifier] = []
     private var trouble: AnyCancellable?

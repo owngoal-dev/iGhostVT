@@ -69,8 +69,9 @@ class TabListView: FlippedView {
             items[tab.id] = item
             addSubview(item)
         }
-        for id in removed.keys {
+        for (id, item) in removed {
             items[id] = nil
+            item.isLeaving = true
         }
         for item in items.values {
             item.isActive = item.tab?.id == tabManager.activeTabID
@@ -149,6 +150,7 @@ class TabListView: FlippedView {
     }
 
     private func tab(at point: NSPoint) -> TerminalTab? {
+        guard visibleRect.contains(point) else { return nil }
         let x = isRightToLeft ? bounds.width - point.x : point.x
         return order.first { frames[$0.id]?.contains(NSPoint(x: x, y: point.y)) == true }
     }
@@ -181,7 +183,11 @@ class TabListView: FlippedView {
         }
         guard TabPasteboardItem.outcome(of: sender, in: tabManager) != .refuse,
               let source = TabPasteboardItem.source(of: sender)
-        else { return [] }
+        else {
+            // It may have been welcome until now.
+            takeBackRoom()
+            return []
+        }
         makeRoom(for: source.tab, over: tab)
         return .move
     }
@@ -193,6 +199,7 @@ class TabListView: FlippedView {
 
     override func draggingEnded(_: NSDraggingInfo) {
         hover(over: nil)
+        if carried?.isOwn == false { takeBackRoom() }
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -201,7 +208,10 @@ class TabListView: FlippedView {
         let landing = carried.flatMap { frames[$0.tab.id] }
         // The list's own row stays hidden until the picture of it has landed on it.
         if carried?.isOwn == false { carried = nil }
-        guard TabPasteboardItem.drop(sender, in: tabManager, inSlotOf: neighbor) else { return false }
+        guard TabPasteboardItem.drop(sender, in: tabManager, inSlotOf: neighbor) else {
+            rearrange(.smooth)
+            return false
+        }
         if let landing {
             let x = isRightToLeft ? bounds.width - landing.maxX : landing.minX
             let frame = NSRect(origin: NSPoint(x: x, y: landing.minY), size: landing.size)
@@ -247,7 +257,8 @@ class TabListView: FlippedView {
     }
 
     private func hover(over tab: TerminalTab?) {
-        if let hovered, hovered !== tab {
+        guard tab !== hovered else { return }
+        if let hovered {
             TabDragHover.leave(hovered)
         }
         hovered = tab

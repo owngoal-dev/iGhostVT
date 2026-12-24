@@ -21,8 +21,11 @@ final class TabChipsView: NSView {
         let tab: TerminalTab
         /// Where on the chip the pointer holds it.
         let grip: CGFloat
-        let startY: CGFloat
+        /// Where the pointer was when it lifted the chip.
+        let start: CGPoint
         var pointer: CGFloat
+        /// Not yet while the chip is only held, or on its way in from the end it was picked up at.
+        var scrollsAtEnds = false
         var pulledOut: CGFloat = 0
         var target: Int
         var otherWindow: TabManager?
@@ -44,6 +47,7 @@ final class TabChipsView: NSView {
     private var chips: [TabChipView] = []
     private var scroll: CGFloat = 0
     private var laidOutWidth: CGFloat = 0
+    private var activeTabID: UUID?
     private weak var hovered: TerminalTab?
     private var edgeScrolling: Task<Void, Never>?
     private var carry: Carry? {
@@ -85,7 +89,8 @@ final class TabChipsView: NSView {
 
     /// Makes the chips match the model.
     func update(_ motion: TabMotion?) {
-        let tabs = tabManager.tabs
+        let tabs = tabManager.tabs, oldWidth = chipWidth, oldActiveTabID = activeTabID
+        activeTabID = tabManager.activeTabID
         if let carry, !tabs.contains(where: { $0 === carry.tab }) {
             self.carry = nil
         }
@@ -101,9 +106,10 @@ final class TabChipsView: NSView {
         }
         for chip in chips {
             chip.showsSelection = tabs.count > 1
-            chip.isActive = chip.tab?.id == tabManager.activeTabID
+            chip.isActive = chip.tab?.id == activeTabID
         }
         let removed = Array(kept.values)
+        removed.forEach { $0.isLeaving = true }
         setAccessibilityChildren(chips)
         added.forEach(row.addSubview)
         guard laidOutWidth > 0 else {
@@ -119,8 +125,10 @@ final class TabChipsView: NSView {
         }
         // Switching tabs asks for no motion of its own, but the strip still glides to a chip that was out of sight.
         let isSwitch = added.isEmpty && removed.isEmpty
+        // Whatever else changes, someone looking at the other end of the strip is left there.
+        let reveals = activeTabID != oldActiveTabID || chipWidth != oldWidth
         TabMotion.run(motion ?? (isSwitch ? .smooth : nil), {
-            self.scrollToActiveTab()
+            self.scroll(toShow: reveals ? self.tabManager.activeTab : nil)
             self.placeChips()
             added.forEach { $0.alphaValue = 1 }
             removed.forEach { $0.alphaValue = 0 }
@@ -134,7 +142,7 @@ final class TabChipsView: NSView {
         layer?.cornerRadius = bounds.height / 2
         guard bounds.width != laidOutWidth else { return }
         laidOutWidth = bounds.width
-        scrollToActiveTab()
+        scroll(toShow: tabManager.activeTab)
         placeChips()
     }
 
@@ -195,10 +203,10 @@ final class TabChipsView: NSView {
         place(row, leading: -scroll, y: 0, width: width, height: bounds.height)
     }
 
-    /// Scrolls no further than it takes to show the active chip whole.
-    private func scrollToActiveTab() {
+    /// Scrolls no further than it takes to show the chip of `tab` whole, and never past the ends.
+    private func scroll(toShow tab: TerminalTab?) {
         var position = scroll
-        if carry == nil, let index = chips.firstIndex(where: \.isActive) {
+        if carry == nil, let index = chips.firstIndex(where: { $0.tab === tab }) {
             let start = CGFloat(index) * step
             position = min(max(position, start + chipWidth + Self.margin * 2 - laidOutWidth), start)
         }
@@ -227,7 +235,7 @@ final class TabChipsView: NSView {
         carry = Carry(
             tab: tab,
             grip: pointer + scroll - Self.margin - CGFloat(index) * step,
-            startY: point.y,
+            start: CGPoint(x: pointer, y: point.y),
             pointer: pointer,
             target: index,
         )
@@ -237,7 +245,8 @@ final class TabChipsView: NSView {
         edgeScrolling = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 16_000_000)
-                self?.scrollNearEdge(over: 0.016)
+                guard let self else { return }
+                scrollNearEdge(over: 0.016)
             }
         }
     }
@@ -246,7 +255,12 @@ final class TabChipsView: NSView {
         guard var carry, chip.tab === carry.tab else { return }
         let point = convert(event.locationInWindow, from: nil)
         carry.pointer = fromLeading(point.x)
-        carry.pulledOut = abs(point.y - carry.startY)
+        carry.pulledOut = abs(point.y - carry.start.y)
+        let speed = TabDragRules.autoscrollSpeed(at: carry.pointer, length: laidOutWidth)
+        let travel = carry.pointer - carry.start.x
+        if speed == 0 || (abs(travel) > TabDragRules.dragStart && travel * speed > 0) {
+            carry.scrollsAtEnds = true
+        }
         carry.otherWindow = window.flatMap { window in
             TabWindowMove.canMerge(carry.tab)
                 ? otherStrip(under: window.convertPoint(toScreen: event.locationInWindow))
@@ -258,7 +272,7 @@ final class TabChipsView: NSView {
 
     /// Held near an end of a strip that has more chips past it.
     private func scrollNearEdge(over interval: TimeInterval) {
-        guard let carry, carry.isInStrip, scrollLimit > 0,
+        guard let carry, carry.isInStrip, carry.scrollsAtEnds, scrollLimit > 0,
               let chip = chips.first(where: { $0.tab === carry.tab })
         else { return }
         let speed = TabDragRules.autoscrollSpeed(at: carry.pointer, length: laidOutWidth)
@@ -309,7 +323,6 @@ final class TabChipsView: NSView {
         carry(chip, to: event)
         guard let carry, carry.tab === chip.tab else { return }
         let tabs = tabManager.tabs
-        settle(chip)
         switch carry.outcome {
         case .stay:
             break
@@ -324,6 +337,8 @@ final class TabChipsView: NSView {
                 TabWindowMove.merge(.init(tab: carry.tab, window: tabManager), into: other)
             }
         }
+        // Last: it goes from under the pointer to where it is now, and the strip scrolls no further than that.
+        settle(chip)
     }
 
     /// Whatever cut the drag short, the chip only goes back to its slot.
@@ -335,7 +350,12 @@ final class TabChipsView: NSView {
     private func settle(_ chip: TabChipView) {
         carry = nil
         chip.lift = nil
-        DS.animate(.smooth, { self.placeChips() }, completion: { chip.removeLiftedPlate() })
+        DS.animate(.smooth, {
+            self.scroll(toShow: chip.tab)
+            self.placeChips()
+            // Its tab may have gone to another window.
+            chip.applyLiftedLook()
+        }, completion: { chip.removeLiftedPlate() })
     }
 
     private func fromLeading(_ x: CGFloat) -> CGFloat {
@@ -387,7 +407,8 @@ extension TabChipsView {
     }
 
     private func hover(over tab: TerminalTab?) {
-        if let hovered, hovered !== tab {
+        guard tab !== hovered else { return }
+        if let hovered {
             TabDragHover.leave(hovered)
         }
         hovered = tab

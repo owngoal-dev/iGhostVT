@@ -58,6 +58,9 @@ final class SidebarListView: NSView {
         for view in [scrollView, newTabRow, header, footer] {
             addSubview(view)
         }
+        // A tab dragged past the last one, over New Tab or the bare end of the sidebar, still is over the list.
+        registerForDraggedTypes(rows.registeredDraggedTypes)
+        rows.unregisterDraggedTypes()
 
         rows.collapsedDevices = interface.sidebar.collapsedDevices
         rows.onArrange = { [weak self] in
@@ -163,6 +166,28 @@ final class SidebarListView: NSView {
             ),
             options: .alignAllEdgesNearest,
         )
+    }
+
+    // MARK: - What is dragged in
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        rows.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        rows.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        rows.draggingExited(sender)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        rows.draggingEnded(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        rows.performDragOperation(sender)
     }
 
     // MARK: - Actions

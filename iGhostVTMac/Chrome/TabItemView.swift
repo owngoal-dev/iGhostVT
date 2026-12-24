@@ -23,6 +23,9 @@ class TabItemView: NSView {
         }
     }
 
+    /// Its tab is gone and it only fades out: a click is for whatever takes its place.
+    var isLeaving = false
+
     /// The left button went down here, and has neither come up nor moved off yet.
     var press: NSEvent?
 
@@ -91,7 +94,7 @@ class TabItemView: NSView {
 
     /// Labels and badges are only drawing; the close button is the one part with a click of its own.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
+        guard !isLeaving, let hit = super.hitTest(point) else { return nil }
         return hit === closeButton ? hit : self
     }
 

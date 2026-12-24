@@ -113,7 +113,9 @@ final class TabOverviewView: FlippedView {
     }
 
     private func placeCards() {
-        cards.setFrameSize(NSSize(width: scrollView.bounds.width, height: cards.contentHeight))
+        // Down to the end of the window, so a card dragged past the last one still is over the list.
+        let height = max(cards.contentHeight, scrollView.bounds.height)
+        cards.setFrameSize(NSSize(width: scrollView.bounds.width, height: height))
     }
 
     // MARK: - Input
