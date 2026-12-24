@@ -25,6 +25,7 @@ final class QueryTextField: NSTextField, NSTextFieldDelegate {
         usesSingleLineMode = true
         lineBreakMode = .byClipping
         cell?.isScrollable = true
+        alignToLeadingEdge()
         delegate = self
         setAccessibilityLabel(placeholder)
         font = DS.font(.body)
@@ -54,6 +55,19 @@ final class QueryTextField: NSTextField, NSTextFieldDelegate {
         guard let window else { return }
         window.makeFirstResponder(self)
         currentEditor()?.selectAll(nil)
+    }
+
+    /// Gives up the keyboard, to nobody.
+    func endEditing() {
+        if currentEditor() != nil {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    func dropComposition() {
+        guard isComposing, let editor = currentEditor() as? NSTextView else { return }
+        editor.inputContext?.discardMarkedText()
+        editor.unmarkText()
     }
 
     /// `controlTextDidBeginEditing` waits for the first change; clicking into the field already counts.

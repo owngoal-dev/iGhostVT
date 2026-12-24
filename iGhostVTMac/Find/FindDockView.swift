@@ -14,6 +14,10 @@ final class FindDockView: NSView {
 
     /// The active tab's search; each tab keeps its own.
     var search: TerminalSearch? {
+        willSet {
+            // The field is about to be another tab's. What was typed or half composed in it stays with this one.
+            if newValue !== search { query.field.endEditing() }
+        }
         didSet {
             guard search !== oldValue else { return }
             oldValue?.isEditing = false
@@ -218,6 +222,7 @@ private final class FindQueryView: FlippedView {
     }
 
     private func clear() {
+        field.dropComposition()
         field.show("")
         field.onEdit("")
         updateClearButton()
