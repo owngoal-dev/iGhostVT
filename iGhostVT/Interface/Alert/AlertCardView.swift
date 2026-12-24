@@ -180,7 +180,7 @@ private struct AlertFirstResponder: UIViewRepresentable {
             let command = UIKeyCommand(
                 input: "\r",
                 modifierFlags: [],
-                action: #selector(performDefaultAction),
+                action: #selector(fireReturn),
             )
             command.wantsPriorityOverSystemBehavior = true
             return [command]
@@ -190,14 +190,11 @@ private struct AlertFirstResponder: UIViewRepresentable {
             super.didMoveToWindow()
             #if targetEnvironment(macCatalyst)
                 let center = NotificationCenter.default
-                center.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
-                if let window {
-                    center.addObserver(
-                        self,
-                        selector: #selector(windowDidBecomeKey),
-                        name: UIWindow.didBecomeKeyNotification,
-                        object: window,
-                    )
+                for name in [UIWindow.didBecomeKeyNotification, Notification.Name("NSWindowDidBecomeKeyNotification")] {
+                    center.removeObserver(self, name: name, object: nil)
+                    if window != nil {
+                        center.addObserver(self, selector: #selector(windowDidBecomeKey), name: name, object: nil)
+                    }
                 }
             #endif
             if window != nil {
@@ -216,7 +213,7 @@ private struct AlertFirstResponder: UIViewRepresentable {
         /// On Catalyst, only the key window's card may claim focus so background windows don't hijack Return.
         private var isInKeyWindow: Bool {
             #if targetEnvironment(macCatalyst)
-                window?.isKeyWindow == true
+                window?.hasKeyboard == true
             #else
                 true
             #endif
@@ -250,7 +247,8 @@ private struct AlertFirstResponder: UIViewRepresentable {
         // Forward unhandled presses to `UIApplication`, never `super`, to avoid SwiftUI's
         // `UIKitKeyPressResponder` infinite recursion on iPadOS 26+.
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            if consumeReturn(presses) {
+            if isUnmodifiedReturn(presses) {
+                fireReturn()
                 return
             }
             UIApplication.shared.pressesBegan(presses, with: event)
@@ -271,16 +269,6 @@ private struct AlertFirstResponder: UIViewRepresentable {
             UIApplication.shared.pressesCancelled(presses, with: event)
         }
 
-        @objc private func performDefaultAction() {
-            fireReturn()
-        }
-
-        private func consumeReturn(_ presses: Set<UIPress>) -> Bool {
-            guard isUnmodifiedReturn(presses) else { return false }
-            fireReturn()
-            return true
-        }
-
         private func isUnmodifiedReturn(_ presses: Set<UIPress>) -> Bool {
             presses.contains { press in
                 guard let key = press.key else { return false }
@@ -290,7 +278,7 @@ private struct AlertFirstResponder: UIViewRepresentable {
             }
         }
 
-        private func fireReturn() {
+        @objc private func fireReturn() {
             guard !isHandlingReturn else { return }
             isHandlingReturn = true
             onReturn()

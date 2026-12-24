@@ -212,7 +212,7 @@ struct WaitForPromptIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let ready = try await ShortcutDaemonClient.withConnection { client in
-            try await client.waitForPrompt(session.daemonID, timeout: TimeInterval(timeout)) != nil
+            try await client.waitForPrompt(session.daemonID, timeout: TimeInterval(timeout))
         }
         return .result(value: ready)
     }
@@ -305,7 +305,7 @@ struct RunCommandIntent: AppIntent {
                     // The new shell has to reach its prompt before it can
                     // take the command — after a reboot that alone takes a
                     // while.
-                    guard try await client.waitForPrompt(sessionID, timeout: deadline.timeIntervalSinceNow) != nil else {
+                    guard try await client.waitForPrompt(sessionID, timeout: deadline.timeIntervalSinceNow) else {
                         throw ShortcutError.commandTimedOut
                     }
                 }

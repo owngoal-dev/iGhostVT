@@ -117,8 +117,13 @@ func (s *Server) applyEndpointLocked(endpoint, how string) error {
 	s.mu.Lock()
 	s.endpoint = endpoint
 	s.mu.Unlock()
-	ready := fmt.Sprintf("ighostvt-relay %s (relay protocol %d): relay %q ready at %s (%s)",
-		s.opts.Version, protocol.Version, name, endpoint, how)
+	ready := fmt.Sprintf(
+		"ighostvt-relay %s (relay protocol %d): relay %q ready at %s (%s)",
+		s.opts.Version,
+		protocol.Version,
+		name,
+		endpoint,
+		how)
 
 	relay, err := dir.LoadRelay()
 	if err != nil {
@@ -152,7 +157,7 @@ func (s *Server) applyEndpointLocked(endpoint, how string) error {
 	}
 
 	config, err := dir.LoadConfig()
-	matched := err == nil && config != nil && store.Matches(config, relay)
+	matched := store.Matches(config, relay)
 	var endpointWarning string
 	if matched && (config.Endpoint != endpoint || config.Name != name) {
 		if config.Endpoint != endpoint {
@@ -169,10 +174,14 @@ func (s *Server) applyEndpointLocked(endpoint, how string) error {
 	case err != nil:
 		s.log.Printf("warning: %s cannot be read (%v)", dir.ConfigPath(), err)
 	case config == nil:
-		s.log.Printf("warning: %s was deleted, and with it the relay's private key. Devices that imported it keep working; "+
-			"to set up another device, run `ighostvt-relay rotate`, which makes a new key — every device then imports the new file", dir.ConfigPath())
+		s.log.Printf(
+			"warning: %s was deleted, and with it the relay's private key. Devices that imported it keep working; "+
+				"to set up another device, run `ighostvt-relay rotate`, which makes a new key — every device then imports the new file",
+			dir.ConfigPath())
 	case !matched:
-		s.log.Printf("warning: %s does not carry this relay's key; run `ighostvt-relay rotate` to make a matching pair", dir.ConfigPath())
+		s.log.Printf(
+			"warning: %s does not carry this relay's key; run `ighostvt-relay rotate` to make a matching pair",
+			dir.ConfigPath())
 	default:
 		if endpointWarning != "" {
 			s.log.Print(endpointWarning)
@@ -193,7 +202,9 @@ func (s *Server) Rotate() (string, error) {
 	if endpoint == "" {
 		e, _, err := s.opts.Endpoint()
 		if err != nil {
-			return "", fmt.Errorf("the relay has no public address to write into the configuration (%v); set RELAY_PUBLIC_HOST", err)
+			return "", fmt.Errorf(
+				"the relay has no public address to write into the configuration (%v); set RELAY_PUBLIC_HOST",
+				err)
 		}
 		endpoint = e
 	}
@@ -227,7 +238,10 @@ func (s *Server) Rotate() (string, error) {
 		s.drop.endSessions()
 	}
 	s.log.Printf("rotated the relay key; %d host(s) dropped", len(hosts))
-	return fmt.Sprintf("New key written; %d host(s) dropped. Every device has to import the new configuration:\n    %s", len(hosts), SaveCommand), nil
+	return fmt.Sprintf(
+		"New key written; %d host(s) dropped. Every device has to import the new configuration:\n    %s",
+		len(hosts),
+		SaveCommand), nil
 }
 
 // Forget removes a host id's binding, so the next registration binds a new

@@ -104,10 +104,12 @@ xpc_connection_set_event_handler(daemonListener) { event in
         clientPID: getpid(),
         isRemoteHelper: true,
         mcpSender: .otherClient,
+        mayReloadHelpers: false,
         queue: control,
         supervisor: supervisor,
         remote: remoteSupervisor,
         mcp: mcpSupervisor,
+        reloadHelpers: { _, answer in answer(XPCMessage.reply(.operationFailed), nil) },
     ) { peer in
         peers.removeValue(forKey: peer.peerID)
     }

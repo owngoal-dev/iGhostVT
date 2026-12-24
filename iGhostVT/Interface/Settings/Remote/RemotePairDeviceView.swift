@@ -59,7 +59,10 @@ struct RemotePairDeviceView: View {
                 .multilineTextAlignment(.center)
                 .focused($isCodeFocused)
                 .padding(.vertical, DS.Padding.m)
-                .background(Color(UIColor.secondarySystemBackground), in: RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous))
+                .background(
+                    Color(UIColor.secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous)
+                )
                 .disabled(isPairing)
                 .onChange(of: code) { value in
                     let digits = String(value.filter(\.isNumber).prefix(RemoteAccess.pairingCodeLength))

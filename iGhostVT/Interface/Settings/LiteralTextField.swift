@@ -16,7 +16,10 @@
         func makeUIView(context: Context) -> UITextField {
             let field = UITextField(frame: .zero)
             field.font = UIFontMetrics(forTextStyle: .body).scaledFont(
-                for: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular),
+                for: .monospacedSystemFont(
+                    ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize,
+                    weight: .regular
+                ),
             )
             field.adjustsFontForContentSizeCategory = true
             field.autocapitalizationType = .none

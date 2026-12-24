@@ -117,7 +117,6 @@ func (s *Server) takeParkedLocked(h *hostConn) *parkedLeg {
 	pl := h.parked[len(h.parked)-1]
 	s.unparkLocked(pl)
 	pl.timer.Stop()
-	pl.timer = nil
 	return pl
 }
 
@@ -185,9 +184,7 @@ func (s *Server) serveParked(pl *parkedLeg) {
 	s.mu.Lock()
 	s.unparkLocked(pl)
 	delete(pl.host.joining, pl)
-	if pl.timer != nil {
-		pl.timer.Stop()
-	}
+	pl.timer.Stop()
 	sp := pl.sp
 	answered := n > 0 && !pl.settled
 	pl.settled = true

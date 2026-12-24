@@ -291,18 +291,30 @@ func checkFalseStart() {
     check(both.answered && both.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
     check(both.trace.alpn == RemoteTLS.applicationProtocol, "they agree on \(RemoteTLS.applicationProtocol)")
     check(both.trace.isFull, "in a full handshake")
-    check(both.trace.clientDataBeforeServerFinished, "and the first frame leaves with the client's Finished, a round trip sooner")
+    check(
+        both.trace.clientDataBeforeServerFinished,
+        "and the first frame leaves with the client's Finished, a round trip sooner"
+    )
 
     print("tls false start: an app's link and a host as 1.7.0 (462)")
     let oldHost = falseStartTrace(clientFalseStart: true, listener: RemoteTLS.parameters(keys: keys))
-    check(oldHost.answered && oldHost.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
+    check(
+        oldHost.answered && oldHost.exportersMatch,
+        "the first frame is answered, both ends with the same exporter secret"
+    )
     check(oldHost.trace.sawServerHello && oldHost.trace.alpn == nil, "nothing is agreed")
     check(oldHost.trace.isFull, "in a full handshake")
-    check(!oldHost.trace.clientDataBeforeServerFinished, "and the client waits for the host's Finished, as it always did")
+    check(
+        !oldHost.trace.clientDataBeforeServerFinished,
+        "and the client waits for the host's Finished, as it always did"
+    )
 
     print("tls false start: a client as 1.7.0 (462) and a host after it")
     let oldClient = falseStartTrace(clientFalseStart: false, listener: RemoteTLS.listenerParameters(keys: keys))
-    check(oldClient.answered && oldClient.exportersMatch, "the first frame is answered, both ends with the same exporter secret")
+    check(
+        oldClient.answered && oldClient.exportersMatch,
+        "the first frame is answered, both ends with the same exporter secret"
+    )
     check(oldClient.trace.sawServerHello && oldClient.trace.alpn == nil, "nothing is agreed")
     check(!oldClient.trace.clientDataBeforeServerFinished, "and the client waits for the host's Finished")
 

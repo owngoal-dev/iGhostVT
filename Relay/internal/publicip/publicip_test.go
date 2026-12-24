@@ -92,7 +92,7 @@ func TestCloudflare(t *testing.T) {
 		fmt.Fprint(w, "fl=1\nh=1.1.1.1\nip=203.0.113.7\nts=1\nvisit_scheme=https\n")
 	}))
 	defer srv.Close()
-	addr, err := Cloudflare(srv.URL, srv.Client()).Lookup(context.Background())
+	addr, err := Cloudflare(srv.URL).Lookup(context.Background())
 	if err != nil || addr.String() != "203.0.113.7" {
 		t.Fatalf("got %v, %v", addr, err)
 	}
@@ -101,7 +101,7 @@ func TestCloudflare(t *testing.T) {
 		fmt.Fprint(w, "fl=1\nh=1.1.1.1\n")
 	}))
 	defer bad.Close()
-	if _, err := Cloudflare(bad.URL, bad.Client()).Lookup(context.Background()); err == nil {
+	if _, err := Cloudflare(bad.URL).Lookup(context.Background()); err == nil {
 		t.Fatal("a page without ip= answered")
 	}
 
@@ -109,7 +109,7 @@ func TestCloudflare(t *testing.T) {
 		http.Error(w, "no", http.StatusServiceUnavailable)
 	}))
 	defer down.Close()
-	if _, err := Cloudflare(down.URL, down.Client()).Lookup(context.Background()); err == nil {
+	if _, err := Cloudflare(down.URL).Lookup(context.Background()); err == nil {
 		t.Fatal("a 503 answered")
 	}
 }

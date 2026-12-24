@@ -11,7 +11,13 @@ import Foundation
 //   paired-hosts rewrite <file>     writes the file again with the same hosts
 
 func host(_ id: String) -> PairedRemoteHost {
-    PairedRemoteHost(id: id, name: id, deviceID: "device", deviceKey: Data(repeating: 7, count: 32), pairedAt: Date(timeIntervalSince1970: 0))
+    PairedRemoteHost(
+        id: id,
+        name: id,
+        deviceID: "device",
+        deviceKey: Data(repeating: 7, count: 32),
+        pairedAt: Date(timeIntervalSince1970: 0)
+    )
 }
 
 func add(_ ids: [String], at url: URL) {
@@ -94,7 +100,10 @@ let writers = (0 ..< 8).map { writer in
     run(["add", url.path] + (0 ..< 20).map { "w\(writer)-\($0)" })
 }
 writers.forEach { $0.waitUntilExit() }
-check(PairedHostFile.read(at: url).hosts.count == 161, "concurrent writers lose nothing (\(PairedHostFile.read(at: url).hosts.count) of 161)")
+check(
+    PairedHostFile.read(at: url).hosts.count == 161,
+    "concurrent writers lose nothing (\(PairedHostFile.read(at: url).hosts.count) of 161)"
+)
 
 print("paired hosts cache")
 try? FileManager.default.removeItem(at: url)
@@ -145,7 +154,10 @@ cache.modify { hosts in
     return true
 }
 let ids = Set(PairedHostFile.read(at: url).hosts.map(\.id))
-check(ids.contains("cli-2") && ids.contains("own-after") && ids.count == before + 2, "a change keeps what another process wrote meanwhile")
+check(
+    ids.contains("cli-2") && ids.contains("own-after") && ids.count == before + 2,
+    "a change keeps what another process wrote meanwhile"
+)
 settle()
 
 let beforeAnswer = announced.count
@@ -153,7 +165,10 @@ writesInAnswer = true
 run(["add", url.path, "cli-3"]).waitUntilExit()
 settle(until: { announced.count > beforeAnswer })
 settle(seconds: 1)
-check(announced.count == beforeAnswer + 1, "a write made in answer comes back as nothing (\(announced.count - beforeAnswer))")
+check(
+    announced.count == beforeAnswer + 1,
+    "a write made in answer comes back as nothing (\(announced.count - beforeAnswer))"
+)
 writesInAnswer = false
 
 // Writers on both sides at once: the file ends with everything, and the
@@ -170,6 +185,103 @@ settle(seconds: 1)
 let file = PairedHostFile.read(at: url).hosts
 check(file.filter { $0.id.hasPrefix("race-") }.count == 60, "both sides' racing writes all land")
 check(Set(cache.hosts.map(\.id)) == Set(file.map(\.id)), "and the cache ends where the file is")
+
+// A file that is there and cannot be opened: what iOS gives an app it starts
+// between a restart and the first unlock.
+print("paired hosts file that cannot be read")
+let locked = directory.appendingPathComponent("locked/" + PairedHostFile.fileName)
+add(["kept-1", "kept-2"], at: locked)
+chmod(locked.path, 0)
+let unlocked = Counter()
+let lateCache = PairedHostCache(url: locked) { unlocked.increment() }
+check(lateCache.hosts.isEmpty && lateCache.knownHosts == nil, "is not the same as no paired device")
+check(PairedHostFile.reading(at: directory.appendingPathComponent("none.json")).hosts == [], "which no file is")
+var refused = 0
+let pairedWhileLocked = lateCache.modify(failed: { refused += 1 }) { hosts in
+    hosts.append(host("new"))
+    return true
+}
+check(!pairedWhileLocked && refused == 1, "a change to it fails, and says so")
+add(["cli-new"], at: locked)
+lateCache.recheck()
+check(unlocked.count == 0, "looking again while it is still closed announces nothing (\(unlocked.count))")
+chmod(locked.path, 0o600)
+check(
+    PairedHostFile.read(at: locked).hosts.map(\.id) == ["kept-1", "kept-2"],
+    "no write, from here or `ighostvt-cli`, has replaced it"
+)
+lateCache.recheck()
+check(unlocked.count == 1, "once it opens, that is announced (\(unlocked.count))")
+check(lateCache.knownHosts?.map(\.id) == ["kept-1", "kept-2"], "and the hosts are there")
+lateCache.recheck()
+settle()
+check(unlocked.count == 1, "once only (\(unlocked.count))")
+
+chmod(locked.path, 0)
+let askedAgain = Counter()
+let askedCache = PairedHostCache(url: locked) { askedAgain.increment() }
+_ = askedCache.hosts
+chmod(locked.path, 0o600)
+check(askedCache.hosts.count == 2 && askedAgain.count == 1, "whoever asks next reads it, and the rest hear of it")
+
+chmod(locked.path, 0)
+run(["rewrite", locked.path]).waitUntilExit()
+settle()
+check(askedCache.hosts.count == 2, "hosts already read stay while the file is closed")
+chmod(locked.path, 0o600)
+
+print("paired hosts file that is damaged")
+let damage = Data("[{".utf8)
+try! damage.write(to: locked)
+let damagedCache = PairedHostCache(url: locked) {}
+check(damagedCache.hosts.isEmpty && damagedCache.knownHosts == nil, "does not say nobody is paired")
+damagedCache.modify { hosts in
+    hosts.append(host("new"))
+    return true
+}
+check(PairedHostFile.read(at: locked).hosts.map(\.id) == ["new"], "a device can still be paired")
+check(
+    (try? Data(contentsOf: PairedHostFile.damagedURL(for: locked))) == damage,
+    "and the damaged file is kept beside the new one"
+)
+
+// Damaged by someone else while the app runs, which has read it already.
+let overwritten = directory.appendingPathComponent("overwritten/" + PairedHostFile.fileName)
+add(["held-1", "held-2"], at: overwritten)
+let emptied = Counter()
+let holdingCache = PairedHostCache(url: overwritten) { emptied.increment() }
+check(holdingCache.hosts.count == 2, "read before it is damaged")
+try! damage.write(to: overwritten)
+holdingCache.recheck()
+settle()
+check(
+    holdingCache.knownHosts?.map(\.id) == ["held-1", "held-2"] && emptied.count == 0,
+    "its hosts stay, and nothing is announced (\(emptied.count))"
+)
+let isSaved = holdingCache.modify { hosts in
+    hosts.append(host("held-new"))
+    return true
+}
+settle()
+check(
+    isSaved && PairedHostFile.read(at: overwritten).hosts.map(\.id) == ["held-1", "held-2", "held-new"],
+    "a change writes back every host held, not only the new one"
+)
+check(
+    (try? Data(contentsOf: PairedHostFile.damagedURL(for: overwritten))) == damage,
+    "with the damaged file kept beside it"
+)
+// The same, before anything has looked at the damaged file.
+try! damage.write(to: overwritten)
+holdingCache.modify { hosts in
+    hosts.removeAll { $0.id == "held-1" }
+    return true
+}
+settle()
+check(
+    PairedHostFile.read(at: overwritten).hosts.map(\.id) == ["held-2", "held-new"] && emptied.count == 0,
+    "also when the change is the first to find it so (\(emptied.count))"
+)
 
 print(failures == 0 ? "paired hosts: all checks passed" : "paired hosts: \(failures) failed")
 exit(failures == 0 ? 0 : 1)

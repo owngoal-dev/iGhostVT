@@ -7,7 +7,7 @@ import SwiftUI
 
 struct BarCircleGlyph: View {
     let systemName: String
-    var size: CGFloat = 44
+    let size: CGFloat
 
     init(_ systemName: String, size: CGFloat = 44) {
         self.systemName = systemName

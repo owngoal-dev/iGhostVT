@@ -56,7 +56,13 @@ final class MacUpdater: @unchecked Sendable {
         private static let appExecutable = "Contents/MacOS/iGhostVT"
         private static let incomingPrefix = ".iGhostVT.app.update-"
         /// Every helper in `Contents/MacOS` is verified individually against the team ID.
-        private static let helperExecutables = ["ighostvtd", "ighostvtd-io", "ighostvtd-remote", "ighostvt-mcp", "ighostvt-cli"]
+        private static let helperExecutables = [
+            "ighostvtd",
+            "ighostvtd-io",
+            "ighostvtd-remote",
+            "ighostvt-mcp",
+            "ighostvt-cli"
+        ]
         private static let latestReleaseURL = URL(string: "https://api.github.com/repos/owngoal-dev/iGhostVT/releases/latest")!
         private static let quitTimeout: TimeInterval = 20
         private static let lateQuitTimeout: TimeInterval = 60
@@ -170,7 +176,12 @@ final class MacUpdater: @unchecked Sendable {
             isCancelled = false
         }
 
-        private func set(_ state: HostUpdateState, latest: String? = nil, progress: Double? = nil, message: String? = nil) {
+        private func set(
+            _ state: HostUpdateState,
+            latest: String? = nil,
+            progress: Double? = nil,
+            message: String? = nil
+        ) {
             lock.withLock {
                 snapshot.state = state
                 if let latest {
@@ -194,8 +205,14 @@ final class MacUpdater: @unchecked Sendable {
 
         // MARK: - The installed copy
 
-        private static var bundlePath: String? {
-            guard let resolved = RuntimeEnvironment.currentExecutablePath() else { return nil }
+        /// The bundle this program was started from, whatever is there now: `currentExecutablePath` would
+        /// follow the old copy when another is installed over it by hand.
+        static var bundlePath: String? {
+            var size = UInt32(MAXPATHLEN)
+            var raw = [CChar](repeating: 0, count: Int(size))
+            guard _NSGetExecutablePath(&raw, &size) == 0,
+                  let resolved = RuntimeEnvironment.canonicalPath(String(cString: raw))
+            else { return nil }
             let bundle = URL(fileURLWithPath: resolved)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             return bundle.pathExtension == "app" ? bundle.path : nil
@@ -255,12 +272,8 @@ final class MacUpdater: @unchecked Sendable {
         // MARK: - Check
 
         private func check() {
-            let team = Self.installedTeam()
-            guard case .success = team else {
-                if case let .failure(failure) = team {
-                    set(.unsupported, message: failure.message)
-                }
-                return
+            if case let .failure(failure) = Self.installedTeam() {
+                return set(.unsupported, message: failure.message)
             }
             let found: Release
             do {
@@ -281,7 +294,11 @@ final class MacUpdater: @unchecked Sendable {
             }
             guard found.asset?.sha256 != nil else {
                 lock.withLock { release = nil }
-                return set(.failed, latest: found.version, message: "iGhostVT \(found.version) is out, but its notarized Mac download is not ready yet. Try again in a few minutes.")
+                return set(
+                    .failed,
+                    latest: found.version,
+                    message: "iGhostVT \(found.version) is out, but its notarized Mac download is not ready yet. Try again in a few minutes."
+                )
             }
             let thenInstall = lock.withLock { () -> Bool in
                 release = found
@@ -465,8 +482,12 @@ final class MacUpdater: @unchecked Sendable {
             else {
                 throw Failure("The download is not iGhostVT \(version).")
             }
-            let developerID = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(team)\""
-            try validate(path, requirement: "\(developerID) and identifier \"\(bundleIdentifier)\" and notarized", team: team)
+            let developerID = developerIDRequirement(team: team)
+            try validate(
+                path,
+                requirement: "\(developerID) and identifier \"\(bundleIdentifier)\" and notarized",
+                team: team
+            )
             for helper in helperExecutables {
                 let helperPath = path + "/Contents/MacOS/" + helper
                 guard access(helperPath, X_OK) == 0 else {
@@ -479,8 +500,10 @@ final class MacUpdater: @unchecked Sendable {
         private static func validate(_ path: String, requirement text: String, team: String) throws {
             var code: SecStaticCode?
             var requirement: SecRequirement?
-            guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
-                  SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement
+            guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+                  let code,
+                  SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
+                  let requirement
             else {
                 throw Failure("The download's signature could not be read.")
             }
@@ -656,7 +679,9 @@ final class MacUpdater: @unchecked Sendable {
             var pid: pid_t = 0
             let spawned = posix_spawn(&pid, tool, &actions, &attributes, argv, environ)
             guard spawned == 0 else {
-                throw Failure("\((tool as NSString).lastPathComponent) could not start: \(String(cString: strerror(spawned))).")
+                throw Failure(
+                    "\((tool as NSString).lastPathComponent) could not start: \(String(cString: strerror(spawned)))."
+                )
             }
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}

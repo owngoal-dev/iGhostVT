@@ -11,8 +11,7 @@ import (
 )
 
 // RoleDrop opens a drop zone session: a member puts files on the relay
-// for any other member to take. PROTOCOL.md's "drop" section is the
-// authority.
+// for any other member to take.
 const RoleDrop = "drop"
 
 // Drop zone operations, the `op` of every frame after the drop answer.

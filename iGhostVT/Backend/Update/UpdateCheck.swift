@@ -60,7 +60,10 @@ final class UpdateCheck: ObservableObject {
                 endpoint: .local,
                 in: window ?? HostUpdateFlow.keyWindow,
                 unsupported: { [weak self] reason in
-                    AppLog.info(.app, "update check: the helper does not install here (\(reason ?? "no answer")); downloading instead")
+                    AppLog.info(
+                        .app,
+                        "update check: the helper does not install here (\(reason ?? "no answer")); downloading instead"
+                    )
                     self?.download(in: window)
                 },
                 finished: { [weak self] in
@@ -343,29 +346,21 @@ final class UpdateCheck: ObservableObject {
     }
 
     #if !targetEnvironment(macCatalyst)
-        /// Detects rootless (`/var/jb`) vs roothide (`<jbroot>/Applications`) via canonical paths; nil on Simulator/dev installs.
+        /// Detects rootless (`/var/jb`), roothide (`<jbroot>/Applications`), or a root-owned
+        /// container copy matching `/var/jb/Applications/iGhostVT.app`; nil on Simulator/sideload installs.
         nonisolated static var packageArchitecture: String? {
             #if DEBUG
                 if let forced = UserDefaults.standard.string(forKey: "UpdateCheck.packageArchitecture") {
                     return forced
                 }
             #endif
-            guard let bundle = canonicalPath(Bundle.main.bundlePath) else { return nil }
-            if let bootstrap = canonicalPath("/var/jb"), bundle.hasPrefix(bootstrap + "/") {
-                return "iphoneos-arm64"
-            }
-            let folder = (bundle as NSString).deletingLastPathComponent
-            if (folder as NSString).lastPathComponent == "Applications", folder != "/Applications" {
-                return "iphoneos-arm64e"
-            }
-            return nil
+            return detectedPackageArchitecture
         }
 
-        private nonisolated static func canonicalPath(_ path: String) -> String? {
-            guard let resolved = realpath(path, nil) else { return nil }
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
+        private nonisolated static let detectedPackageArchitecture: String? = PackageArchitecture.detect(
+            bundlePath: Bundle.main.bundlePath,
+            rootlessPrefix: "/var/jb",
+        )
     #endif
 
     /// Downloads on the Mac, where the person looks for a download. A
@@ -373,7 +368,12 @@ final class UpdateCheck: ObservableObject {
     /// share sheet hands the package on, and nothing reads it after.
     private nonisolated static func destinationFolder() throws -> URL {
         #if targetEnvironment(macCatalyst)
-            try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            try FileManager.default.url(
+                for: .downloadsDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: false
+            )
         #else
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Updates", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -435,7 +435,10 @@ final class UpdateCheck: ObservableObject {
             ]
             properties["LSQuarantineOriginURL"] = origin
             do {
-                try (file as NSURL).setResourceValue(properties, forKey: URLResourceKey(rawValue: "NSURLQuarantinePropertiesKey"))
+                try (file as NSURL).setResourceValue(
+                    properties,
+                    forKey: URLResourceKey(rawValue: "NSURLQuarantinePropertiesKey")
+                )
             } catch {
                 AppLog.warning(.app, "update check: quarantine: \(error.localizedDescription)")
             }

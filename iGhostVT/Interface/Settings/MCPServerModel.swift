@@ -12,8 +12,7 @@ final class MCPServerModel: ObservableObject {
 
     private var loop: Task<Void, Never>?
     private weak var window: UIWindow?
-    private var alert: AlertViewController?
-    private var alertRequestID: UInt64?
+    private var shown: (requestID: UInt64, alert: AlertViewController)?
     private var answered: Set<UInt64> = []
 
     func setWindow(_ window: UIWindow?) {
@@ -46,10 +45,9 @@ final class MCPServerModel: ObservableObject {
     func pageDisappeared() {
         loop?.cancel()
         loop = nil
-        let alert = alert
-        self.alert = nil
-        alertRequestID = nil
-        alert?.close()
+        let stale = shown
+        shown = nil
+        stale?.alert.close()
         Task { await MCPServerControl.setConsentWindow(open: false) }
     }
 
@@ -83,12 +81,10 @@ final class MCPServerModel: ObservableObject {
     /// One alert at a time, for the oldest request not answered yet; an
     /// alert whose request ran out or was settled meanwhile goes away.
     private func show(_ waiting: [MCPConsentRequest]) {
-        if let id = alertRequestID {
-            guard !waiting.contains(where: { $0.id == id }) else { return }
-            let stale = alert
-            alert = nil
-            alertRequestID = nil
-            stale?.close()
+        if let shown {
+            guard !waiting.contains(where: { $0.id == shown.requestID }) else { return }
+            self.shown = nil
+            shown.alert.close()
         }
         guard let request = waiting.first(where: { !answered.contains($0.id) }), let window else { return }
         let name = request.clientName.isEmpty ? String(localized: "An MCP client") : request.clientName
@@ -100,16 +96,14 @@ final class MCPServerModel: ObservableObject {
                 AlertAction("Allow", kind: .highlighted) { [weak self] in self?.answer(request.id, allow: true) },
             ],
         )
-        self.alert = alert
-        alertRequestID = request.id
+        shown = (request.id, alert)
         alert.present(in: window)
     }
 
     private func answer(_ id: UInt64, allow: Bool) {
         answered.insert(id)
-        if alertRequestID == id {
-            alert = nil
-            alertRequestID = nil
+        if shown?.requestID == id {
+            shown = nil
         }
         Task { await MCPServerControl.answer(id, allow: allow) }
     }

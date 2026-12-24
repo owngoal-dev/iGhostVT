@@ -282,7 +282,7 @@ struct TerminalStreamTracker: Codable {
 
     // MARK: - Sequences
 
-    private mutating func anywhere(_ byte: UInt8, at offset: Int64) -> Bool {
+    private mutating func anywhere(_ byte: UInt8, at offset: Int64) {
         switch byte {
         case 0x18, 0x1A:
             leave(to: .ground, end: .cancelled, at: offset)
@@ -301,9 +301,8 @@ struct TerminalStreamTracker: Codable {
         case 0x9D:
             leave(to: .oscString, end: .cancelled, at: offset)
         default:
-            return false
+            break
         }
-        return true
     }
 
     private static func isExecutedInSequence(_ byte: UInt8) -> Bool {
@@ -312,7 +311,7 @@ struct TerminalStreamTracker: Codable {
 
     private mutating func sequence(_ byte: UInt8, at offset: Int64) {
         if byte == 0x18 || byte == 0x1A || byte == 0x1B {
-            _ = anywhere(byte, at: offset)
+            anywhere(byte, at: offset)
             return
         }
         if head.count < Self.maximumHead {
@@ -341,7 +340,7 @@ struct TerminalStreamTracker: Codable {
                 state = .ground
                 escapeDispatch(final: byte, at: offset)
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .escapeIntermediate:
             if Self.isExecutedInSequence(byte) {
@@ -354,7 +353,7 @@ struct TerminalStreamTracker: Codable {
                 state = .ground
                 escapeDispatch(final: byte, at: offset)
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .csiEntry:
             if Self.isExecutedInSequence(byte) {
@@ -376,7 +375,7 @@ struct TerminalStreamTracker: Codable {
                 collect(byte)
                 state = .csiParam
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .csiParam:
             if Self.isExecutedInSequence(byte) {
@@ -394,7 +393,7 @@ struct TerminalStreamTracker: Codable {
                 collect(byte)
                 state = .csiIntermediate
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .csiIntermediate:
             if Self.isExecutedInSequence(byte) {
@@ -409,7 +408,7 @@ struct TerminalStreamTracker: Codable {
             } else if byte >= 0x30, byte <= 0x3F {
                 state = .csiIgnore
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .csiIgnore:
             if Self.isExecutedInSequence(byte) {
@@ -417,7 +416,7 @@ struct TerminalStreamTracker: Codable {
             } else if byte >= 0x40, byte <= 0x7E {
                 state = .ground
             } else if byte >= 0x80 {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .dcsEntry:
             if Self.isExecutedInSequence(byte) || byte == 0x7F {
@@ -436,7 +435,7 @@ struct TerminalStreamTracker: Codable {
             } else if byte >= 0x40, byte <= 0x7E {
                 hookDCS(final: byte)
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .dcsParam:
             if Self.isExecutedInSequence(byte) || byte == 0x7F {
@@ -451,7 +450,7 @@ struct TerminalStreamTracker: Codable {
             } else if byte >= 0x40, byte <= 0x7E {
                 hookDCS(final: byte)
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .dcsIntermediate:
             if Self.isExecutedInSequence(byte) || byte == 0x7F {
@@ -463,7 +462,7 @@ struct TerminalStreamTracker: Codable {
             } else if byte >= 0x40, byte <= 0x7E {
                 hookDCS(final: byte)
             } else {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         case .dcsPassthrough, .dcsIgnore:
             break
@@ -477,7 +476,7 @@ struct TerminalStreamTracker: Codable {
             if byte < 0x80 {
                 appendPayload(byte)
             } else if byte <= 0x9F {
-                _ = anywhere(byte, at: offset)
+                anywhere(byte, at: offset)
             }
         }
     }

@@ -145,7 +145,12 @@ private func makeFormRequest(
         let ev = v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? v
         return "\(ek)=\(ev)"
     }.joined(separator: "&")
-    return makeRequest(method, path, headers: ["Content-Type": "application/x-www-form-urlencoded"], body: Data(encoded.utf8))
+    return makeRequest(
+        method,
+        path,
+        headers: ["Content-Type": "application/x-www-form-urlencoded"],
+        body: Data(encoded.utf8)
+    )
 }
 
 private func extractHiddenNonce(from html: String) -> String? {
@@ -257,11 +262,20 @@ for origin in ["null", "file:///", "http://evil.local.example", "chrome-extensio
 }
 
 // 2b. Only this device and the local network are served.
-for address in ["127.0.0.1", "192.168.1.9", "10.0.0.2", "172.20.1.1", "169.254.3.4", "::1", "fe80::1", "fd00::5", "::ffff:192.168.1.9"] {
-    expect(RemoteNetwork.isLocal(.hostPort(host: NWEndpoint.Host(address), port: 1)), "\(address) is on the local network")
+for address in [
+    "127.0.0.1", "192.168.1.9", "10.0.0.2", "172.20.1.1", "169.254.3.4",
+    "::1", "fe80::1", "fd00::5", "::ffff:192.168.1.9"
+] {
+    expect(
+        RemoteNetwork.isLocal(.hostPort(host: NWEndpoint.Host(address), port: 1)),
+        "\(address) is on the local network"
+    )
 }
 for address in ["8.8.8.8", "100.100.1.1", "2001:4860:4860::8888", "::ffff:8.8.8.8"] {
-    expect(!RemoteNetwork.isLocal(.hostPort(host: NWEndpoint.Host(address), port: 1)), "\(address) is not on the local network")
+    expect(
+        !RemoteNetwork.isLocal(.hostPort(host: NWEndpoint.Host(address), port: 1)),
+        "\(address) is not on the local network"
+    )
 }
 
 // 3. Unauthenticated /mcp returns 401 with resource_metadata
@@ -323,7 +337,10 @@ func authorize(answer: MCPConsentState, state: String? = nil) -> String {
 authority.isWindowOpen = false
 let closed = router.handle(makeRequest("GET", "/authorize", query: authorizeQuery()))
 expect(closed.status == 403, "GET /authorize with no consent window must be refused")
-expect(extractHiddenNonce(from: String(decoding: closed.body, as: UTF8.self)) == nil, "a refused request must carry no nonce")
+expect(
+    extractHiddenNonce(from: String(decoding: closed.body, as: UTF8.self)) == nil,
+    "a refused request must carry no nonce"
+)
 expect(authority.lastID == 0, "a refused request must not reach the app")
 
 authority.isWindowOpen = true
@@ -354,18 +371,27 @@ if let styleStart = html.range(of: "<style>"),
     expect(false, "consent HTML must include a <style> block")
 }
 let csp = waiting.headers.first { $0.0 == "Content-Security-Policy" }?.1 ?? ""
-expect(csp.contains("script-src 'nonce-") && csp.contains("connect-src 'self'"), "the waiting page's CSP must allow only its own script and polling")
+expect(
+    csp.contains("script-src 'nonce-") && csp.contains("connect-src 'self'"),
+    "the waiting page's CSP must allow only its own script and polling"
+)
 let nonce = extractHiddenNonce(from: html)!
 let selfApproval = router.handle(makeFormRequest("POST", "/authorize", form: ["nonce": nonce, "decision": "approve"]))
 expect(selfApproval.status == 403, "POST /authorize approve must be refused")
 expect((status(nonce)["state"] as? String) == "pending", "a refused self-approval must leave the request waiting")
 let cancel = router.handle(makeFormRequest("POST", "/authorize", form: ["nonce": nonce, "decision": "deny"]))
 expect(cancel.status == 302, "Cancel must redirect")
-expect((cancel.headers.first { $0.0.lowercased() == "location" }?.1 ?? "").contains("error=access_denied"), "Cancel must deny")
+expect(
+    (cancel.headers.first { $0.0.lowercased() == "location" }?.1 ?? "").contains("error=access_denied"),
+    "Cancel must deny"
+)
 
 // Refused in the app.
 let refused = authorize(answer: .denied, state: "s0")
-expect(refused.contains("error=access_denied") && refused.contains("state=s0"), "a refusal must reach the client as access_denied")
+expect(
+    refused.contains("error=access_denied") && refused.contains("state=s0"),
+    "a refusal must reach the client as access_denied"
+)
 
 // Allowed in the app.
 let location = authorize(answer: .allowed, state: "xyz123")
@@ -409,7 +435,10 @@ let refreshed = router.handle(makeFormRequest("POST", "/token", form: [
 expect(refreshed.status == 200, "refresh_token grant must succeed")
 let newAccessToken = jsonBody(refreshed)["access_token"] as! String
 expect(newAccessToken != accessToken, "refresh must rotate access_token")
-expect(authority.reports(settlingOn: [0, 1]) == [0, 1], "a token must report one authorized client, and a refresh no change")
+expect(
+    authority.reports(settlingOn: [0, 1]) == [0, 1],
+    "a token must report one authorized client, and a refresh no change"
+)
 
 // 6. Authenticated MCP calls + session isolation
 let authHeader = ["Authorization": "Bearer \(newAccessToken)"]
@@ -486,11 +515,49 @@ let afterRevoke = router.handle(makeJSONRequest("POST", "/mcp", headers: authHea
     "method": "ping",
 ]))
 expect(afterRevoke.status == 401, "revoked token must return 401")
-expect(authority.reports(settlingOn: [0, 1, 0]) == [0, 1, 0], "revoking the last token must report no authorized clients")
+expect(
+    authority.reports(settlingOn: [0, 1, 0]) == [0, 1, 0],
+    "revoking the last token must report no authorized clients"
+)
 
 // 7. Marker parsing check
 let parsed = DaemonShellBackend.extractMarker(from: "hello world\n__MARKER__:42\n", marker: "__MARKER__")
 expect(parsed?.output == "hello world" && parsed?.exitCode == 42, "marker extraction failed")
+
+/// The shell a command runs in prints the marker however the command ends.
+private func exec(_ command: String, shell: String) -> (output: String, exitCode: Int)? {
+    let marker = "__TEST_EXIT__"
+    let arguments = DaemonShellBackend.execArguments(shell: shell, command: command, marker: marker)
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: arguments[0])
+    process.arguments = Array(arguments.dropFirst())
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try! process.run()
+    let output = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return DaemonShellBackend.extractMarker(from: String(decoding: output, as: UTF8.self), marker: marker)
+}
+
+for shell in ["/bin/sh", "/bin/zsh"] {
+    for (command, exitCode) in [
+        ("echo hi", 0),
+        ("echo hi\nfalse", 1),
+        ("echo hi; exit 3", 3),
+        ("set -e; echo hi; false; echo no", 1),
+        ("echo hi; exec /usr/bin/false", 1),
+    ] {
+        let result = exec(command, shell: shell)
+        expect(
+            result?.output == "hi" && result?.exitCode == exitCode,
+            "\(shell) lost the end of '\(command)': \(String(describing: result))",
+        )
+    }
+    let unparsed = exec("echo hi; if", shell: shell)
+    expect(unparsed.map { $0.exitCode != 0 && !$0.output.isEmpty } == true, "\(shell) lost a syntax error")
+}
 
 // 8. End-to-end TCP loopback smoke test via LocalHTTPServer
 let liveServer = LocalHTTPServer(port: 0) { req in

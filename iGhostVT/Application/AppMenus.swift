@@ -71,7 +71,9 @@ enum AppMenus {
             if let menu = element as? UIMenu {
                 pending.append(contentsOf: menu.children)
             } else if let command = element as? UIKeyCommand, let input = command.input {
-                found[KeyChord(keyCommandInput: input, KeyChord.Modifiers(command.modifierFlags)).normalized] = command.title
+                found[
+                    KeyChord(keyCommandInput: input, KeyChord.Modifiers(command.modifierFlags)).normalized
+                ] = command.title
             }
         }
         return found
@@ -124,7 +126,6 @@ enum AppMenus {
         }
         return UIMenu(
             title: String(localized: "New Tab on Device"),
-            image: UIImage(systemName: "network"),
             identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.newRemote"),
             children: [devices],
         )

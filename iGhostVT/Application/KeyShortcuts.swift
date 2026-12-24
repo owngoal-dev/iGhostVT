@@ -29,16 +29,28 @@ struct KeyShortcut {
     let propertyList: Int?
     let isHidden: Bool
 
-    var defaultsKey: String {
+    static func defaultsKey(for id: String) -> String {
         "Shortcut.\(id)"
     }
 
-    var chordDefaultsKey: String {
+    static func chordDefaultsKey(for id: String) -> String {
         "Shortcut.\(id).key"
     }
 
+    static func isEnabled(id: String) -> Bool {
+        UserDefaults.standard.object(forKey: defaultsKey(for: id)) as? Bool ?? true
+    }
+
+    var defaultsKey: String {
+        Self.defaultsKey(for: id)
+    }
+
+    var chordDefaultsKey: String {
+        Self.chordDefaultsKey(for: id)
+    }
+
     var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
+        Self.isEnabled(id: id)
     }
 
     @MainActor
@@ -418,7 +430,7 @@ enum KeyShortcuts {
         }
         let table = KeyBindingTable.resolve(
             entries,
-            isEnabled: { UserDefaults.standard.object(forKey: "Shortcut.\($0)") as? Bool ?? true },
+            isEnabled: KeyShortcut.isEnabled(id:),
             customChord: customChord(for:),
         )
         resolved = table
@@ -446,7 +458,7 @@ enum KeyShortcuts {
 
     static func customChord(for id: String) -> KeyChord? {
         #if targetEnvironment(macCatalyst)
-            guard let stored = UserDefaults.standard.string(forKey: "Shortcut.\(id).key"),
+            guard let stored = UserDefaults.standard.string(forKey: KeyShortcut.chordDefaultsKey(for: id)),
                   let chord = KeyChord(stored: stored),
                   chord.rejection == nil,
                   systemChords[chord.normalized] == nil

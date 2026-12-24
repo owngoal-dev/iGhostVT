@@ -60,27 +60,81 @@ final class PTYSession {
         String(cString: strerror(code))
     }
 
+    private static func processPath(pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        let length = buffer.withUnsafeMutableBytes {
+            ighostvtProcPIDPath(pid, $0.baseAddress!, UInt32($0.count))
+        }
+        guard length > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
     /// True if child wrote `(step, errno)` before `_exit`; false on `FD_CLOEXEC` EOF after `execve`.
+    /// On kernel shims where guest `execve` does not close `FD_CLOEXEC` descriptors, also finishes
+    /// once the PTY master becomes readable, the child's image path changes, or a bounded wait
+    /// elapses while the child stays alive.
     private static func readReport(
         from descriptor: Int32,
+        master: Int32,
+        childPID: pid_t,
+        ownPath: String?,
         into buffer: UnsafeMutablePointer<Int32>,
     ) -> Bool {
         let wanted = MemoryLayout<Int32>.size * 2
         var total = 0
+        let deadline = DispatchTime.now().uptimeNanoseconds + 500_000_000
         while total < wanted {
-            let count = read(
-                descriptor,
-                UnsafeMutableRawPointer(buffer).advanced(by: total),
-                wanted - total,
-            )
-            if count > 0 {
-                total += count
-                continue
+            var fds = [
+                pollfd(fd: descriptor, events: Int16(POLLIN | POLLHUP | POLLERR), revents: 0),
+                pollfd(fd: master, events: Int16(POLLIN), revents: 0),
+            ]
+            let ready = poll(&fds, nfds_t(fds.count), 20)
+            if ready < 0 {
+                if errno == EINTR {
+                    continue
+                }
+                break
             }
-            if count < 0, errno == EINTR {
-                continue
+            if fds[0].revents & Int16(POLLIN) != 0 {
+                let count = read(
+                    descriptor,
+                    UnsafeMutableRawPointer(buffer).advanced(by: total),
+                    wanted - total,
+                )
+                if count > 0 {
+                    total += count
+                    continue
+                }
+                if count < 0, errno == EINTR {
+                    continue
+                }
+                break
             }
-            break
+            if fds[0].revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0 {
+                break
+            }
+            guard total == 0 else { continue }
+            let masterReadable = fds[1].revents & Int16(POLLIN) != 0
+            let imageChanged: Bool = if let ownPath, let childPath = processPath(pid: childPID) {
+                childPath != ownPath
+            } else {
+                false
+            }
+            let timedOut: Bool = if DispatchTime.now().uptimeNanoseconds >= deadline {
+                {
+                    var status: Int32 = 0
+                    return waitpid(childPID, &status, WNOHANG) == 0
+                }()
+            } else {
+                false
+            }
+            if masterReadable || imageChanged || timedOut {
+                var check = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+                if poll(&check, 1, 0) > 0, check.revents & Int16(POLLIN) != 0 {
+                    continue
+                }
+                break
+            }
         }
         return total == wanted
     }
@@ -183,6 +237,7 @@ final class PTYSession {
         let report = UnsafeMutablePointer<Int32>.allocate(capacity: 2)
         defer { report.deallocate() }
 
+        let ownPath = Self.processPath(pid: getpid())
         var masterDescriptor: Int32 = -1
         let pid = ighostvtForkPTY(&masterDescriptor, nil, nil, &size)
         if pid == 0 {
@@ -239,7 +294,13 @@ final class PTYSession {
             close(reportRead)
             throw iGhostVTFailure(.spawnFailed, "Unable to start the terminal. Try again.")
         }
-        let reported = Self.readReport(from: reportRead, into: report)
+        let reported = Self.readReport(
+            from: reportRead,
+            master: masterDescriptor,
+            childPID: pid,
+            ownPath: ownPath,
+            into: report,
+        )
         close(reportRead)
         if reported {
             var status: Int32 = 0
@@ -275,6 +336,7 @@ final class PTYSession {
         var unwrittenInput: Data
         var output: SessionOutputLog.Handoff
         var isClosing: Bool?
+        var holder: String?
     }
 
     var handoff: Handoff {
@@ -316,7 +378,9 @@ final class PTYSession {
         isForegroundShell = handoff.isForegroundShell
         reportedDirectory = handoff.directory
         output = SessionOutputLog(resuming: handoff.output) {
-            DaemonFileLog.log("session \(handoff.id): its terminal state did not read back; replays start from the kept output alone")
+            DaemonFileLog.log(
+                "session \(handoff.id): its terminal state did not read back; replays start from the kept output alone"
+            )
         }
         pendingInput = Array(handoff.unwrittenInput)
         _ = fcntl(master, F_SETFD, FD_CLOEXEC)

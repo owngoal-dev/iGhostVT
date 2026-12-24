@@ -31,7 +31,8 @@ struct RemoteStatus {
 
     init(_ reply: xpc_object_t) {
         isEnabled = xpc_dictionary_get_bool(reply, iGhostVTWireKey.enabled)
-        state = DaemonClient.string(reply, iGhostVTWireKey.remoteState).flatMap(RemoteAccessState.init(rawValue:)) ?? .off
+        state = DaemonClient.string(reply, iGhostVTWireKey.remoteState)
+            .flatMap(RemoteAccessState.init(rawValue:)) ?? .off
         failureMessage = DaemonClient.string(reply, iGhostVTWireKey.errorMessage)
         hostID = DaemonClient.string(reply, iGhostVTWireKey.hostID)
         hostName = DaemonClient.string(reply, iGhostVTWireKey.hostName)

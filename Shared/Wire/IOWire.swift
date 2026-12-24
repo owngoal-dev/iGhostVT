@@ -206,6 +206,16 @@ enum IOCodec {
             defer { offset += Int(length) }
             return UnsafeRawBufferPointer(rebasing: bytes[offset ..< offset + Int(length)])
         }
+
+        /// The next run of bytes as the C string XPC wants. The wire carries
+        /// no terminator, so one is added here; a NUL inside is a lie about
+        /// the length and refused.
+        mutating func takeCString() -> [CChar]? {
+            guard let bytes = takeBytes(), !bytes.contains(0) else { return nil }
+            var string = [CChar](repeating: 0, count: bytes.count + 1)
+            string.withUnsafeMutableBytes { $0.copyBytes(from: bytes) }
+            return string
+        }
     }
 
     private static func decodeValue(_ cursor: inout Cursor, depth: Int) -> xpc_object_t? {
@@ -223,14 +233,8 @@ enum IOCodec {
             guard let value = cursor.takeUInt8() else { return nil }
             return xpc_bool_create(value != 0)
         case .string:
-            guard let bytes = cursor.takeBytes() else { return nil }
-            // `xpc_string_create` wants a C string; the wire carries no
-            // terminator, so one is added here. A NUL inside is a lie about
-            // the length and refused.
-            guard !bytes.contains(0) else { return nil }
-            var storage = [CChar](repeating: 0, count: bytes.count + 1)
-            storage.withUnsafeMutableBytes { $0.copyBytes(from: bytes) }
-            return xpc_string_create(storage)
+            guard let string = cursor.takeCString() else { return nil }
+            return xpc_string_create(string)
         case .data:
             guard let bytes = cursor.takeBytes() else { return nil }
             return xpc_data_create(bytes.baseAddress, bytes.count)
@@ -246,11 +250,9 @@ enum IOCodec {
             guard let count = cursor.takeUInt32(), Int(count) <= cursor.remaining else { return nil }
             let dictionary = xpc_dictionary_create(nil, nil, 0)
             for _ in 0 ..< count {
-                guard let keyBytes = cursor.takeBytes(), !keyBytes.contains(0),
-                      let value = decodeValue(&cursor, depth: depth + 1)
-                else { return nil }
-                var key = [CChar](repeating: 0, count: keyBytes.count + 1)
-                key.withUnsafeMutableBytes { $0.copyBytes(from: keyBytes) }
+                guard let key = cursor.takeCString(), let value = decodeValue(&cursor, depth: depth + 1) else {
+                    return nil
+                }
                 xpc_dictionary_set_value(dictionary, key, value)
             }
             return dictionary

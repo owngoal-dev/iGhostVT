@@ -9,15 +9,38 @@ enum RelayConfigurationStore {
 
     private static let lock = NSLock()
     private nonisolated(unsafe) static var cache: RelayConfiguration??
+    /// Whoever asked before the first unlock was told of no relay.
+    private nonisolated(unsafe) static var hasFailedToRead = false
 
     static var current: RelayConfiguration? {
         lock.withLock {
             if let cache {
                 return cache
             }
-            let loaded = (try? Data(contentsOf: fileURL)).flatMap { try? RelayConfiguration(data: $0) }
+            let loaded: RelayConfiguration?
+            do {
+                let data = try Data(contentsOf: fileURL)
+                loaded = try? RelayConfiguration(data: data)
+            } catch CocoaError.fileReadNoSuchFile {
+                loaded = nil
+            } catch {
+                hasFailedToRead = true
+                return nil
+            }
             cache = .some(loaded)
             return loaded
+        }
+    }
+
+    /// Announces a relay that could not be read earlier (`PairedRemoteHostStore.recheck`).
+    static func recheck() {
+        guard current != nil else { return }
+        let isLate = lock.withLock {
+            defer { hasFailedToRead = false }
+            return hasFailedToRead
+        }
+        if isLate {
+            notify()
         }
     }
 
@@ -30,11 +53,17 @@ enum RelayConfigurationStore {
     static func save(_ configuration: RelayConfiguration) throws {
         let url = fileURL
         try lock.withLock {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             #if targetEnvironment(macCatalyst)
                 try configuration.encoded().write(to: url, options: .atomic)
             #else
-                try configuration.encoded().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try configuration.encoded().write(
+                    to: url,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )
             #endif
             chmod(url.path, 0o600)
             cache = .some(configuration)

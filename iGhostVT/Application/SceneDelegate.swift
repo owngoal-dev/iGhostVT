@@ -22,6 +22,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     #endif
     private var isDiscarded = false
 
+    var isOnlyWindow: Bool {
+        ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
+    }
+
     func scene(
         _ scene: UIScene,
         willConnectTo session: UISceneSession,
@@ -48,14 +52,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         tabManager.windowScene = windowScene
         // First window claims every leftover session rather than honoring a stale move activity.
-        let movedSessionID = isFirstWindow ? nil : TabWindowMove.sessionID(in: options.userActivities)
-        if let movedSessionID {
-            TabWindowMove.releaseSource(of: movedSessionID, into: tabManager)
-        }
-        let isOnlyWindow = ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
-        tabManager.populate(movingSession: movedSessionID, isOnlyWindow: isOnlyWindow)
+        let moved = isFirstWindow ? nil : TabWindowMove.source(in: options.userActivities)
+        tabManager.populate(moving: moved, isOnlyWindow: isOnlyWindow)
         #if targetEnvironment(macCatalyst)
-            if movedSessionID != nil {
+            if moved != nil {
                 pendingWindowOrigin = TabWindowMove.origin(in: options.userActivities)
             }
             if let titlebar = windowScene.titlebar {
@@ -71,7 +71,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             interface: interface,
         )
         let host = UIHostingController(
-            rootView: RootView(tabManager: tabManager, interface: interface).interfaceTextSize().interfaceAccent().interfaceAppearance(),
+            rootView: RootView(tabManager: tabManager, interface: interface)
+                .interfaceTextSize()
+                .interfaceAccent()
+                .interfaceAppearance(),
         )
         window.rootViewController = host
         #if targetEnvironment(macCatalyst)
@@ -201,7 +204,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_: UIScene) {
         guard !isDiscarded else { return }
-        tabManager.armForegroundTakeover()
+        // On the Mac this is not the person coming back: see `windowDidBecomeKey`.
+        #if !targetEnvironment(macCatalyst)
+            tabManager.armForegroundTakeover()
+        #endif
         if AppEdition.isRemoteOnly {
             tabManager.retryFailedTabs()
         } else {
@@ -210,8 +216,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+        /// The person came to this window, from another app or another window. Its front tab alone may take its session
+        /// back: armed too, one behind would do so whenever it came to the front, with nobody here.
+        func windowDidBecomeKey() {
+            guard !isDiscarded else { return }
+            interface.didBecomeKey.send()
+            tabManager.activeTab?.store.armForegroundTakeover()
+        }
+    #endif
+
     func sceneDidEnterBackground(_: UIScene) {
         guard !isDiscarded else { return }
-        RemoteTabLedger.save(ShortcutBridge.tabManagers())
+        RemoteTabLedger.save()
     }
 }

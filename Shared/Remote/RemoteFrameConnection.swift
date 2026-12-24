@@ -50,11 +50,13 @@ final class RemoteFrameConnection: @unchecked Sendable {
     private var isReceivePaused = false
     /// A `receive` is outstanding on the connection.
     private var isReceiving = false
-    /// `closeWhenFlushed` is waiting for the last sends to leave.
-    private var isDraining = false
     /// Held while draining: the owner has usually let go by then, and the
     /// send completions only hold this weakly.
     private var retainedWhileDraining: RemoteFrameConnection?
+    /// `closeWhenFlushed` is waiting for the last sends to leave.
+    private var isDraining: Bool {
+        retainedWhileDraining != nil
+    }
 
     init(connection: NWConnection, queue: DispatchQueue) {
         self.connection = connection
@@ -252,7 +254,6 @@ final class RemoteFrameConnection: @unchecked Sendable {
             close(reason: "closed")
             return
         }
-        isDraining = true
         retainedWhileDraining = self
         onFrame = nil
         queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
@@ -326,9 +327,12 @@ enum RemoteFrameCompression {
             }
             let written = payload.withUnsafeBufferPointer { source in
                 compression_encode_buffer(
-                    base + prefix, capacity,
-                    source.baseAddress!, source.count,
-                    usesScratch ? scratch : nil, COMPRESSION_LZFSE,
+                    base + prefix,
+                    capacity,
+                    source.baseAddress!,
+                    source.count,
+                    usesScratch ? scratch : nil,
+                    COMPRESSION_LZFSE,
                 )
             }
             guard written > 0 else { return }
@@ -357,18 +361,19 @@ enum RemoteFrameCompression {
         let length = Int(IOWire.loadUInt32(body, at: 0))
         guard length > 0, length <= limit else { return nil }
         let source = UnsafeRawBufferPointer(rebasing: body[lengthByteCount...])
-        var written = 0
         // One byte to spare, so a body that holds more than it says fills
         // it and is caught.
         let plain = [UInt8](unsafeUninitializedCapacity: length + 1) { destination, count in
-            written = compression_decode_buffer(
-                destination.baseAddress!, destination.count,
-                source.baseAddress!.assumingMemoryBound(to: UInt8.self), source.count,
-                scratch, COMPRESSION_LZFSE,
+            count = compression_decode_buffer(
+                destination.baseAddress!,
+                destination.count,
+                source.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                source.count,
+                scratch,
+                COMPRESSION_LZFSE,
             )
-            count = written == length ? length : 0
         }
-        guard written == length else { return nil }
+        guard plain.count == length else { return nil }
         return plain
     }
 

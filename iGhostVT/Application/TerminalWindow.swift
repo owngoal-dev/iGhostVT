@@ -52,6 +52,8 @@ final class WindowInterfaceState: ObservableObject {
     var focusActiveTerminal: (() -> UIResponder?)?
     var willShowSwitcher: (() -> Void)?
     var didHideSwitcher: (() -> Void)?
+    /// Noted before the overview takes the keyboard from the terminal, so closing it knows whether to raise it again.
+    var keyboardVisibleBeforeSwitcher = false
 
     weak var window: UIWindow?
     weak var tabManager: TabManager?
@@ -99,16 +101,17 @@ final class WindowInterfaceState: ObservableObject {
         }
     }
 
-    func closeSwitcher() {
+    /// `action` runs once no overview is left over the tabs: a field behind one cannot keep the keyboard.
+    func closeSwitcher(then action: (() -> Void)? = nil) {
         switcherAttempt?.cancel()
         switcherAttempt = nil
-        guard let panel = switcherPanel else { return }
-        guard panel.presentingViewController != nil else {
+        guard let panel = switcherPanel, panel.presentingViewController != nil else {
             switcherPanel = nil
+            action?()
             return
         }
         guard !panel.isBeingDismissed else { return }
-        panel.dismiss(animated: true)
+        panel.dismiss(animated: true, completion: action)
     }
 
     private func switcherDidDisappear() {
@@ -162,13 +165,6 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         fatalError("init(coder:) has not been implemented")
     }
 
-    #if targetEnvironment(macCatalyst)
-        override func becomeKey() {
-            super.becomeKey()
-            interface.didBecomeKey.send()
-        }
-    #endif
-
     static func requestNewWindow() {
         guard UIApplication.shared.supportsMultipleScenes else { return }
         UIApplication.shared.requestSceneSessionActivation(
@@ -177,6 +173,31 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
             options: nil,
             errorHandler: nil,
         )
+    }
+
+    /// Makes an open window the current one.
+    static func bringForward(_ scene: UIWindowScene) {
+        UIApplication.shared.requestSceneSessionActivation(
+            scene.session,
+            userActivity: nil,
+            options: forwardOptions(for: scene),
+            errorHandler: nil,
+        )
+    }
+
+    /// iPadOS 26 takes the current window off the screen when it, or nobody, is named as asking for another. A window
+    /// already on screen asks for itself, and both stay.
+    private static func forwardOptions(for scene: UIWindowScene) -> UIScene.ActivationRequestOptions? {
+        #if targetEnvironment(macCatalyst)
+            return nil
+        #else
+            guard scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
+                return nil
+            }
+            let options = UIScene.ActivationRequestOptions()
+            options.requestingScene = scene
+            return options
+        #endif
     }
 
     // MARK: - Typing Without Focus

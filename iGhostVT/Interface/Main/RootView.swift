@@ -16,8 +16,6 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focusedTabID: UUID?
-    /// Snapshot before the switcher cover resigns the terminal so dismissal knows whether to raise the keyboard.
-    @State private var keyboardVisibleBeforeSwitcher = false
     @State private var windowControls = WindowControlsInset()
     @State private var bottomEdge = BottomEdgeInset()
     @State private var window: UIWindow?
@@ -42,6 +40,7 @@ struct RootView: View {
                         tabManager: tabManager,
                         interface: interface,
                         bottomGap: bottomEdge.contentGap,
+                        keyboardCover: keyboard.overlap > 0 ? keyboard.overlap + bottomEdge.unusedSafeArea : 0,
                         onShowSettings: { interface.showsSettingsSheet = true },
                     )
                     .frame(width: interface.sidebarWidth)
@@ -54,7 +53,9 @@ struct RootView: View {
                     .transition(
                         .move(edge: .leading)
                             .combined(with: .offset(
-                                x: layoutDirection == .rightToLeft ? windowControls.safeAreaLeading : -windowControls.safeAreaLeading,
+                                x: layoutDirection == .rightToLeft
+                                    ? windowControls.safeAreaLeading
+                                    : -windowControls.safeAreaLeading,
                             )),
                     )
                 }
@@ -65,14 +66,15 @@ struct RootView: View {
             .environment(\.windowControlsLeading, isRegularWidth ? windowControls.leading : 0)
             .catalystIgnoresTitleBar()
         }
+        .acceptsTabsFromOtherWindows(tabManager)
         .onAppear {
             interface.focusActiveTerminal = focusActiveTerminalForKeyPress
             interface.willShowSwitcher = {
-                keyboardVisibleBeforeSwitcher = keyboard.isVisible
+                interface.keyboardVisibleBeforeSwitcher = keyboard.isVisible
                 tabManager.capturePreviews()
             }
             interface.didHideSwitcher = {
-                refocusAfterTabSwitch(softwareKeyboardWasVisible: keyboardVisibleBeforeSwitcher)
+                refocusAfterTabSwitch(softwareKeyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
             }
             refocus()
         }
@@ -96,9 +98,10 @@ struct RootView: View {
                 )
             }
         }
-        .onReceive(KeyboardBarStore.shared.$entries) { _ in
+        // Published on willSet: apply what was sent, not what the store still holds.
+        .onReceive(KeyboardBarStore.shared.$entries) { entries in
             for tab in tabManager.tabs {
-                KeyboardBarStore.shared.apply(to: tab.terminal)
+                KeyboardBarStore.apply(entries, to: tab.terminal)
             }
         }
         .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)
@@ -112,6 +115,8 @@ struct RootView: View {
         panes
             // The keyboard reports its final frame up front: resize the grid once, not at every height of the slide.
             .animation(nil, value: keyboard.overlap)
+            // UIKit moves a docked keyboard; animating the bottom gap away as well would resize the grid twice.
+            .animation(nil, value: isRegularWidth && keyboard.isVisible)
             .overlay {
                 if isRegularWidth, let tab = tabManager.activeTab {
                     GeometryReader { proxy in
@@ -139,7 +144,14 @@ struct RootView: View {
             .ignoresSafeArea(.container, edges: trimsBottomSafeArea ? .bottom : [])
             // Compact and undocked-keyboard regular layouts avoid the keyboard manually; docked regular uses SwiftUI's avoidance.
             .ignoresSafeArea(.keyboard, edges: isRegularWidth && !keyboard.isUndocked ? [] : .bottom)
+            .modifier(MissedAccessoryBarPadding(coveredHeight: dockedKeyboardHeight))
             .catalystColumnBackground(WindowTranslucency.isEnabled ? .clear : theme.background(for: colorScheme))
+    }
+
+    /// How much of the window a docked software keyboard covers at regular width, down to the window's bottom edge.
+    private var dockedKeyboardHeight: CGFloat {
+        guard isRegularWidth, keyboard.isVisible, let window else { return 0 }
+        return keyboard.overlap + window.safeAreaInsets.bottom
     }
 
     private var trimsBottomSafeArea: Bool {
@@ -211,7 +223,7 @@ struct RootView: View {
     }
 
     private var keyboardVisibleForTabSwitch: Bool {
-        interface.showsSwitcher ? keyboardVisibleBeforeSwitcher : keyboard.isVisible
+        interface.showsSwitcher ? interface.keyboardVisibleBeforeSwitcher : keyboard.isVisible
     }
 
     /// On iOS, raise the software keyboard on tab switch only if it was already up (or keyboard-locked); Catalyst always focuses.
@@ -290,6 +302,24 @@ struct RootView: View {
     }
 }
 
+/// SwiftUI can avoid a second window's keyboard without the accessory bar that stands on it.
+/// Adds only that bar, so the rest keeps the keyboard's own avoidance and animation.
+private struct MissedAccessoryBarPadding: ViewModifier {
+    let coveredHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            content.padding(.bottom, missedHeight(avoided: proxy.safeAreaInsets.bottom))
+        }
+    }
+
+    private func missedHeight(avoided: CGFloat) -> CGFloat {
+        let missed = coveredHeight - avoided
+        // Accessory bars stay well under 100 pt; a larger gap means SwiftUI heard first that the keyboard is leaving.
+        return missed > 0 && missed < 100 ? missed : 0
+    }
+}
+
 /// Observes `TabAttributes`, not `TerminalTab`, so context-menu lock toggles redraw immediately
 /// while retitles don't re-evaluate the pane chrome.
 private struct TerminalPane: View {
@@ -316,7 +346,10 @@ private struct TerminalPane: View {
             .accessibilityHidden(!isActive)
             .onChange(of: attributes.lock) { lock in
                 announce(lock)
-                onLockChange()
+                // A tab behind can be locked from the sidebar, which must not raise the front tab's keyboard.
+                if isActive {
+                    onLockChange()
+                }
             }
             .onReceive(tab.lockedTouches) {
                 if isActive, let lock = attributes.lock {

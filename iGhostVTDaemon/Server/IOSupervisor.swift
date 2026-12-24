@@ -89,6 +89,8 @@ final class IOSupervisor {
     private var reloadTag: UInt64 = 0
     /// Nothing may be sent to io while set.
     private(set) var isReloading = false
+    /// Peers io still counts, told of only if it stays as it was.
+    private var peersGoneInReload: [UInt64] = []
 
     private var peers: [UInt64: IOPeer] = [:]
     private var pending: [UInt64: PendingReply] = [:]
@@ -155,7 +157,9 @@ final class IOSupervisor {
             totalInFlight -= bytes
         }
         cancelCongestionTimer(for: peerID)
-        if !isReloading {
+        if isReloading {
+            peersGoneInReload.append(peerID)
+        } else {
             channel?.send(.peerGone, peer: peerID, tag: 0, object: nil)
         }
         reconsiderReading()
@@ -165,11 +169,9 @@ final class IOSupervisor {
     // MARK: - Reload
 
     func reload(keeping requester: UInt64, completion: @escaping (Reload) -> Void) {
-        guard channel != nil, !isReloading, reloadCompletion == nil else { return completion(.refused(.operationFailed)) }
-        for peer in Array(peers.values) where peer.peerID != requester {
-            peer.cutConnection(reason: "the helpers are taking the installed binaries")
+        guard channel != nil, !isReloading, reloadCompletion == nil else {
+            return completion(.refused(.operationFailed))
         }
-        channel?.resumeReading()
         idleTimer?.cancel()
         idleTimer = nil
         reloadCompletion = completion
@@ -182,6 +184,11 @@ final class IOSupervisor {
         }
         guard reloadCompletion != nil else { return }
         isReloading = true
+        // Cut behind the request, so io hands each session over as still its device's.
+        for peer in Array(peers.values) where peer.peerID != requester {
+            peer.cutConnection(reason: "the helpers are taking the installed binaries")
+        }
+        channel?.resumeReading()
         let deadline = DispatchWorkItem { [weak self] in
             guard let self, reloadCompletion != nil else { return }
             DaemonFileLog.log("io did not answer the reload in time")
@@ -197,18 +204,18 @@ final class IOSupervisor {
 
     func abandonReload(helperReloaded: Bool = true) {
         guard isReloading, reloadCompletion == nil else { return }
-        isReloading = false
         if helperReloaded {
             executableIdentity = ProcessImage.Identity(path: executablePath)
         }
+        endReload()
         cutEveryPeer(reason: "io may run the installed binary alone")
-        channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
         armIdleTimer()
     }
 
     func discardReloaded(_ kept: Kept) {
         guard isReloading, reloadCompletion == nil else { return }
         isReloading = false
+        peersGoneInReload.removeAll()
         cutEveryPeer(reason: "io took a binary that is not vouched for")
         guard holds(kept) else { return armIdleTimer() }
         channel?.close()
@@ -226,10 +233,17 @@ final class IOSupervisor {
         if code == .success, let channel {
             return completion(.kept(Kept(descriptor: channel.descriptor, pid: childPID)))
         }
-        isReloading = false
-        channel?.send(.peerGone, peer: Self.supervisorPeerID, tag: 0, object: nil)
+        endReload()
         armIdleTimer()
         completion(.refused(code == .success ? .operationFailed : code))
+    }
+
+    private func endReload() {
+        isReloading = false
+        for peerID in peersGoneInReload + [Self.supervisorPeerID] {
+            channel?.send(.peerGone, peer: peerID, tag: 0, object: nil)
+        }
+        peersGoneInReload.removeAll()
     }
 
     private func cutEveryPeer(reason: String) {
@@ -425,7 +439,10 @@ final class IOSupervisor {
         case .reply:
             guard let entry = pending.removeValue(forKey: header.tag) else { return }
             let reply = IOCodec.decode(payload)
-                ?? XPCMessage.reply(.operationFailed, message: "The terminal helper sent an unexpected response. Try again.")
+                ?? XPCMessage.reply(
+                    .operationFailed,
+                    message: "The terminal helper sent an unexpected response. Try again."
+                )
             entry.completion(reply)
         case .event:
             guard let peer = peers[header.peer], let event = IOCodec.decode(payload) else { return }

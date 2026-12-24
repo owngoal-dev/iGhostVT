@@ -104,7 +104,7 @@ final class MacLaunchAgent: ObservableObject {
                 status = .rebinding
                 let holdsRegistration = service.status == .enabled
                 rebindTask = Task {
-                    if holdsRegistration, await Self.helperKeptItsSessions() {
+                    if holdsRegistration, await Self.sessionKeeping.helperKeptItsSessions() {
                         rebindTask = nil
                         status = .enabled
                         return
@@ -211,58 +211,10 @@ final class MacLaunchAgent: ObservableObject {
             }
         }
 
-        private static let reloadRounds = 3
-        private static let busyHelperPatience: TimeInterval = 15
-
-        private static func helperKeptItsSessions() async -> Bool {
-            guard let held = await heldSessionCount(timeout: 3), held > 0 else { return false }
-            var hasReloaded = false
-            for _ in 0 ..< reloadRounds {
-                switch await reloadOnceHelperIsFree() {
-                case .notNeeded:
-                    guard let kept = await heldSessionCount(timeout: 3), kept > 0 else {
-                        AppLog.warning(.app, "launch agent: the helper runs the installed binaries with none of its \(held) session(s)")
-                        return false
-                    }
-                    AppLog.info(
-                        .app,
-                        "launch agent: the helper \(hasReloaded ? "took" : "already runs") the installed binaries, \(kept) of \(held) session(s) kept",
-                    )
-                    return true
-                case .underWay:
-                    hasReloaded = true
-                    guard await heldSessionCountOnceHelperAnswers(within: 10) != nil else {
-                        AppLog.warning(.app, "launch agent: the helper did not answer after taking the installed binaries")
-                        return false
-                    }
-                case .busy, nil:
-                    AppLog.info(.app, "launch agent: the helper cannot take the installed binaries in place, \(held) session(s) end")
-                    return false
-                }
-            }
-            AppLog.warning(.app, "launch agent: the helper still does not run the installed binaries, \(held) session(s) end")
-            return false
-        }
-
-        private static func reloadOnceHelperIsFree() async -> XPCDaemonTransport.HelperReload? {
-            let deadline = Date().addingTimeInterval(busyHelperPatience)
-            while true {
-                let reload = await XPCDaemonTransport.reloadHelpers()
-                guard reload == .busy, Date() < deadline else { return reload }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-        }
-
-        private static func heldSessionCountOnceHelperAnswers(within seconds: TimeInterval) async -> Int? {
-            let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline {
-                if let count = await heldSessionCount(timeout: 3) {
-                    return count
-                }
-                try? await Task.sleep(nanoseconds: 250_000_000)
-            }
-            return nil
-        }
+        private static let sessionKeeping = HelperSessionKeeping(
+            heldSessionCount: { await heldSessionCount(timeout: 3) },
+            reloadHelpers: { await XPCDaemonTransport.reloadHelpers() },
+        )
 
         private static var registrationFailure: String {
             String(
@@ -394,7 +346,7 @@ final class MacLaunchAgent: ObservableObject {
             // Unauthenticated notify: confirm the bundle on disk actually changed before exiting.
             guard isInApplications, bundleOnDiskIsAnotherBuild else { return false }
             UpdateNotice.shared.isRelaunching = true
-            RemoteTabLedger.save(ShortcutBridge.tabManagers())
+            RemoteTabLedger.save()
             // Flush defaults before `exit(0)` bypasses normal shutdown.
             CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
             return true

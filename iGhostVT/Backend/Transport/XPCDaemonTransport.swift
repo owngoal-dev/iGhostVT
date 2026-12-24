@@ -1,4 +1,3 @@
-import Darwin
 import Dispatch
 import Foundation
 @preconcurrency import XPC
@@ -152,7 +151,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
                     guard let self, XPCWire.replyCode(of: reply) == .inputBacklog,
                           reportedRefusedPaste != paste else { return }
                     reportedRefusedPaste = paste
-                    AppLog.warning(.transport, "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading")
+                    AppLog.warning(
+                        .transport,
+                        "session \(link.sessionID) refused the rest of a \(data.count) byte paste: its program is not reading"
+                    )
                     emit(.inputRefused)
                 }
             }
@@ -290,181 +292,17 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         Self.killSession(id, at: endpoint)
     }
 
-    struct SessionSummary: Equatable, Sendable {
-        let id: UInt64
-        let isAttached: Bool
-        var holder: String?
-        var processName: String?
-        var directory: TerminalDirectory?
-        var title: String?
-    }
-
-    static func listSessions(
-        timeout: TimeInterval = 6,
-        completion: @escaping @Sendable ([SessionSummary]?) -> Void,
-    ) {
-        listSessions(at: .local, timeout: timeout, completion: completion)
-    }
-
-    static func listShells(
-        timeout: TimeInterval = 6,
-        completion: @escaping @Sendable ([String]?) -> Void,
-    ) {
-        DaemonEndpoint.local.request(
-            .listShells,
-            queueLabel: "wiki.qaq.ighostvt.client.list",
-            timeout: timeout,
-            decode: shells(in:),
-            completion: completion,
-        )
-    }
-
-    enum HelperReload {
-        case underWay
-        case notNeeded
-        case busy
-    }
-
-    /// Nil when the helpers cannot reload.
-    static func reloadHelpers(timeout: TimeInterval = 20) async -> HelperReload? {
-        await DaemonEndpoint.local.request(
-            .reloadHelpers,
-            queueLabel: "wiki.qaq.ighostvt.client.reload",
-            timeout: timeout,
-            decode: { reply in
-                switch XPCWire.replyCode(of: reply) {
-                case .success:
-                    xpc_dictionary_get_bool(reply, iGhostVTWireKey.reloading) ? HelperReload.underWay : .notNeeded
-                case .sessionBusy:
-                    .busy
-                default:
-                    nil
-                }
-            },
-        )
-    }
-
-    static func listSessions(
-        at endpoint: DaemonEndpoint,
-        timeout: TimeInterval = 6,
-        completion: @escaping @Sendable ([SessionSummary]?) -> Void,
-    ) {
-        endpoint.request(
-            .listSessions,
-            queueLabel: "wiki.qaq.ighostvt.client.list",
-            timeout: timeout,
-            decode: sessions(in:),
-            completion: completion,
-        )
-    }
-
-    private static func sessions(in reply: xpc_object_t) -> [SessionSummary]? {
-        guard XPCWire.replyCode(of: reply) == .success,
-              let array = xpc_dictionary_get_value(reply, iGhostVTWireKey.sessions),
-              xpc_get_type(array) == iGhostVTXPC.typeArray
-        else { return nil }
-        var rows: [SessionSummary] = []
-        for index in 0 ..< xpc_array_get_count(array) {
-            let entry = xpc_array_get_value(array, index)
-            guard xpc_get_type(entry) == iGhostVTXPC.typeDictionary else { continue }
-            rows.append(SessionSummary(
-                id: xpc_dictionary_get_uint64(entry, iGhostVTWireKey.sessionID),
-                isAttached: xpc_dictionary_get_bool(entry, iGhostVTWireKey.isAttached),
-                holder: XPCWire.string(iGhostVTWireKey.holder, in: entry),
-                processName: XPCWire.string(iGhostVTWireKey.processName, in: entry),
-                directory: XPCWire.string(iGhostVTWireKey.currentDirectory, in: entry).map {
-                    TerminalDirectory(path: $0, display: XPCWire.string(iGhostVTWireKey.displayDirectory, in: entry))
-                },
-                title: xpc_dictionary_get_value(entry, iGhostVTWireKey.attributes)
-                    .flatMap { XPCWire.string(iGhostVTSessionAttribute.title, in: $0) }
-                    .flatMap { $0.isEmpty ? nil : $0 },
-            ))
-        }
-        return rows
-    }
-
-    private static func shells(in reply: xpc_object_t) -> [String]? {
-        guard XPCWire.replyCode(of: reply) == .success,
-              let array = xpc_dictionary_get_value(reply, iGhostVTWireKey.shells),
-              xpc_get_type(array) == iGhostVTXPC.typeArray,
-              xpc_array_get_count(array) <= iGhostVTProtocol.maximumListedShellCount
-        else { return nil }
-        var paths: [String] = []
-        for index in 0 ..< xpc_array_get_count(array) {
-            let value = xpc_array_get_value(array, index)
-            guard xpc_get_type(value) == iGhostVTXPC.typeString,
-                  xpc_string_get_length(value) < MAXPATHLEN,
-                  let pointer = xpc_string_get_string_ptr(value)
-            else { return nil }
-            let path = String(cString: pointer)
-            guard path.hasPrefix("/") else { return nil }
-            paths.append(path)
-        }
-        return paths
-    }
-
     static func killSession(_ id: UInt64, at endpoint: DaemonEndpoint = .local) {
         endpoint.request(
             .closeSession,
             queueLabel: "wiki.qaq.ighostvt.client.kill",
+            // A slow relay takes longer than the default to its hello, and
+            // a close that never leaves keeps the shell running.
+            timeout: 30,
             configure: { xpc_dictionary_set_uint64($0, iGhostVTWireKey.sessionID, id) },
             decode: { _ in () },
             completion: { _ in },
         )
-    }
-
-    /// Synchronously kills local sessions (skipping remote-held ones) and waits for them to exit before `applicationWillTerminate` returns.
-    static func closeSessionsForQuit(
-        _ ids: [UInt64]?,
-        timeout: TimeInterval = 3,
-    ) {
-        let deadline = DispatchTime.now() + timeout
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.client.quit", qos: .userInitiated)
-        guard let link = XPCDaemonLink(queue: queue) else { return }
-        link.activate { _ in }
-        let done = DispatchGroup()
-        done.enter()
-        @Sendable func finish() {
-            link.cancel()
-            done.leave()
-        }
-        @Sendable func list(_ completion: @escaping @Sendable ([SessionSummary]?) -> Void) {
-            link.send(XPCWire.message(.listSessions)) { reply in
-                completion(Self.sessions(in: reply))
-            }
-        }
-        @Sendable func awaitGone(_ targets: Set<UInt64>, then: @escaping @Sendable ([SessionSummary]) -> Void) {
-            list { rows in
-                guard let rows else { return finish() }
-                if !rows.contains(where: { targets.contains($0.id) }) || DispatchTime.now() >= deadline {
-                    return then(rows)
-                }
-                queue.asyncAfter(deadline: .now() + .milliseconds(100)) {
-                    awaitGone(targets, then: then)
-                }
-            }
-        }
-        link.send(XPCWire.message(.hello)) { reply in
-            guard XPCWire.replyCode(of: reply) == .success else { return finish() }
-            list { rows in
-                guard let rows else { return finish() }
-                let held = Set(rows.filter { $0.holder == nil }.map(\.id))
-                let targets = ids.map { held.intersection($0) } ?? held
-                let kills = DispatchGroup()
-                for id in targets {
-                    kills.enter()
-                    link.send(XPCWire.message(.closeSession, sessionID: id)) { _ in
-                        kills.leave()
-                    }
-                }
-                kills.notify(queue: queue) {
-                    awaitGone(targets) { _ in
-                        finish()
-                    }
-                }
-            }
-        }
-        _ = done.wait(timeout: deadline)
     }
 
     // MARK: - Connection lifecycle
@@ -615,6 +453,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         guard let connection = lock.withLock({ self.connection }) else { return }
         if let resumeSessionID = lock.withLock({ self.resumeSessionID }) {
             noteAsking(for: resumeSessionID)
+            noteAttachSent()
             let message = XPCWire.message(.attachSession, sessionID: resumeSessionID)
             if let held = outputPosition?.offset(in: resumeSessionID) {
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.outputOffset, held)
@@ -624,6 +463,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             }
             sendBehindHello(message, over: connection) { [weak self] reply in
                 guard let self else { return }
+                noteAttachAnswered(by: reply)
                 let code = XPCWire.replyCode(of: reply)
                 switch code {
                 case .success:
@@ -755,6 +595,23 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         strayAttachUntil = .now() + Self.strayAttachLimit
     }
 
+    /// An attach the host never answered may still reach it, whether this
+    /// transport sent it or one a reconnect replaced.
+    private func noteAttachSent() {
+        guard endpoint.isRemote, let earlier = outputPosition?.noteAttachSent(),
+              .now() < earlier + Self.strayAttachLimit
+        else { return }
+        strayAttachUntil = .now() + Self.strayAttachLimit
+        hasTakenBack = false
+    }
+
+    /// A lost link's empty reply is no answer.
+    private func noteAttachAnswered(by reply: xpc_object_t) {
+        if XPCWire.validReplyCode(of: reply) != nil {
+            outputPosition?.noteAttachAnswered()
+        }
+    }
+
     /// The session was taken or refused, and an attach of this tab's own may
     /// be what has it: asked for again, without taking over, once after each.
     /// The host lets a device have what another connection of its own holds,
@@ -764,6 +621,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     /// with, so the next is not refused for it.
     private func takesBackFromStrayAttach(isRefused: Bool) -> Bool {
         guard let strayAttachUntil, .now() < strayAttachUntil, isRefused || !hasTakenBack else { return false }
+        // Another window that opened it since is what has it.
+        if let sessionID = lock.withLock({ sessionID ?? resumeSessionID }), isAskedForByAnother(sessionID) {
+            return false
+        }
         hasTakenBack = true
         if isRefused {
             self.strayAttachUntil = .now()
@@ -1140,6 +1001,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     private func attachMoving(sessionID: UInt64, over link: DaemonLink) {
         moveGeneration &+= 1
         let generation = moveGeneration
+        noteAttachSent()
         let attach = XPCWire.message(.attachSession, sessionID: sessionID)
         let shown = outputPosition?.offset(in: sessionID)
         if let shown {
@@ -1148,6 +1010,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         move?.attachOffset = shown
         link.send(attach) { [weak self] reply in
             guard let self, generation == moveGeneration else { return }
+            noteAttachAnswered(by: reply)
             attachedMoving(reply, sessionID: sessionID)
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -1241,7 +1104,10 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         if move.isEnding, isAskedForByAnother(sessionID) {
             // The old connection may have it until that tab's attach lands,
             // so it is told of the end; it is ignored once it has lost it.
-            AppLog.warning(.transport, "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since")
+            AppLog.warning(
+                .transport,
+                "session \(sessionID): moving failed, \(why); leaving it to the tab that opened it since"
+            )
             self.move = nil
             moveGeneration &+= 1
             lock.withLock { connection = move.from }

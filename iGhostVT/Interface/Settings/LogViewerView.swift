@@ -287,6 +287,8 @@ import UIKit
         @Published var source: LogSource = .app {
             didSet {
                 if source != oldValue {
+                    // The two logs name their categories differently.
+                    categories = []
                     reload()
                 }
             }

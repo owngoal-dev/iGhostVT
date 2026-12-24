@@ -185,7 +185,8 @@ if isExternal {
     configuration = parsed
     check(configuration.host == "127.0.0.1" && configuration.port == relay.port, "with the endpoint it was given")
     check(
-        !((try? String(contentsOfFile: relay.logPath, encoding: .utf8)) ?? "").contains(configuration.key.base64EncodedString()),
+        !((try? String(contentsOfFile: relay.logPath, encoding: .utf8)) ?? "")
+            .contains(configuration.key.base64EncodedString()),
         "and never logs the private key",
     )
 }
@@ -281,7 +282,9 @@ final class FakeHost: RelayLinkHost {
         relayHostID = hostID
         self.gatesHandshakes = gatesHandshakes
         let listener = try! NWListener(using: {
-            let parameters = RemoteTLS.parameters(keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)])
+            let parameters = RemoteTLS.parameters(keys: [
+                RemoteTLS.Key(identity: Data(deviceID.utf8), secret: deviceKey)
+            ])
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: ListenerPort.free())
             return parameters
         }())
@@ -444,7 +447,12 @@ final class Client {
     /// what a tab waits for, its hello answered.
     private(set) var answeredAt: Date?
 
-    init(hostID: String, key: Data = deviceKey, endpoint: NWEndpoint = configuration.endpoint, sendsHello: Bool = false) {
+    init(
+        hostID: String,
+        key: Data = deviceKey,
+        endpoint: NWEndpoint = configuration.endpoint,
+        sendsHello: Bool = false
+    ) {
         let parameters = RemoteTLS.parameters(
             keys: [RemoteTLS.Key(identity: Data(deviceID.utf8), secret: key)],
             serverName: hostID,
@@ -529,7 +537,8 @@ final class Client {
         }
         let finished = done.wait(timeout: .now() + timeout * slowFactor) == .success
         return queue.sync {
-            let ok = finished && !broken && received == byteCount && Data(sentHash.finalize()) == Data(receivedHash.finalize())
+            let ok = finished && !broken && received == byteCount
+                && Data(sentHash.finalize()) == Data(receivedHash.finalize())
             return (ok, Date().timeIntervalSince(start))
         }
     }
@@ -670,7 +679,14 @@ func burst(_ count: Int, to host: FakeHost, through link: DelayProxy) -> [Double
 /// `count` writes of `size` bytes, `together` of them back to back then a
 /// pause of `gap`, at a host that does not echo: milliseconds until the
 /// last byte of each arrived, sorted.
-func writeDelays(_ client: Client, host: FakeHost, count: Int, size: Int, together: Int, gap: TimeInterval) -> [Double]? {
+func writeDelays(
+    _ client: Client,
+    host: FakeHost,
+    count: Int,
+    size: Int,
+    together: Int,
+    gap: TimeInterval
+) -> [Double]? {
     let heardBefore = host.queue.sync { host.heard.last?.total ?? 0 }
     var sent: [Date] = []
     for _ in 0 ..< count {
@@ -691,7 +707,10 @@ func writeDelays(_ client: Client, host: FakeHost, count: Int, size: Int, togeth
 // MARK: - Behaviour
 
 print("configuration")
-check(configuration.fingerprint == (try? RelayConfiguration(data: configuration.encoded()))?.fingerprint, "a configuration survives being written back")
+check(
+    configuration.fingerprint == (try? RelayConfiguration(data: configuration.encoded()))?.fingerprint,
+    "a configuration survives being written back"
+)
 check((try? RelayConfiguration(data: Data("{}".utf8))) == nil, "a file that is not one is refused")
 var otherVersion = (try! JSONSerialization.jsonObject(with: configuration.encoded()) as! [String: Any])
 otherVersion["version"] = 2
@@ -726,7 +745,8 @@ if case let .failure(error) = listHosts(wrongKey) {
 }
 let refusal = rawControl(version: UInt8(RelayControl.protocolVersion + 1))
 check(
-    refusal.first?["version"] as? Int == RelayControl.protocolVersion && refusal.last?["reason"] as? String == "version",
+    refusal.first?["version"] as? Int == RelayControl.protocolVersion
+        && refusal.last?["reason"] as? String == "version",
     "another protocol version gets the relay's hello and a version refusal",
 )
 /// A 1.6 relay's hello offers no parking.
@@ -736,9 +756,15 @@ print("  (this relay \(relayOffersParking ? "takes" : "offers no") parked legs)"
 print("data path")
 let client = Client(hostID: host.relayHostID)
 check(client.waitReady(), "a client reaches the host through the relay by SNI")
-check(client.exporter != nil && host.queue.sync { host.exporters.contains(client.exporter!) }, "end-to-end TLS: both ends read the same exporter secret")
+check(
+    client.exporter != nil && host.queue.sync { host.exporters.contains(client.exporter!) },
+    "end-to-end TLS: both ends read the same exporter secret"
+)
 check(client.roundTrip(1 << 20).ok, "a mebibyte goes there and back intact")
-check(host.queue.sync { host.arrivals.last.flatMap { $0 }?.isEmpty == false }, "the host learns where the connection came from")
+check(
+    host.queue.sync { host.arrivals.last.flatMap { $0 }?.isEmpty == false },
+    "the host learns where the connection came from"
+)
 client.close()
 
 let upperCased = Client(hostID: host.relayHostID.uppercased())
@@ -764,9 +790,15 @@ if isLegacyHost {
     check(parkedBoth, "the host keeps two legs parked at the relay")
     let joinedBefore = legs(of: link, on: host).joined
     let parkedClient = Client(hostID: host.relayHostID)
-    check(parkedClient.waitReady() && parkedClient.roundTrip(1 << 20).ok, "a client joined to one gets through, a mebibyte there and back")
+    check(
+        parkedClient.waitReady() && parkedClient.roundTrip(1 << 20).ok,
+        "a client joined to one gets through, a mebibyte there and back"
+    )
     check(legs(of: link, on: host).joined == joinedBefore + 1, "with no call back")
-    check(host.queue.sync { host.arrivals.last.flatMap { $0 }?.isEmpty == false }, "and the host learns where it came from")
+    check(
+        host.queue.sync { host.arrivals.last.flatMap { $0 }?.isEmpty == false },
+        "and the host learns where it came from"
+    )
     parkedClient.close()
     check(
         waitUntil(10 * slowFactor) { legs(of: link, on: host).parked == 2 && relayParkedLegs() ?? 2 == 2 },
@@ -812,9 +844,15 @@ if isExternal || isLegacyHost || !relayOffersParking {
     var strandingConfiguration = configuration
     strandingConfiguration.port = strandingLink.port
     let strandedHost = FakeHost()
-    let strandedLink = makeLink(strandedHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: strandingConfiguration)
+    let strandedLink = makeLink(
+        strandedHost,
+        key: P256.Signing.PrivateKey().rawRepresentation,
+        configuration: strandingConfiguration
+    )
     check(
-        waitUntil(10 * slowFactor) { legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2 },
+        waitUntil(10 * slowFactor) {
+            legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2
+        },
         "a host parks two legs",
     )
     strandingLink.strand(keeping: 1) // its control connection came first
@@ -822,7 +860,9 @@ if isExternal || isLegacyHost || !relayOffersParking {
     check(relayParkedLegs() == otherLegs + 2, "they die on its side only, and the relay holds on to them")
     strandingLink.releaseStranded()
     check(
-        waitUntil(20 * slowFactor) { legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2 },
+        waitUntil(20 * slowFactor) {
+            legs(of: strandedLink, on: strandedHost).parked == 2 && relayParkedLegs() == otherLegs + 2
+        },
         "once the relay lets them go the host parks two again",
     )
     check(!remoteLog.contains("park"), "and says nothing about the refusals on the way")
@@ -836,7 +876,10 @@ if isExternal || isLegacyHost || !relayOffersParking {
 
 print("bursts")
 let burst = (0 ..< 20).map { _ in Client(hostID: host.relayHostID) }
-check(burst.map { $0.waitReady(20 * slowFactor) }.allSatisfy { $0 }, "twenty clients at once all get through (call backs past sixteen wait their turn)")
+check(
+    burst.map { $0.waitReady(20 * slowFactor) }.allSatisfy { $0 },
+    "twenty clients at once all get through (call backs past sixteen wait their turn)"
+)
 burst.forEach { $0.close() }
 
 // Loopback hides Nagle (macOS acknowledges at once), so no timing here
@@ -860,8 +903,15 @@ if isExternal {
     slowConfiguration.host = "127.0.0.1"
     slowConfiguration.port = slowLink.port
     let slowHost = FakeHost(gatesHandshakes: true)
-    let slowHostLink = makeLink(slowHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: slowConfiguration)
-    check(waitUntil(10 * slowFactor) { state(of: slowHostLink, on: slowHost) == .registered }, "a host registers over it")
+    let slowHostLink = makeLink(
+        slowHost,
+        key: P256.Signing.PrivateKey().rawRepresentation,
+        configuration: slowConfiguration
+    )
+    check(
+        waitUntil(10 * slowFactor) { state(of: slowHostLink, on: slowHost) == .registered },
+        "a host registers over it"
+    )
     let roundTrip = 4 * slowLink.oneWay * 1000
     for count in [1, 10, 16, 20] {
         guard let times = burst(count, to: slowHost, through: slowLink) else {
@@ -870,7 +920,10 @@ if isExternal {
         }
         print(String(
             format: "    %2d at once: hello answered after %4.0f ms (first), %4.0f (median), %4.0f (last)",
-            count, times.first!, percentile(times, 0.5), times.last!,
+            count,
+            times.first!,
+            percentile(times, 0.5),
+            times.last!,
         ))
         if count == 16, !isLegacyHost {
             // In waves of four the last is answered about a second after
@@ -878,7 +931,10 @@ if isExternal {
             // TLS session cache saves the one that resumes a session, and
             // the two the host's parked legs save the first two.
             let spread = times.last! - times.first!
-            check(spread < 3 * roundTrip * slowFactor, "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)")
+            check(
+                spread < 3 * roundTrip * slowFactor,
+                "sixteen at once are served together, not in waves (\(Int(spread)) ms from first to last)"
+            )
         }
         _ = waitUntil(10) { slowHost.queue.sync { slowHost.open } == 0 }
     }
@@ -901,9 +957,16 @@ if isExternal {
         var hostConfiguration = configuration
         hostConfiguration.port = hostLink.port
         let coldHost = FakeHost()
-        let coldLink = makeLink(coldHost, key: P256.Signing.PrivateKey().rawRepresentation, configuration: hostConfiguration)
+        let coldLink = makeLink(
+            coldHost,
+            key: P256.Signing.PrivateKey().rawRepresentation,
+            configuration: hostConfiguration
+        )
         let label = "\(Int(appOneWay * 2000)) ms app–relay, \(Int(hostOneWay * 2000)) ms relay–host round trips"
-        check(waitUntil(10 * slowFactor) { state(of: coldLink, on: coldHost) == .registered }, "a host registers (\(label))")
+        check(
+            waitUntil(10 * slowFactor) { state(of: coldLink, on: coldHost) == .registered },
+            "a host registers (\(label))"
+        )
         Thread.sleep(forTimeInterval: 1)
         let joinedBefore = legs(of: coldLink, on: coldHost).joined
         var times: [Double] = []
@@ -922,7 +985,12 @@ if isExternal {
             let sorted = times.sorted()
             print(String(
                 format: "    %@: hello answered after %4.0f ms (median), %4.0f (fastest), %4.0f (slowest); %d of %d joined to a parked leg",
-                label, percentile(sorted, 0.5), sorted.first!, sorted.last!, joined, times.count,
+                label,
+                percentile(sorted, 0.5),
+                sorted.first!,
+                sorted.last!,
+                joined,
+                times.count,
             ))
         }
         coldHost.queue.sync { coldLink.stop() }
@@ -935,15 +1003,24 @@ if isExternal {
 print("identity")
 let impostorHost = FakeHost(hostID: host.relayHostID)
 let impostor = makeLink(impostorHost, key: P256.Signing.PrivateKey().rawRepresentation)
-check(waitUntil(10 * slowFactor) { state(of: impostor, on: impostorHost) == .conflict }, "another key cannot register a host id that is taken")
+check(
+    waitUntil(10 * slowFactor) { state(of: impostor, on: impostorHost) == .conflict },
+    "another key cannot register a host id that is taken"
+)
 check(state(of: link, on: host) == .registered, "and the real host stays registered")
 impostorHost.queue.sync { impostor.stop() }
 impostorHost.stop()
 
 let copyHost = FakeHost(hostID: host.relayHostID)
 let copy = makeLink(copyHost, key: hostKey)
-check(waitUntil(10 * slowFactor) { state(of: copy, on: copyHost) == .registered }, "the same key registering again takes over")
-check(waitUntil(10 * slowFactor) { state(of: link, on: host) == .conflict }, "the one it replaced is told and stops retrying")
+check(
+    waitUntil(10 * slowFactor) { state(of: copy, on: copyHost) == .registered },
+    "the same key registering again takes over"
+)
+check(
+    waitUntil(10 * slowFactor) { state(of: link, on: host) == .conflict },
+    "the one it replaced is told and stops retrying"
+)
 Thread.sleep(forTimeInterval: 3)
 check(state(of: copy, on: copyHost) == .registered, "and the two do not trade places")
 copyHost.queue.sync { copy.stop() }
@@ -988,7 +1065,11 @@ if isStress {
     if bulk.waitReady() {
         let size = scaled(256 << 20)
         let (ok, seconds) = bulk.roundTrip(size, timeout: 1200)
-        check(ok, "\(mebibytes(size)) there and back intact, " + String(format: "%.1f MiB/s each way", Double(size) / 1_048_576 / seconds))
+        check(
+            ok,
+            "\(mebibytes(size)) there and back intact, "
+                + String(format: "%.1f MiB/s each way", Double(size) / 1_048_576 / seconds)
+        )
     } else {
         check(false, "a bulk client connects")
     }
@@ -1010,7 +1091,11 @@ if isStress {
     }
     group.wait()
     let elapsed = Date().timeIntervalSince(parallelStart)
-    check(results.all, "8 × \(mebibytes(scaled(32 << 20))) in parallel intact, " + String(format: "%.1f MiB/s in all", Double(8 * scaled(32 << 20)) / 1_048_576 / elapsed))
+    check(
+        results.all,
+        "8 × \(mebibytes(scaled(32 << 20))) in parallel intact, "
+            + String(format: "%.1f MiB/s in all", Double(8 * scaled(32 << 20)) / 1_048_576 / elapsed)
+    )
     parallel.forEach { $0.close() }
     print("    relay resident memory: \(relayMemory())")
 
@@ -1027,8 +1112,14 @@ if isStress {
         }
         client.close()
     }
-    check(churned == churnCount, "\(churnCount) connections opened, used and closed one after another (\(churned) ok, \(Int(Date().timeIntervalSince(churnStart))) s)")
-    check(waitUntil(30) { host.queue.sync { host.open } == 0 }, "every one of them is gone from the host afterwards (\(host.queue.sync { host.open }) open)")
+    check(
+        churned == churnCount,
+        "\(churnCount) connections opened, used and closed one after another (\(churned) ok, \(Int(Date().timeIntervalSince(churnStart))) s)"
+    )
+    check(
+        waitUntil(30) { host.queue.sync { host.open } == 0 },
+        "every one of them is gone from the host afterwards (\(host.queue.sync { host.open }) open)"
+    )
     if let relayProcess {
         check(waitUntil(30) { relayProcess.status().contains("splices    0 active") }, "and from the relay")
     }
@@ -1044,9 +1135,16 @@ if isStress {
         sampler.start()
         let (ok, seconds) = flood.roundTrip(scaled(16 << 20), timeout: 1200)
         sampler.stop()
-        check(ok, "\(mebibytes(scaled(16 << 20))) pushed at a host reading 64 KiB per 20 ms arrives intact " + String(format: "(%.0f s)", seconds))
+        check(
+            ok,
+            "\(mebibytes(scaled(16 << 20))) pushed at a host reading 64 KiB per 20 ms arrives intact "
+                + String(format: "(%.0f s)", seconds)
+        )
         if let peak = sampler.peakKiB {
-            check(peak < 96 * 1024, "the relay's memory stays bounded while the writer outruns the reader (peak \(peak / 1024) MiB)")
+            check(
+                peak < 96 * 1024,
+                "the relay's memory stays bounded while the writer outruns the reader (peak \(peak / 1024) MiB)"
+            )
         }
     } else {
         check(false, "a flooding client connects")
@@ -1076,7 +1174,10 @@ if isStress {
             }
             print(String(
                 format: "    %@: arrives after %.1f ms (median), %.1f (p95), %.1f (most)",
-                label, percentile(delays, 0.5), percentile(delays, 0.95), delays.last!,
+                label,
+                percentile(delays, 0.5),
+                percentile(delays, 0.95),
+                delays.last!,
             ))
         }
         host.queue.sync { host.echoes = true }
@@ -1097,7 +1198,10 @@ if isStress {
     }
     Thread.sleep(forTimeInterval: 0.2)
     vanishing.forEach { $0.close() }
-    check(waitUntil(30) { host.queue.sync { host.open } == 0 }, "dropped mid-transfer, they leave nothing behind on the host")
+    check(
+        waitUntil(30) { host.queue.sync { host.open } == 0 },
+        "dropped mid-transfer, they leave nothing behind on the host"
+    )
     let afterVanish = Client(hostID: host.relayHostID)
     check(afterVanish.waitReady() && afterVanish.roundTrip(1 << 20).ok, "and the next client is served")
     afterVanish.close()

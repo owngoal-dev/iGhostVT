@@ -5,6 +5,7 @@ import SwiftUI
     struct RemoteAccessView: View {
         @StateObject private var model = RemoteAccessModel()
         @ObservedObject private var directory = RemoteHostDirectory.shared
+        @ObservedObject private var sessions = RemoteSessionCatalog.shared
 
         @State private var isShowingPairingCode = false
         @State private var pairingHost: DiscoveredRemoteHost?
@@ -178,7 +179,7 @@ import SwiftUI
                                     }
                                 }
                                 Spacer()
-                                Text(Self.whereabouts(of: host.id, in: directory))
+                                Text(Self.whereabouts(of: host.id, in: directory, sessions: sessions))
                                     .foregroundColor(.secondary)
                             }
                         }
@@ -248,14 +249,18 @@ extension RemoteAccessView {
         )
     }
 
-    static func whereabouts(of hostID: String, in directory: RemoteHostDirectory) -> String {
+    static func whereabouts(
+        of hostID: String,
+        in directory: RemoteHostDirectory,
+        sessions: RemoteSessionCatalog,
+    ) -> String {
         if directory.isDiscovered(hostID) {
             return String(localized: "Nearby")
         }
         if directory.isAtRelay(hostID) {
             return String(localized: "Relay")
         }
-        return ""
+        return RemoteSessionCatalog.statusText(sessions.listing(of: hostID)) ?? ""
     }
 
     static func emptyDirectoryMessage(hasRelay: Bool) -> LocalizedStringKey {

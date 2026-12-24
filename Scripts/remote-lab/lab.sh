@@ -144,6 +144,8 @@ build_host() {
         "$ROOT/iGhostVTRemote/RemoteClient.swift" \
         "$ROOT/iGhostVTRemote/RemoteLog.swift" \
         "$ROOT/iGhostVTRemote/RelayLink.swift" \
+        "$ROOT/iGhostVTRemote/ParkedLeg.swift" \
+        "$ROOT/iGhostVTRemote/RelaySplice.swift" \
         -o "$LAB/remote-lab-host"
 }
 

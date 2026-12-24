@@ -8,7 +8,7 @@ final class RemoteSessionCatalog: ObservableObject {
 
     @Published private(set) var sessions: [String: [XPCDaemonTransport.SessionSummary]] = [:]
     @Published private(set) var outcomes: [String: Outcome] = [:]
-    /// Brief grace window on foregrounding while Bonjour and relay discovery complete.
+    /// Brief grace window at launch, and on coming back after a while, while Bonjour and relay discovery complete.
     @Published private(set) var isSettling = true
 
     struct Outcome: Equatable {
@@ -29,10 +29,12 @@ final class RemoteSessionCatalog: ObservableObject {
         if outcomes[hostID]?.answered == true, reachable || isSettling {
             return .listed(sessions[hostID] ?? [])
         }
-        if asking[hostID] != nil || isSettling {
+        if isSettling {
             return .loading
         }
         guard reachable else { return .unreachable }
+        // Not `.loading` whenever it is asked again: a list on screen would
+        // change its mind about a device that is off at every poll.
         return outcomes[hostID] == nil ? .loading : .notResponding
     }
 
@@ -43,9 +45,15 @@ final class RemoteSessionCatalog: ObservableObject {
         case .loading:
             String(localized: "Connecting…")
         case .notResponding:
-            String(localized: "Not Responding", comment: "Menu row: a paired device was found but did not answer with its terminals")
+            String(
+                localized: "Not Responding",
+                comment: "Menu row: a paired device was found but did not answer with its terminals"
+            )
         case .unreachable:
-            String(localized: "Not Reachable", comment: "Menu subtitle: a paired device neither the local network nor the relay can find")
+            String(
+                localized: "Not Reachable",
+                comment: "Menu subtitle: a paired device neither the local network nor the relay can find"
+            )
         }
     }
 
@@ -61,6 +69,7 @@ final class RemoteSessionCatalog: ObservableObject {
     private static let settleDelay: UInt64 = 8_000_000_000
 
     private var poll: Task<Void, Never>?
+    private var pausedAt: Date?
     private var observers: [NSObjectProtocol] = []
     private var subscriptions: Set<AnyCancellable> = []
     private static let interval: UInt64 = 30_000_000_000
@@ -110,17 +119,33 @@ final class RemoteSessionCatalog: ObservableObject {
         ) { _ in
             MainActor.assumeIsolated { RemoteSessionCatalog.shared.pause() }
         })
+        observers.append(center.addObserver(
+            forName: NetworkPathWatcher.pathDidChange,
+            object: nil,
+            queue: .main,
+        ) { note in
+            guard note.userInfo?[NetworkPathWatcher.isSatisfiedKey] as? Bool ?? true else { return }
+            MainActor.assumeIsolated { RemoteSessionCatalog.shared.networkChanged() }
+        })
         resume()
+    }
+
+    /// Asked before there was a network, or over another one, a device would
+    /// stay out of reach until the next poll.
+    private func networkChanged() {
+        guard poll != nil else { return }
+        Task {
+            await RemoteHostDirectory.shared.refreshRelay(force: true)
+            await refresh()
+        }
     }
 
     private func resume() {
         guard poll == nil else { return }
-        isSettling = true
-        settleTimer?.cancel()
-        settleTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.settleDelay)
-            guard !Task.isCancelled else { return }
-            self?.isSettling = false
+        // Back within one poll, what is known of a device is as good as it was: one that is off stays Not Responding.
+        let away = pausedAt.map { Date().timeIntervalSince($0) } ?? 0
+        if isSettling || away > TimeInterval(Self.interval / NSEC_PER_SEC) {
+            settle()
         }
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -130,9 +155,20 @@ final class RemoteSessionCatalog: ObservableObject {
         }
     }
 
+    private func settle() {
+        isSettling = true
+        settleTimer?.cancel()
+        settleTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.settleDelay)
+            guard !Task.isCancelled else { return }
+            self?.isSettling = false
+        }
+    }
+
     private func pause() {
         poll?.cancel()
         poll = nil
+        pausedAt = Date()
     }
 
     /// Asks every paired device worth offering, all at once.

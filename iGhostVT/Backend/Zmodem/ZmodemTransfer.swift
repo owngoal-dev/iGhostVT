@@ -39,10 +39,12 @@ final class ZmodemReceiver {
     private var offset: UInt64 = 0
     private var name = ""
     private var size: UInt64?
-    private var finished = false
-    /// Files whose ZEOF named the length received, every byte of it.
-    private var completedFileCount = 0
-    /// The last file ended whole and nothing of another has begun.
+    private var finished: Bool {
+        phase == .done
+    }
+
+    /// The last file ended whole (its ZEOF named the length received, every
+    /// byte of it) and nothing of another has begun.
     private var isBetweenCompleteFiles = false
     /// True while a ZRPOS is in flight; drops stale queued bytes until a matching ZDATA arrives.
     private(set) var isResynchronizing = false
@@ -91,7 +93,7 @@ final class ZmodemReceiver {
             expectingFileInfo = true
             isBetweenCompleteFiles = false
         case .data:
-            guard phase == .receivingData || phase == .awaitingFile, !expectingFileInfo else { break }
+            guard !expectingFileInfo else { break }
             guard UInt64(header.position) == offset else {
                 isResynchronizing = true
                 send(ZmodemEncoder.positionHeader(.rpos, offset: offset))
@@ -109,7 +111,6 @@ final class ZmodemReceiver {
             if phase == .receivingData {
                 writer.finishFile()
                 if UInt64(header.position) == offset, size.map({ $0 == offset }) ?? true {
-                    completedFileCount += 1
                     isBetweenCompleteFiles = true
                 }
             }
@@ -155,7 +156,6 @@ final class ZmodemReceiver {
 
     private func finish(completed: Bool) {
         guard !finished else { return }
-        finished = true
         phase = .done
         writer.finish(completed: completed)
         onFinished(completed)
@@ -188,7 +188,7 @@ final class ZmodemReceiver {
     }
 
     var isAwaitingSenderAfterCompleteFiles: Bool {
-        !finished && completedFileCount > 0 && isBetweenCompleteFiles
+        !finished && isBetweenCompleteFiles
     }
 
     /// Completes silently if all files ended whole (`sz` may time out waiting for ZRINIT on congested links and exit early).
@@ -232,7 +232,9 @@ final class ZmodemSender {
     private var offset: UInt64 = 0
     private var ackedOffset: UInt64 = 0
     private var sentLastBlock = false
-    private var finished = false
+    private var finished: Bool {
+        phase == .done
+    }
 
     init(send: @escaping ([UInt8]) -> Void, source: ZmodemFileSource) {
         self.send = send
@@ -325,7 +327,6 @@ final class ZmodemSender {
 
     private func finish(completed: Bool) {
         guard !finished else { return }
-        finished = true
         phase = .done
         source.finish(completed: completed)
         onFinished(completed)

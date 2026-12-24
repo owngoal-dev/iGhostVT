@@ -24,7 +24,7 @@ enum CLIError: Error {
     case remoteAccessOff
     case remoteAccessStuck(String?)
     case pairingClosed
-    case relayStoreFailed(String)
+    case storeFailed(String)
     case relayUnsupported
     case remoteAsRoot
     case noPairedHosts
@@ -35,7 +35,6 @@ enum CLIError: Error {
     case hostTimedOut(String)
     case hostLost(String)
     case hostVersion(String, String)
-    case hostStoreFailed(String)
     case pairingFailed(String)
     /// The drop zone cannot be used: no relay, an older one, a refusal.
     case dropUnavailable(String)
@@ -49,8 +48,8 @@ enum CLIError: Error {
         case .hostUnreachable, .hostTimedOut, .hostLost, .hostVersion: 69
         case .runAsRoot, .remoteAsRoot: 77
         case .noPairedHosts, .hostNotPaired, .hostAmbiguous, .hostNotFound: 64
-        case .refused, .sessionLingered, .remoteAccessOff, .remoteAccessStuck, .pairingClosed, .relayStoreFailed: 1
-        case .hostStoreFailed, .pairingFailed, .dropFailed, .sessionsNotKept: 1
+        case .refused, .sessionLingered, .remoteAccessOff, .remoteAccessStuck, .pairingClosed, .storeFailed: 1
+        case .pairingFailed, .dropFailed, .sessionsNotKept: 1
         case .dropUnavailable: 69
         }
     }
@@ -74,9 +73,11 @@ enum CLIError: Error {
             case .sessionBusy: return "The session is already open in another window."
             case .sessionLimitReached: return "The session limit has been reached. Close a session and try again."
             case .spawnFailed: return "The shell could not be started. Check the default shell in iGhostVT Settings."
-            case .handshakeRequired, .unsupportedVersion: return "Unable to connect to the terminal daemon. Restart iGhostVT and try again."
+            case .handshakeRequired, .unsupportedVersion:
+                return "Unable to connect to the terminal daemon. Restart iGhostVT and try again."
             case .invalidRequest: return "The terminal daemon did not accept the request. Try again."
-            case .inputBacklog: return "The session's program is not reading its input. Wait for it to catch up and try again."
+            case .inputBacklog:
+                return "The session's program is not reading its input. Wait for it to catch up and try again."
             case .operationFailed, .success: return "The terminal daemon could not complete the request. Try again."
             }
         case let .sessionLingered(id):
@@ -94,7 +95,7 @@ enum CLIError: Error {
             return "Remote access did not start in time. Try again."
         case .pairingClosed:
             return "The pairing window closed before a device paired."
-        case let .relayStoreFailed(path):
+        case let .storeFailed(path):
             return "Unable to write \(path)."
         case .relayUnsupported:
             return "On this device, import the relay file in iGhostVT Settings ▸ Remote Access."
@@ -121,8 +122,6 @@ enum CLIError: Error {
         case let .hostVersion(name, theirs):
             let line = theirs.isEmpty ? "an older iGhostVT" : "iGhostVT \(RemoteAccess.lineDescription(theirs))"
             return "\(name) runs \(line), and this device runs \(RemoteAccess.lineDescription(RemoteAccess.appVersion)). Update both to the same version."
-        case let .hostStoreFailed(path):
-            return "Unable to write \(path)."
         case let .pairingFailed(message), let .dropUnavailable(message), let .dropFailed(message),
              let .sessionsNotKept(message):
             return message

@@ -51,7 +51,8 @@ struct RemoteOutputWindow {
     /// The spacing the device's receipts name; nil — a 1.6 device — keeps
     /// 1.6's window.
     private(set) var receiptByteCount: UInt64?
-    private var target = RemoteAccess.linkWindowByteCount
+    /// Output stops above this many unacknowledged bytes.
+    private(set) var byteCount = RemoteAccess.linkWindowByteCount
     /// The receipts so far reach this far into the stream.
     private var acknowledged: UInt64 = 0
 
@@ -68,12 +69,7 @@ struct RemoteOutputWindow {
     /// The host held output back since the last receipt.
     private var wasHeldBack = false
 
-    /// Output stops above this many unacknowledged bytes,
-    var byteCount: UInt64 {
-        receiptByteCount == nil ? RemoteAccess.linkWindowByteCount : target
-    }
-
-    /// and flows again below this many — a receipt's worth less, as 1.6's.
+    /// Output flows again below this many: a receipt's worth less, as 1.6's.
     var resumeBelowByteCount: UInt64 {
         byteCount - (receiptByteCount ?? RemoteAccess.linkReceiptByteCount)
     }
@@ -120,7 +116,7 @@ struct RemoteOutputWindow {
             rates.removeAll()
             shortestRoundTrip = nil
             lastReceipt = nil
-            target = RemoteAccess.linkWindowByteCount
+            byteCount = RemoteAccess.linkWindowByteCount
         }
         if let last = sends.last, now &- last.at < grain || sends.count - sendsStart >= Self.recordLimit {
             sends[sends.count - 1].end = total
@@ -177,11 +173,11 @@ struct RemoteOutputWindow {
               let roundTrip = shortestRoundTrip,
               let rate = pathRate
         else {
-            target = RemoteAccess.linkWindowByteCount
+            byteCount = RemoteAccess.linkWindowByteCount
             return
         }
         let sized = UInt64(rate * Double(roundTrip) / 1e9) + 2 * receiptByteCount
-        target = sized > RemoteAccess.linkWindowByteCount + Self.growthMarginByteCount
+        byteCount = sized > RemoteAccess.linkWindowByteCount + Self.growthMarginByteCount
             ? min(sized, Self.maximumByteCount) : RemoteAccess.linkWindowByteCount
     }
 

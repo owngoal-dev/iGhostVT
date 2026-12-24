@@ -84,7 +84,11 @@ check(
 print("tab-grouping: groups")
 let groups = TabGrouping.groups(settled, hostID: \.host)
 check(groups.map(\.key), ["local", "host:A", "host:B"], "one group per device, keyed for the collapsed list")
-check(groups.map { $0.items.map(\.name) }, [["l1"], ["a1", "a2"], ["b1"]], "each group holds its device's tabs in order")
+check(
+    groups.map { $0.items.map(\.name) },
+    [["l1"], ["a1", "a2"], ["b1"]],
+    "each group holds its device's tabs in order"
+)
 let scattered = TabGrouping.groups([remote("a1", "A"), local("l1"), remote("a2", "A")], hostID: \.host)
 check(scattered.map(\.key), ["host:A", "local"], "tabs out of order still make one group per device")
 check(scattered.map { $0.items.map(\.name) }, [["a1", "a2"], ["l1"]], "a device's scattered tabs join its group")

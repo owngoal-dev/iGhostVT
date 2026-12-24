@@ -13,7 +13,7 @@ struct ObservedTabTitle: View {
     var font: DS.Font = .labelEmphasis
 
     var body: some View {
-        Text(tab.displayTitle)
+        Text(TitleGlyphs.asText(tab.displayTitle))
             .font(font)
             .lineLimit(1)
             .truncationMode(.tail)

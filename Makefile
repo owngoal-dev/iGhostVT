@@ -358,6 +358,8 @@ harness:
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteClient.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/Tests/RemoteLabHost/LabService.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/iGhostVTDaemonShared" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RemoteSpareHost" -name '*.swift' | sort) \
 		-o "$$harness_dir/remote-spare" && \
@@ -378,9 +380,20 @@ harness:
 	"$$harness_dir/zmodem" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/OneLineText.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TitleGlyphs.swift" \
 		$$(find "$(ROOT_DIR)/Tests/OneLineText" -name '*.swift' | sort) \
 		-o "$$harness_dir/one-line" && \
 	"$$harness_dir/one-line" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/DropContent.swift" \
+		"$(ROOT_DIR)/Tests/DropContent/main.swift" \
+		-o "$$harness_dir/drop-content" && \
+	"$$harness_dir/drop-content" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
+		"$(ROOT_DIR)/Tests/FolderArchive/main.swift" \
+		-o "$$harness_dir/folder-archive" && \
+	"$$harness_dir/folder-archive" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
 		"$(ROOT_DIR)/Tests/ThemeReports/main.swift" \
@@ -394,6 +407,7 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Search/FindQueryPacer.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Search/FindHistory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Search/FindTerm.swift" \
 		"$(ROOT_DIR)/Tests/FindQuery/main.swift" \
 		-o "$$harness_dir/find-query" && \
 	"$$harness_dir/find-query" && \
@@ -402,6 +416,17 @@ harness:
 		"$(ROOT_DIR)/Tests/TabGrouping/main.swift" \
 		-o "$$harness_dir/tab-grouping" && \
 	"$$harness_dir/tab-grouping" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabDrop.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabGrouping.swift" \
+		"$(ROOT_DIR)/Tests/TabDrop/main.swift" \
+		-o "$$harness_dir/tab-drop" && \
+	"$$harness_dir/tab-drop" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Remote/RemoteTabRecord.swift" \
+		"$(ROOT_DIR)/Tests/RemoteTabRecord/main.swift" \
+		-o "$$harness_dir/remote-tab-record" && \
+	"$$harness_dir/remote-tab-record" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/Tests/LinkDoubt/main.swift" \
@@ -412,14 +437,38 @@ harness:
 		"$(ROOT_DIR)/Tests/DefaultsObserver/main.swift" \
 		-o "$$harness_dir/defaults-observer" && \
 	"$$harness_dir/defaults-observer" && \
+	mkdir "$$harness_dir/session-store-modules" && \
+	for module in GhosttyTerminal UIKit; do \
+		xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module \
+			-module-name "$$module" "$(ROOT_DIR)/Tests/SessionStore/Modules/$$module.swift" \
+			-emit-module-path "$$harness_dir/session-store-modules/$$module.swiftmodule" \
+			-o "$$harness_dir/session-store-modules/lib$$module.a" || exit 1; \
+	done && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir/session-store-modules" -L "$$harness_dir/session-store-modules" \
+		-lGhosttyTerminal -lUIKit \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalSessionStore.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/CommandTitleTracker.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/Tests/SessionStore/AppTypes.swift" \
+		"$(ROOT_DIR)/Tests/SessionStore/main.swift" \
+		-o "$$harness_dir/session-store" && \
+	"$$harness_dir/session-store" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonEndpoint.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCWire.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonTransport+DaemonRequests.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/SessionOutputPosition.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
@@ -434,6 +483,10 @@ harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/DaemonEndpoint.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCDaemonLink.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Transport/XPCWire.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/LinkDoubt.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemotePathMemory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/RemoteSpareLinks.swift" \
@@ -460,11 +513,39 @@ harness:
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
+		$$(find "$(ROOT_DIR)/iGhostVTDaemonShared/System" "$(ROOT_DIR)/iGhostVTDaemonShared/Logging" -name '*.swift' | sort) \
+		"$(ROOT_DIR)/iGhostVTDaemon/Server/BundleMirrorVerifier.swift" \
+		"$(ROOT_DIR)/iGhostVTDaemon/Server/PeerAuthenticator.swift" \
+		"$(ROOT_DIR)/Tests/ContainerMirror/main.swift" \
+		-o "$$harness_dir/container-mirror" && \
+	"$$harness_dir/container-mirror" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Update/PackageArchitecture.swift" \
+		"$(ROOT_DIR)/Tests/PackageArchitecture/main.swift" \
+		-o "$$harness_dir/package-architecture" && \
+	"$$harness_dir/package-architecture" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \
 		-o "$$harness_dir/release-version" && \
 	"$$harness_dir/release-version" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
+		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
+		"$(ROOT_DIR)/Shared/Remote/RemoteAccess.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Update/HostUpdateStatus.swift" \
+		"$(ROOT_DIR)/Tests/HostUpdate/main.swift" \
+		-o "$$harness_dir/host-update" && \
+	"$$harness_dir/host-update" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Mac/HelperSessionKeeping.swift" \
+		"$(ROOT_DIR)/Tests/HelperSessionKeeping/main.swift" \
+		-o "$$harness_dir/helper-session-keeping" && \
+	"$$harness_dir/helper-session-keeping" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVTWidgets/Spacing.swift" \
 		"$(ROOT_DIR)/iGhostVTWidgets/SessionRowMetrics.swift" \
@@ -501,6 +582,8 @@ relay-harness:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
 	"$$harness_dir/relay-harness" "$$harness_dir/ighostvt-relay" $(RELAY_HARNESS_FLAGS)
@@ -517,6 +600,8 @@ relay-weak-network:
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/RelayHarness" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVTRemote/RelayLink.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/ParkedLeg.swift" \
+		"$(ROOT_DIR)/iGhostVTRemote/RelaySplice.swift" \
 		"$(ROOT_DIR)/iGhostVTRemote/RemoteLog.swift" \
 		-o "$$harness_dir/relay-harness" && \
 	"$(ROOT_DIR)/Scripts/relay-weak-network.sh" "$$harness_dir/relay-harness"

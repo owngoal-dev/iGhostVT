@@ -39,7 +39,8 @@ enum TabLock: Equatable {
 final class TabAttributes: ObservableObject {
     @Published var lock: TabLock?
     @Published var fontOffset = 0
-    /// Kept here so the context menu can check Move to New Window without observing `TerminalTab`.
+    /// The session, once the tab has attached to it. Kept here so the context menu can check Move to New Window without
+    /// observing `TerminalTab`.
     @Published var sessionID: UInt64?
     @Published private(set) var droppedFiles: [DroppedFile] = []
 
@@ -53,6 +54,10 @@ final class TabAttributes: ObservableObject {
             files.insert(DroppedFile(path: path, isRemote: isRemote), at: 0)
         }
         droppedFiles = Array(files.prefix(Self.droppedFileLimit))
+    }
+
+    func keepDroppedFiles(of other: TabAttributes) {
+        droppedFiles = other.droppedFiles
     }
 
     var isLocked: Bool {

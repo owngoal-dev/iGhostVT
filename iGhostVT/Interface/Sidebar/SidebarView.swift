@@ -5,10 +5,13 @@ struct SidebarView: View {
     @ObservedObject var tabManager: TabManager
     @ObservedObject var interface: WindowInterfaceState
     let bottomGap: CGFloat?
+    /// How far up from the sidebar's bottom edge the keyboard or its accessory bar reaches.
+    let keyboardCover: CGFloat
     let onShowSettings: () -> Void
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var window: UIWindow?
+    @State private var footerHeight: CGFloat = 0
     @StateObject private var reorderPacing = TabReorderPacing()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
     @AppStorage(TabGrouping.key) private var groupsByDevice = false
@@ -58,7 +61,13 @@ struct SidebarView: View {
                                     onClose: { tabManager.requestClose(tab, from: .closeButton) },
                                 )
                                 .onMiddleClick { tabManager.requestClose(tab, from: .middleClick) }
-                                .tabMenuAndReorder(tab, in: tabManager, pacing: reorderPacing, preview: .row, window: window)
+                                .tabMenuAndReorder(
+                                    tab,
+                                    in: tabManager,
+                                    pacing: reorderPacing,
+                                    preview: .row,
+                                    window: window
+                                )
                             }
                         }
                     }
@@ -81,11 +90,21 @@ struct SidebarView: View {
                 }
                 .padding(DS.Padding.m)
                 .frame(maxWidth: .infinity)
-                .tabReorderContainer()
+                .tabReorderContainer(tabManager)
                 .animation(DS.Motion.smooth, value: interface.collapsedDevices)
+                // The sidebar keeps its height under the keyboard, so the list scrolls clear of it instead. Room inside
+                // the list, unlike an inset, never makes the sidebar taller than a short window.
+                .padding(.bottom, keyboardCover > 0 ? max(0, keyboardCover - footerHeight) : 0)
             }
 
             footer
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { footerHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { footerHeight = $0 }
+                    },
+                )
         }
         .background(WindowReader(window: $window))
         .overlay(alignment: .trailing) {
@@ -186,6 +205,9 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        #if !targetEnvironment(macCatalyst)
+            .sidebarRowSwipe(tab.attributes, onClose: onClose)
+        #endif
     }
 }
 
@@ -197,9 +219,17 @@ private struct SidebarRowTrailingSlot: View {
         if let lock = attributes.lock {
             TabLockBadge(lock: lock)
                 .frame(width: 24, height: 24)
-        } else {
+        } else if !closesBySwipe {
             TabCloseButton(action: onClose)
         }
+    }
+
+    private var closesBySwipe: Bool {
+        #if targetEnvironment(macCatalyst)
+            false
+        #else
+            SidebarRowSwipe.isAvailable
+        #endif
     }
 }
 
@@ -235,7 +265,9 @@ private struct SidebarGroupHeader: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(
-                (isCollapsed ? Text("Collapsed") : Text("Expanded")) + Text(verbatim: ", ") + Text("\(tabs.count) Tabs"),
+                (isCollapsed ? Text("Collapsed") : Text("Expanded"))
+                    + Text(verbatim: ", ")
+                    + Text("\(tabs.count) Tabs"),
             )
 
             NewTabMenu(tabManager: tabManager, scope: .device(hostID: hostID), onOpen: onOpen) {
@@ -315,21 +347,19 @@ private final class SidebarGroupStatusWatcher: ObservableObject {
     }
 
     @Published private(set) var trouble: Trouble?
-    private var stores: [TerminalSessionStore] = []
     private var subscription: AnyCancellable?
 
     func watch(_ stores: [TerminalSessionStore]) {
-        self.stores = stores
         subscription = Publishers.MergeMany(stores.map { $0.$status.map { _ in () } })
             // `$status` publishes on willSet: read the updated value on the next run-loop turn.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
-                MainActor.assumeIsolated { self?.update() }
+                MainActor.assumeIsolated { self?.update(stores) }
             }
-        update()
+        update(stores)
     }
 
-    private func update() {
+    private func update(_ stores: [TerminalSessionStore]) {
         let statuses = stores.map(\.status)
         let failure = statuses.lazy.compactMap { status -> String? in
             if case let .failed(reason) = status {

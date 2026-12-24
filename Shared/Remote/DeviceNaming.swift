@@ -46,7 +46,8 @@ enum DeviceNaming {
             guard let handle = dlopen("/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration", RTLD_LAZY),
                   let symbol = dlsym(handle, "SCDynamicStoreCopyComputerName")
             else { return nil }
-            typealias CopyComputerName = @convention(c) (CFTypeRef?, UnsafeMutablePointer<UInt32>?) -> Unmanaged<CFString>?
+            typealias CopyComputerName =
+                @convention(c) (CFTypeRef?, UnsafeMutablePointer<UInt32>?) -> Unmanaged<CFString>?
             let copy = unsafeBitCast(symbol, to: CopyComputerName.self)
             guard let name = copy(nil, nil)?.takeRetainedValue() as String?,
                   !name.isEmpty

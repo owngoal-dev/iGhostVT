@@ -44,7 +44,7 @@ import UIKit
         }
 
         func updateUIView(_ button: UIButton, context _: Context) {
-            button.accessibilityLabel = slot.localizedTitle
+            button.accessibilityLabel = slot.title
             button.accessibilityValue = title
         }
 

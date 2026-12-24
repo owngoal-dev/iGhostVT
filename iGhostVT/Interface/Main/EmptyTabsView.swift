@@ -18,9 +18,13 @@ struct EmptyTabsView: View {
                 .font(DS.Font.heroPrompt)
                 .foregroundColor(theme.foreground(for: colorScheme).opacity(0.7))
                 .accessibilityHidden(true)
-            Text(agent.status == .rebinding ? String(localized: "Updating Terminal Helper…") : String(localized: "No Open Tabs"))
-                .font(DS.Font.title)
-                .foregroundColor(theme.foreground(for: colorScheme))
+            Text(
+                agent.status == .rebinding
+                    ? String(localized: "Updating Terminal Helper…")
+                    : String(localized: "No Open Tabs")
+            )
+            .font(DS.Font.title)
+            .foregroundColor(theme.foreground(for: colorScheme))
         }
         .padding(DS.Padding.xl)
         // Greedy frame keeps the top bar's safe-area inset spanning the full terminal column.

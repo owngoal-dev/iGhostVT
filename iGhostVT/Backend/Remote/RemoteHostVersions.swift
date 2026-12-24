@@ -13,11 +13,10 @@ final class RemoteHostVersions: ObservableObject {
     }
 
     @Published private(set) var entries: [String: Entry] = [:]
-    private var observer: NSObjectProtocol?
     private var probing: Set<String> = []
 
     private init() {
-        observer = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: PairedRemoteHostStore.didChange,
             object: nil,
             queue: .main,

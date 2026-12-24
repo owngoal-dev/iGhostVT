@@ -6,7 +6,11 @@ enum ExecutableWatch {
         guard let path = Bundle.main.executablePath else { return }
         let descriptor = open(path, O_EVTONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.delete, .link], queue: .main)
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor,
+            eventMask: [.delete, .link],
+            queue: .main
+        )
         // Handler retains `source` until cancelled; `st_nlink == 0` distinguishes unlink from `.dpkg-tmp`.
         let check = {
             guard !source.isCancelled else { return }

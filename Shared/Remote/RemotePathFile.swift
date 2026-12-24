@@ -140,29 +140,8 @@ enum RemotePathFile {
             marks.sort { $0.at > $1.at }
             marks = Array(marks.prefix(capacity))
             guard let data = try? JSONEncoder().encode(marks) else { return }
-            write(data, at: url)
-        }
-    }
-
-    /// A 0600 temporary file renamed over the name, never written through
-    /// a symlink left there. Not synced: a mark a crash loses costs one
-    /// head start. Call inside `PairedHostFile.withLock`.
-    private static func write(_ data: Data, at url: URL) {
-        var template = Array((url.deletingLastPathComponent().path + "/.RemotePaths.XXXXXX").utf8CString)
-        let descriptor = mkstemp(&template)
-        guard descriptor >= 0 else { return }
-        let temporary = template.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-            // Class C, as the paired hosts: a tab that reconnects in the
-            // background after a reboot-and-unlock still reads it.
-            _ = fcntl(descriptor, F_SETPROTECTIONCLASS, 3)
-        #endif
-        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        let isWritten = (try? file.write(contentsOf: data)) != nil
-        try? file.close()
-        guard isWritten, rename(temporary, url.path) == 0 else {
-            unlink(temporary)
-            return
+            // Not synced: a mark a crash loses costs one head start.
+            _ = PairedHostFile.replace(url, with: data, synced: false)
         }
     }
 }

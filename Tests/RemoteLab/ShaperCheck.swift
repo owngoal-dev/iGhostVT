@@ -117,8 +117,14 @@ func runShaperCheck() -> Int32 {
         link.cancel()
         Thread.sleep(until: Date().addingTimeInterval(milliseconds(.now(), back) / 1000 + 1.5))
         let seen = target.seen
-        verdict.check(before.connections == 1 && before.bytes == 1, "a connection made before the cut gets through (\(before.bytes) byte(s))")
-        verdict.check(seen.bytes == 1, "nothing it sent during the cut is delivered once it is over (\(seen.bytes - 1) byte(s))")
+        verdict.check(
+            before.connections == 1 && before.bytes == 1,
+            "a connection made before the cut gets through (\(before.bytes) byte(s))"
+        )
+        verdict.check(
+            seen.bytes == 1,
+            "nothing it sent during the cut is delivered once it is over (\(seen.bytes - 1) byte(s))"
+        )
         let closedInCut = seen.closedAt.map { $0 < back } ?? false
         verdict.check(closedInCut, "the target sees it close while the cut lasts, not after")
         target.stop()

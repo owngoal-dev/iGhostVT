@@ -80,7 +80,8 @@ final class LabSession: @unchecked Sendable {
     func write(_ bytes: Data) {
         var offset = bytes.startIndex
         while offset < bytes.endIndex {
-            let end = bytes.index(offset, offsetBy: iGhostVTProtocol.inputChunkByteCount, limitedBy: bytes.endIndex) ?? bytes.endIndex
+            let end = bytes.index(offset, offsetBy: iGhostVTProtocol.inputChunkByteCount, limitedBy: bytes.endIndex)
+                ?? bytes.endIndex
             let write = message(.write)
             xpc_dictionary_set_uint64(write, iGhostVTWireKey.sessionID, id)
             setData(bytes[offset ..< end], iGhostVTWireKey.data, in: write)
@@ -359,7 +360,10 @@ func paste(byteCount: Int) -> Int32 {
     session.write(payload)
     let took = session.wait(for: "PASTED", timeout: 300)
     _ = session.wait(for: digest, timeout: 2)
-    verdict.check(took != nil, String(format: "the program read the whole paste (%.1f s)", took ?? Date().timeIntervalSince(sent)))
+    verdict.check(
+        took != nil,
+        String(format: "the program read the whole paste (%.1f s)", took ?? Date().timeIntervalSince(sent))
+    )
     verdict.check(session.text.contains("PASTED \(byteCount) \(digest)"), "byte for byte (\(byteCount) bytes)")
     verdict.check(!session.link.isClosed, "the link stayed up")
     if !session.link.isClosed {
@@ -521,7 +525,10 @@ func upload(byteCount: Int) -> Int32 {
     let took = Date().timeIntervalSince(started)
     let landed = FileManager.default.contents(atPath: path)
     verdict.check(refused == 0, "every part accepted (\(refused) refused)")
-    verdict.check(landed.map { SHA256.hash(data: $0) == digest } ?? false, "the file on the host is the file sent (\(byteCount) bytes)")
+    verdict.check(
+        landed.map { SHA256.hash(data: $0) == digest } ?? false,
+        "the file on the host is the file sent (\(byteCount) bytes)"
+    )
     verdict.note(String(format: "%.1f s, %.0f KiB/s", took, Double(byteCount) / 1024 / took))
     try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
     link.close()
@@ -542,7 +549,9 @@ func szAcrossDrops(megabytes: Int, drops: Int, outage: Double) -> Int32 {
         arc4random_buf(&bytes, bytes.count)
         FileManager.default.createFile(atPath: path, contents: Data(bytes))
     }
-    let expected = SHA256.hash(data: FileManager.default.contents(atPath: path)!).map { String(format: "%02x", $0) }.joined()
+    let expected = SHA256.hash(data: FileManager.default.contents(atPath: path)!)
+        .map { String(format: "%02x", $0) }
+        .joined()
     let size = UInt64(megabytes << 20)
     let writer = HashingWriter()
     let lock = NSLock()
@@ -630,7 +639,10 @@ func szAcrossDrops(megabytes: Int, drops: Int, outage: Double) -> Int32 {
     }
     Thread.sleep(forTimeInterval: 1)
     verdict.check(lock.withLock({ state.finishedOK }) == true, "the transfer finished")
-    verdict.check(writer.digest == expected && writer.received == size, "the file is whole (\(writer.received) of \(size) bytes, checksum \(writer.digest == expected ? "matches" : "differs"))")
+    verdict.check(
+        writer.digest == expected && writer.received == size,
+        "the file is whole (\(writer.received) of \(size) bytes, checksum \(writer.digest == expected ? "matches" : "differs"))"
+    )
     verdict.note(String(format: "%.1f s with %d drop(s) of %.0f s", Date().timeIntervalSince(started), drops, outage))
     if session.waitForExit(timeout: 0) == nil {
         session.close()

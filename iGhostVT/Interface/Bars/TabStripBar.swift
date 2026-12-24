@@ -18,8 +18,9 @@ struct TabStripBar: View {
     @ObservedObject var tabManager: TabManager
     @Binding var showsSidebar: Bool
     @State private var window: UIWindow?
-    @StateObject private var newTabRows = NewTabMenuRows()
+    @StateObject private var reorderPacing = TabReorderPacing()
     @Environment(\.windowControlsLeading) private var windowControlsLeading
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var stripWidth: CGFloat = 0
     @State private var chipDrag: ChipDrag?
     #if targetEnvironment(macCatalyst)
@@ -45,19 +46,23 @@ struct TabStripBar: View {
                 }
 
                 if tabManager.tabs.isEmpty {
-                    Spacer()
+                    // With the sidebar open nothing else is left to hold the bar's height.
+                    Color.clear
+                        .frame(height: Self.controlSize)
+                        .allowsHitTesting(false)
                 } else {
                     centerCapsule
-                }
 
-                Menu {
-                    TabOverflowMenuContent(tabManager: tabManager, window: window, newTabRows: newTabRows)
-                } label: {
-                    BarCircleGlyph("ellipsis", size: Self.controlSize)
+                    Menu {
+                        TabOverflowMenuContent(tabManager: tabManager, window: window)
+                    } label: {
+                        BarCircleGlyph("ellipsis", size: Self.controlSize)
+                    }
+                    .barGlass(in: Circle())
+                    .accessibilityLabel("Tab Menu")
+                    .glassMaterializes()
+                    .transition(.opacity)
                 }
-                .barGlass(in: Circle())
-                .takesNewTabRows(newTabRows, from: tabManager)
-                .accessibilityLabel("Tab Menu")
             }
             .padding(.horizontal, DS.Padding.s)
             .padding(.leading, windowControlsInset)
@@ -123,7 +128,7 @@ struct TabStripBar: View {
                             )
                             .frame(width: width)
                             .onMiddleClick { tabManager.requestClose(tab, from: .middleClick) }
-                            .switchesOnDragHover(tab, in: tabManager)
+                            .tabDropSlot(tab, in: tabManager, pacing: reorderPacing)
                             #if targetEnvironment(macCatalyst)
                             // Touch screens reserve long-press for reorder; ⋯ exposes the same menu.
                             .contextMenu {
@@ -143,7 +148,11 @@ struct TabStripBar: View {
                             }
                             #if targetEnvironment(macCatalyst)
                             // Must be simultaneous so clicks still reach the chip's Button.
-                            .simultaneousGesture(chipGesture(for: tab, pitch: width + DS.Padding.xs, scroller: scroller))
+                            .simultaneousGesture(chipGesture(
+                                for: tab,
+                                pitch: width + DS.Padding.xs,
+                                scroller: scroller
+                            ))
                             #endif
                             .id(tab.id)
                         }
@@ -154,14 +163,24 @@ struct TabStripBar: View {
                         .background(
                             ChipPressRecognizer(
                                 onLift: { x in
-                                    let index = Int((x - DS.Padding.xs) / (width + DS.Padding.xs))
+                                    let pitch = width + DS.Padding.xs
+                                    let fromLeading = layoutDirection == .rightToLeft
+                                        ? DS.Padding.xs + CGFloat(tabManager.tabs.count) * pitch - x
+                                        : x
+                                    let index = Int((fromLeading - DS.Padding.xs) / pitch)
                                     guard tabManager.tabs.indices.contains(index) else { return false }
                                     lift(tabManager.tabs[index])
                                     return true
                                 },
-                                onMove: { translation in
+                                onMove: { translation, location in
                                     guard let tab = liftedTab else { return }
-                                    moveLiftedChip(tab, by: translation, pitch: width + DS.Padding.xs, scroller: scroller)
+                                    moveLiftedChip(
+                                        tab,
+                                        by: translation,
+                                        over: otherWindow(at: location),
+                                        pitch: width + DS.Padding.xs,
+                                        scroller: scroller
+                                    )
                                 },
                                 onEnd: { dropped in
                                     if dropped {
@@ -231,7 +250,14 @@ struct TabStripBar: View {
 
     private func dropLiftedChip() {
         guard let chipDrag, let tab = liftedTab else { return }
-        drop(tab, at: chipDrag.destination)
+        switch chipDrag.destination {
+        case .strip:
+            return
+        case .newWindow:
+            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
+        case let .window(target):
+            TabWindowMove.merge(.init(tab: tab, window: tabManager), into: target)
+        }
     }
 
     #if targetEnvironment(macCatalyst)
@@ -243,7 +269,13 @@ struct TabStripBar: View {
                     guard case let .second(true, drag) = value else { return }
                     lift(tab)
                     if let drag {
-                        moveLiftedChip(tab, by: drag.translation, pitch: pitch, scroller: scroller)
+                        moveLiftedChip(
+                            tab,
+                            by: drag.translation,
+                            over: windowBarUnderPointer(),
+                            pitch: pitch,
+                            scroller: scroller
+                        )
                     }
                 }
                 .onEnded { _ in
@@ -257,11 +289,17 @@ struct TabStripBar: View {
         }
     #endif
 
-    private func moveLiftedChip(_ tab: TerminalTab, by translation: CGSize, pitch: CGFloat, scroller: ScrollViewProxy) {
+    private func moveLiftedChip(
+        _ tab: TerminalTab,
+        by translation: CGSize,
+        over otherWindow: TabManager?,
+        pitch: CGFloat,
+        scroller: ScrollViewProxy,
+    ) {
         guard let index = tabManager.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         chipDrag?.isMoving = true
-        chipDrag?.travel = translation.width
-        let destination = destination(of: tab, pulledBy: translation.height)
+        chipDrag?.travel = layoutDirection.leadingToTrailing(translation.width)
+        let destination = destination(of: tab, pulledBy: translation.height, over: otherWindow)
         if chipDrag?.destination != destination {
             withAnimation(DS.Motion.snappy) { chipDrag?.destination = destination }
         }
@@ -278,27 +316,18 @@ struct TabStripBar: View {
         scroller.scrollTo(tab.id)
     }
 
-    private func destination(of tab: TerminalTab, pulledBy pull: CGFloat) -> ChipDestination {
-        #if targetEnvironment(macCatalyst)
-            if TabWindowMove.canMerge(tab), let target = windowBarUnderPointer() {
-                return .window(target)
-            }
-        #endif
+    private func destination(
+        of tab: TerminalTab,
+        pulledBy pull: CGFloat,
+        over otherWindow: TabManager?,
+    ) -> ChipDestination {
+        if let otherWindow, TabWindowMove.canMerge(tab) {
+            return .window(otherWindow)
+        }
         if abs(pull) > Self.tearOffDistance, TabWindowMove.canMove(tab, in: tabManager) {
             return .newWindow
         }
         return .strip
-    }
-
-    private func drop(_ tab: TerminalTab, at destination: ChipDestination) {
-        switch destination {
-        case .strip:
-            return
-        case .newWindow:
-            TabWindowMove.moveToNewWindow(tab, from: tabManager, origin: newWindowOrigin())
-        case let .window(target):
-            TabWindowMove.merge(tab, from: tabManager, into: target)
-        }
     }
 
     private func settleChipDrag(scroller: ScrollViewProxy) {
@@ -338,6 +367,22 @@ struct TabStripBar: View {
             width: CatalystWindowChrome.windowControlsEnd + DS.Padding.s * 2 + controlSize + 60,
             height: height / 2,
         )
+    #else
+        /// The window a finger at `location` in this one has moved over, anywhere in it: the touch stays this
+        /// window's, and a narrow window has no strip to aim at.
+        private func otherWindow(at location: CGPoint) -> TabManager? {
+            guard let window, !window.bounds.contains(location), let screen = window.windowScene?.screen else {
+                return nil
+            }
+            let point = window.convert(location, to: screen.coordinateSpace)
+            return TabWindowMove.otherWindows(than: tabManager).first { other in
+                guard let scene = other.windowScene, scene.screen === screen,
+                      scene.activationState == .foregroundActive,
+                      let target = scene.windows.first(where: { $0 is TerminalWindow })
+                else { return false }
+                return target.bounds.contains(target.convert(point, from: screen.coordinateSpace))
+            }
+        }
     #endif
 
     /// Scroll now and again after tab transition settles so the scroll view's updated content size
@@ -527,7 +572,7 @@ private struct ChipScroller<Content: View>: View {
     }
 }
 
-private extension UIView {
+extension UIView {
     /// Detaches `gesture` from `previous` and, while in a window, attaches it to the nearest ancestor `UIScrollView`.
     func attachScrollViewGesture(_ gesture: UIGestureRecognizer, replacing previous: UIScrollView?) -> UIScrollView? {
         previous?.removeGestureRecognizer(gesture)
@@ -547,7 +592,8 @@ private extension UIView {
     /// cleanly separating swipe-scroll, tap-select, and long-press reorder without blocking touches.
     private struct ChipPressRecognizer: UIViewRepresentable {
         let onLift: (CGFloat) -> Bool
-        let onMove: (CGSize) -> Void
+        /// The travel, and where in the window the finger is.
+        let onMove: (CGSize, CGPoint) -> Void
         let onEnd: (Bool) -> Void
 
         func makeUIView(context: Context) -> PressView {
@@ -573,7 +619,7 @@ private extension UIView {
             @objc func pressed(_ press: ChipPress) {
                 switch press.state {
                 case .began, .changed:
-                    parent.onMove(press.translation)
+                    parent.onMove(press.translation, press.location(in: nil))
                 case .ended:
                     parent.onEnd(true)
                 case .cancelled:

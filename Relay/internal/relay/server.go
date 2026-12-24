@@ -12,14 +12,15 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/protocol"
 	"github.com/owngoal-dev/iGhostVT/Relay/internal/store"
 )
 
-// Limits are PROTOCOL.md's numbers. Tests shorten the clocks; nothing else
-// changes them.
+// Limits are the relay's numbers. Tests shorten the clocks; the environment
+// sets a few.
 type Limits struct {
 	Hosts            int           // registered hosts
 	TicketsPerHost   int           // tickets waiting for one host's accept
@@ -124,11 +125,8 @@ type Server struct {
 }
 
 // New prepares a server: it loads (or makes) the relay's key and writes the
-// configuration, as PROTOCOL.md and the README describe. It does not listen.
+// configuration, as the README describes. It does not listen.
 func New(opts Options) (*Server, error) {
-	if opts.Logger == nil {
-		opts.Logger = log.New(io.Discard, "", 0)
-	}
 	if opts.Limits == (Limits{}) {
 		opts.Limits = DefaultLimits()
 	}
@@ -170,8 +168,11 @@ func (s *Server) Serve(ln net.Listener) error {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
 			}
+			// A full descriptor table empties as connections end; to
+			// return would end all of them.
 			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
+			if errors.As(err, &ne) && ne.Timeout() ||
+				errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}

@@ -61,7 +61,7 @@ final class LockableTerminalView: TerminalView {
         /// Prevent non-key Mac windows from stealing keyboard focus when their tabs reconnect or update.
         @discardableResult
         override func becomeFirstResponder() -> Bool {
-            guard window?.isKeyWindow == true else { return false }
+            guard window?.hasKeyboard == true else { return false }
             return super.becomeFirstResponder()
         }
     #endif
@@ -297,7 +297,10 @@ final class LockableTerminalView: TerminalView {
 
         private func installCursorAccessories() {
             guard #available(iOS 17.0, *), cursorAccessories == nil else { return }
-            let interaction = UITextSelectionDisplayInteraction(textInput: self, delegate: CursorAccessoryDelegate.shared)
+            let interaction = UITextSelectionDisplayInteraction(
+                textInput: self,
+                delegate: CursorAccessoryDelegate.shared
+            )
             interaction.cursorView = ClearTextCursorView()
             addInteraction(interaction)
             cursorAccessories = interaction

@@ -82,8 +82,16 @@ enum Commands {
             }
         }
         let reply = try client.request(.openSession) { message in
-            xpc_dictionary_set_uint64(message, iGhostVTWireKey.columns, UInt64(options.columns ?? iGhostVTProtocol.defaultColumns))
-            xpc_dictionary_set_uint64(message, iGhostVTWireKey.rows, UInt64(options.rows ?? iGhostVTProtocol.defaultRows))
+            xpc_dictionary_set_uint64(
+                message,
+                iGhostVTWireKey.columns,
+                UInt64(options.columns ?? iGhostVTProtocol.defaultColumns)
+            )
+            xpc_dictionary_set_uint64(
+                message,
+                iGhostVTWireKey.rows,
+                UInt64(options.rows ?? iGhostVTProtocol.defaultRows)
+            )
             if let directory {
                 xpc_dictionary_set_string(message, iGhostVTWireKey.startDirectory, directory)
             }

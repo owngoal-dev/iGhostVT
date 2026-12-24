@@ -89,17 +89,13 @@ func (s *Server) handleData(conn net.Conn, first byte) {
 		conn.Close()
 		return
 	}
-	ticket := newTicket()
-	sp.ticket = ticket
 	s.splices++
-	s.tickets[ticket] = sp
-	h.tickets[ticket] = sp
-	sp.timer = time.AfterFunc(s.limits.TicketLife, sp.finish)
+	ticket := s.offerLocked(h, sp)
 	s.mu.Unlock()
 
 	conn.SetDeadline(time.Time{})
 	go sp.readClient()
-	if err := h.send(protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
+	if err := s.send(h, protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
 		s.dropHost(h)
 	}
 }
@@ -119,15 +115,22 @@ func (sp *splice) offerTicket() {
 		sp.finish()
 		return
 	}
+	ticket := s.offerLocked(h, sp)
+	s.mu.Unlock()
+	if err := s.send(h, protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
+		s.dropHost(h)
+	}
+}
+
+// offerLocked makes the ticket that offers sp to h, and returns it for the
+// `incoming`.
+func (s *Server) offerLocked(h *hostConn, sp *splice) string {
 	ticket := newTicket()
 	sp.host, sp.ticket = h, ticket
 	s.tickets[ticket] = sp
 	h.tickets[ticket] = sp
 	sp.timer = time.AfterFunc(s.limits.TicketLife, sp.finish)
-	s.mu.Unlock()
-	if err := h.send(protocol.Message{Type: "incoming", Ticket: ticket, From: sp.from}); err != nil {
-		s.dropHost(h)
-	}
+	return ticket
 }
 
 func newTicket() string {
@@ -169,14 +172,14 @@ func (sp *splice) holdClient() net.Conn {
 				sp.pending = append(sp.pending, buf[:n]...)
 			}
 			sp.mu.Unlock()
-			if leg == nil && trial != nil {
-				trial.Write(buf[:n])
-			}
 			if leg != nil {
 				if _, werr := leg.Write(buf[:n]); werr != nil || err != nil {
 					return nil
 				}
 				return leg
+			}
+			if trial != nil {
+				trial.Write(buf[:n])
 			}
 		}
 		if err != nil {
@@ -218,12 +221,8 @@ func (sp *splice) finish() {
 		s := sp.s
 		s.mu.Lock()
 		sp.finished = true
-		if sp.ticket != "" {
-			if s.tickets[sp.ticket] == sp {
-				delete(s.tickets, sp.ticket)
-			}
-			delete(sp.host.tickets, sp.ticket)
-		}
+		delete(s.tickets, sp.ticket)
+		delete(sp.host.tickets, sp.ticket)
 		if sp.timer != nil {
 			sp.timer.Stop()
 		}

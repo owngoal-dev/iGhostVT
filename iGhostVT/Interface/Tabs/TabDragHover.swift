@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import SwiftUI
+import Foundation
 import UniformTypeIdentifiers
 
 /// Activates a tab after dwelling an external drag over it (never accepts drops or matches tab reorders).
@@ -14,10 +14,6 @@ enum TabDragHover {
     static let types: [UTType] = [.item]
 
     private static var pending: (tabID: UUID, switch: Task<Void, Never>)?
-
-    static func answers(_ info: DropInfo) -> Bool {
-        !info.hasItemsConforming(to: [TabReorder.itemType])
-    }
 
     static func enter(_ tab: TerminalTab, in tabManager: TabManager) {
         guard pending?.tabID != tab.id else { return }
@@ -35,37 +31,5 @@ enum TabDragHover {
         guard let pending, pending.tabID == tab.id else { return }
         pending.switch.cancel()
         self.pending = nil
-    }
-}
-
-struct TabDragHoverDelegate: DropDelegate {
-    let tab: TerminalTab
-    let tabManager: TabManager
-
-    func validateDrop(info: DropInfo) -> Bool {
-        TabDragHover.answers(info)
-    }
-
-    func dropEntered(info _: DropInfo) {
-        TabDragHover.enter(tab, in: tabManager)
-    }
-
-    func dropUpdated(info _: DropInfo) -> DropProposal? {
-        DropProposal(operation: .cancel)
-    }
-
-    func dropExited(info _: DropInfo) {
-        TabDragHover.leave(tab)
-    }
-
-    func performDrop(info _: DropInfo) -> Bool {
-        TabDragHover.leave(tab)
-        return false
-    }
-}
-
-extension View {
-    func switchesOnDragHover(_ tab: TerminalTab, in tabManager: TabManager) -> some View {
-        onDrop(of: TabDragHover.types, delegate: TabDragHoverDelegate(tab: tab, tabManager: tabManager))
     }
 }

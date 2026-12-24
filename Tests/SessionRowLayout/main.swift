@@ -64,7 +64,8 @@ do {
     checkEqual(exactBoundary.showsDirectory, true, "exact 8pt gap boundary shows directory")
     checkNear(exactBoundary.titleWidth, 200, "exact 8pt gap boundary fits title whole")
     checkNear(exactBoundary.directoryWidth, 88, "exact 8pt gap boundary fits directory whole")
-    let gap = 312 - SessionRowMetrics.dotWidth - SessionRowMetrics.gap - exactBoundary.titleWidth - exactBoundary.directoryWidth
+    let gap = 312 - SessionRowMetrics.dotWidth - SessionRowMetrics.gap
+        - exactBoundary.titleWidth - exactBoundary.directoryWidth
     checkNear(gap, 8, "exact 8pt gap boundary leaves 8pt between title and directory")
 
     // Reclaimed 16pt check: 200 + 80 = 280 fits with 16pt gap (old layout needed 24pt).

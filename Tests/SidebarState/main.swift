@@ -153,7 +153,11 @@ do {
     check(window.collapsedDevices, ["host:B"], "expanding a folded group removes only that group")
     window.toggleDeviceCollapsed("host:B")
     check(window.collapsedDevices, [], "toggling a folded group opens it")
-    check(defaults.string(forKey: SidebarState.collapsedDevicesKey), "", "clearing all folded groups persists empty string")
+    check(
+        defaults.string(forKey: SidebarState.collapsedDevicesKey),
+        "",
+        "clearing all folded groups persists empty string"
+    )
 }
 
 if failures.isEmpty {

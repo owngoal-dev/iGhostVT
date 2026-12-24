@@ -56,17 +56,17 @@ private func parseArgs(_ args: [String]) throws -> MCPConfig {
         case "--port":
             index += 1
             guard index < args.count, let port = UInt16(args[index]) else {
-                throw MCPBackendError.invalidArgument("--port requires a valid TCP port (0-65535)")
+                throw MCPBackendError.refused("--port requires a valid TCP port (0-65535)")
             }
             config.port = port
             index += 1
         case "--state-file":
             index += 1
-            guard index < args.count else { throw MCPBackendError.invalidArgument("--state-file requires a path") }
+            guard index < args.count else { throw MCPBackendError.refused("--state-file requires a path") }
             config.stateFile = args[index]
             index += 1
         default:
-            throw MCPBackendError.invalidArgument("Unknown argument: \(arg)")
+            throw MCPBackendError.refused("Unknown argument: \(arg)")
         }
     }
     return config

@@ -97,96 +97,69 @@ struct NewTabMenu<Label: View>: View {
     }
 }
 
-/// New Tab inside the ⋯ SwiftUI menu.
-/// On iOS uses snapshotted `rows` (live updates rebuild and close an open UIKit submenu); on Mac opens `NewTabPicker`.
-struct NewTabSubmenu<Label: View>: View {
-    @ObservedObject var tabManager: TabManager
-    @ObservedObject var rows: NewTabMenuRows
-    @ViewBuilder var label: () -> Label
+@MainActor
+final class NewTabMenuRows: ObservableObject {
+    @Published private(set) var choices: NewTabDirectoryChoices?
 
-    #if targetEnvironment(macCatalyst)
-        @ObservedObject private var recents = RecentDirectoryStore.shared
-        @ObservedObject private var remoteHosts = RemoteHostDirectory.shared
-        @ObservedObject private var remoteSessions = RemoteSessionCatalog.shared
-    #endif
-
-    var body: some View {
-        #if targetEnvironment(macCatalyst)
-            let choices = NewTabDirectoryChoices(tabManager: tabManager)
-        #else
-            let choices = rows.choices ?? NewTabDirectoryChoices(tabManager: tabManager)
-        #endif
-        if choices.isEmpty {
-            Button(action: { tabManager.newTab() }, label: label)
-        } else {
-            #if targetEnvironment(macCatalyst)
-                Button {
-                    // Wait for the menu to dismiss; presenting a popover mid-dismissal is dropped.
-                    DispatchQueue.main.async { rows.isShowingPicker = true }
-                } label: {
-                    label()
-                }
-            #else
-                Menu {
-                    NewTabMenuContent(tabManager: tabManager, choices: choices)
-                } label: {
-                    label()
-                }
-            #endif
-        }
+    func take(from tabManager: TabManager) {
+        NewTabMenuElements.askRemoteDevices()
+        choices = NewTabDirectoryChoices(tabManager: tabManager)
     }
 }
 
-@MainActor
-final class NewTabMenuRows: ObservableObject {
-    #if targetEnvironment(macCatalyst)
-        @Published var isShowingPicker = false
-    #else
-        @Published private(set) var choices: NewTabDirectoryChoices?
-
-        func take(from tabManager: TabManager) {
-            NewTabMenuElements.askRemoteDevices()
-            choices = NewTabDirectoryChoices(tabManager: tabManager)
-        }
-    #endif
-}
-
 extension View {
-    /// Captures New Tab rows on press-down before the ⋯ menu opens (iOS) or hosts the Mac popover.
+    /// Captures New Tab rows on press-down, before the ⋯ menu opens.
     func takesNewTabRows(_ rows: NewTabMenuRows, from tabManager: TabManager) -> some View {
         modifier(NewTabRowsTaker(rows: rows, tabManager: tabManager))
     }
 }
 
 private struct NewTabRowsTaker: ViewModifier {
-    @ObservedObject var rows: NewTabMenuRows
+    let rows: NewTabMenuRows
     let tabManager: TabManager
-    #if !targetEnvironment(macCatalyst)
-        @State private var isTouching = false
-    #endif
+    @State private var isTouching = false
 
     func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-            content.newTabPicker(isPresented: $rows.isShowingPicker, tabManager: tabManager)
-        #else
-            content.simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard !isTouching else { return }
-                        isTouching = true
-                        rows.take(from: tabManager)
-                    }
-                    .onEnded { _ in isTouching = false },
-            )
-        #endif
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !isTouching else { return }
+                    isTouching = true
+                    rows.take(from: tabManager)
+                }
+                .onEnded { _ in isTouching = false },
+        )
     }
 }
 
 #if !targetEnvironment(macCatalyst)
+    /// New Tab inside the ⋯ SwiftUI menu.
+    /// Reads snapshotted `rows`; live updates rebuild and close an open UIKit submenu.
+    struct NewTabSubmenu: View {
+        @ObservedObject var tabManager: TabManager
+        @ObservedObject var rows: NewTabMenuRows
+
+        var body: some View {
+            let choices = rows.choices ?? NewTabDirectoryChoices(tabManager: tabManager)
+            if choices.isEmpty {
+                Button(action: { tabManager.newTab() }) { label }
+            } else {
+                Menu {
+                    NewTabMenuContent(tabManager: tabManager, choices: choices)
+                } label: {
+                    label
+                }
+            }
+        }
+
+        private var label: some View {
+            Label("New Tab", systemImage: "plus")
+        }
+    }
+
     struct NewTabMenuContent: View {
         let tabManager: TabManager
         let choices: NewTabDirectoryChoices
-        var onOpen: () -> Void = {}
 
         var body: some View {
             if !AppEdition.isRemoteOnly {
@@ -262,7 +235,6 @@ private struct NewTabRowsTaker: ViewModifier {
                     for session in closed {
                         tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
                     }
-                    onOpen()
                 } label: {
                     SwiftUI.Label("Open All", systemImage: "square.stack")
                 }
@@ -308,7 +280,6 @@ private struct NewTabRowsTaker: ViewModifier {
             ForEach(sessions) { session in
                 Button {
                     tabManager.openRemoteTab(attachingTo: session.id, hostID: host.id)
-                    onOpen()
                 } label: {
                     SwiftUI.Label {
                         Text(verbatim: session.menuTitle)
@@ -326,7 +297,6 @@ private struct NewTabRowsTaker: ViewModifier {
         ) -> some View {
             Button {
                 tabManager.newTab(origin)
-                onOpen()
             } label: {
                 SwiftUI.Label {
                     Text(verbatim: title)

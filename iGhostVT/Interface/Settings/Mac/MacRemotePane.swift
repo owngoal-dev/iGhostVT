@@ -11,6 +11,7 @@ import SwiftUI
     struct MacRemotePane: View {
         @StateObject private var model = RemoteAccessModel()
         @ObservedObject private var directory = RemoteHostDirectory.shared
+        @ObservedObject private var sessions = RemoteSessionCatalog.shared
         @ObservedObject private var versions = RemoteHostVersions.shared
         @ObservedObject private var updates = HostUpdateBatch.shared
 
@@ -29,7 +30,7 @@ import SwiftUI
         @State private var isShowingAccessible = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: DS.Padding.l) {
+            MacSettingsForm {
                 MacSettingsRow("Remote Access") {
                     MacCheckbox(String(localized: "Allow Remote Access"), isOn: Binding(
                         get: { model.isEnabled },
@@ -76,8 +77,6 @@ import SwiftUI
                     MacSettingsNote("Devices this one can open terminals on.")
                 }
             }
-            .padding(DS.Padding.xl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(WindowReader(window: $window))
             .onAppear {
                 model.appear()
@@ -156,7 +155,11 @@ import SwiftUI
                                 ) {
                                     Text(verbatim: RemoteAccessView.lastSeenText(device))
                                 } accessory: {
-                                    MacRowIconButton(symbol: "trash", label: "Remove", isSelected: device.id == selectedAllowedID) {
+                                    MacRowIconButton(
+                                        symbol: "trash",
+                                        label: "Remove",
+                                        isSelected: device.id == selectedAllowedID
+                                    ) {
                                         model.revoke(device)
                                         selectedAllowedID = nil
                                     }
@@ -262,7 +265,7 @@ import SwiftUI
                     name: host.displayName,
                     address: directory.address(of: host),
                     detail: directory.mismatchedVersion(of: host.id).map(RemoteVersionText.needsUpdate(theirs:))
-                        ?? RemoteAccessView.whereabouts(of: host.id, in: directory),
+                        ?? RemoteAccessView.whereabouts(of: host.id, in: directory, sessions: sessions),
                     index: index,
                     action: .forget(host),
                 ))
@@ -321,7 +324,11 @@ import SwiftUI
                                 MacRenameHostView(host: host) { renamingHostID = nil }
                                     .keepsPopover()
                             }
-                            MacRowIconButton(symbol: "icloud.and.arrow.up", label: "Check for Update", isSelected: isSelected) {
+                            MacRowIconButton(
+                                symbol: "icloud.and.arrow.up",
+                                label: "Check for Update",
+                                isSelected: isSelected
+                            ) {
                                 updates.update([host.id], in: window)
                             }
                             .disabled(phase?.isBusy == true || updates.isAsking)
@@ -598,7 +605,13 @@ import SwiftUI
         }
 
         /// The outcome as a borderless button that says the rest.
-        private func explained(_ label: Text, symbol: String, title: String, message: String, tint: Color? = nil) -> some View {
+        private func explained(
+            _ label: Text,
+            symbol: String,
+            title: String,
+            message: String,
+            tint: Color? = nil
+        ) -> some View {
             Button {
                 AlertViewController(
                     content: AlertViewController.Content(title: title, message: message),
@@ -718,16 +731,6 @@ import SwiftUI
         @ViewBuilder let footer: () -> Footer
         @Environment(\.dismiss) private var dismiss
 
-        init(
-            title: LocalizedStringKey,
-            @ViewBuilder content: @escaping () -> Content,
-            @ViewBuilder footer: @escaping () -> Footer,
-        ) {
-            self.title = title
-            self.content = content
-            self.footer = footer
-        }
-
         var body: some View {
             VStack(alignment: .leading, spacing: DS.Padding.m) {
                 Text(title)
@@ -749,20 +752,6 @@ import SwiftUI
     extension MacDeviceSheet where Footer == EmptyView {
         init(title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) {
             self.init(title: title, content: content) { EmptyView() }
-        }
-    }
-
-    private extension View {
-        /// A popover stays one inside the device sheet: the sheet is narrow
-        /// enough to read as compact, and a compact popover becomes a
-        /// centred sheet of its own.
-        @ViewBuilder
-        func keepsPopover() -> some View {
-            if #available(macCatalyst 16.4, *) {
-                presentationCompactAdaptation(.popover)
-            } else {
-                self
-            }
         }
     }
 

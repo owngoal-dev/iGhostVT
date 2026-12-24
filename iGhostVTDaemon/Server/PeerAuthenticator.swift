@@ -14,6 +14,11 @@ final class PeerAuthenticator {
     private static let mobileUserID: UInt32 = 501
 
     private lazy var installedClientPaths = resolveInstalledClientPaths()
+    private let bundleMirrorVerifier: BundleMirrorVerifier
+
+    init(bundleMirrorVerifier: BundleMirrorVerifier = BundleMirrorVerifier()) {
+        self.bundleMirrorVerifier = bundleMirrorVerifier
+    }
 
     struct Admission {
         var pid: Int32
@@ -80,14 +85,15 @@ final class PeerAuthenticator {
                 return nil
             }
 
-            for installedPath in installedClientPaths {
-                guard DevicePeerPolicy.isRootOwnedExecutable(installedPath) else {
+            if DevicePeerPolicy.matchClient(
+                clientPath: clientPath,
+                installedClientPaths: installedClientPaths,
+                mirrorVerifier: bundleMirrorVerifier,
+                logCandidateFailure: { installedPath in
                     DaemonFileLog.log("peer \(pid): candidate \(installedPath) failed the root-owned check")
-                    continue
-                }
-                if clientPath == installedPath {
-                    return Admission(pid: pid, isApp: Self.isAppExecutable(clientPath), mayReloadHelpers: uid == 0)
-                }
+                },
+            ) != nil {
+                return Admission(pid: pid, isApp: Self.isAppExecutable(clientPath), mayReloadHelpers: uid == 0)
             }
             deny(
                 pid,
@@ -130,13 +136,53 @@ final class PeerAuthenticator {
 
 /// A device's package is root's to install: what only root can write, at the paths this daemon runs from, is taken.
 enum DevicePeerPolicy {
+    enum ClientMatch: Equatable {
+        case installed
+        case containerMirror
+    }
+
     static func isRootOwnedExecutable(_ path: String) -> Bool {
+        isOwnedExecutable(path, owner: 0)
+    }
+
+    static func isOwnedExecutable(_ path: String, owner: uid_t) -> Bool {
         var metadata = stat()
         guard stat(path, &metadata) == 0 else { return false }
-        return metadata.st_uid == 0
+        return metadata.st_uid == owner
             && metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
             && metadata.st_mode & mode_t(S_IXUSR) != 0
             && metadata.st_mode & mode_t(S_IWGRP | S_IWOTH) == 0
+    }
+
+    /// Admits an exact installed client executable on the fast path; falls back to verifying a
+    /// whole-bundle container mirror of the installed `.app` only when the fast path misses.
+    static func matchClient(
+        clientPath: String,
+        installedClientPaths: [String],
+        mirrorVerifier: BundleMirrorVerifier,
+        trustedOwner: uid_t = 0,
+        logCandidateFailure: ((String) -> Void)? = nil,
+    ) -> ClientMatch? {
+        var installedAppExecutable: String?
+        for installedPath in installedClientPaths {
+            guard isOwnedExecutable(installedPath, owner: trustedOwner) else {
+                logCandidateFailure?(installedPath)
+                continue
+            }
+            if clientPath == installedPath {
+                return .installed
+            }
+            if installedPath.hasSuffix("/iGhostVT.app/iGhostVT") {
+                installedAppExecutable = installedPath
+            }
+        }
+        guard let installedAppExecutable,
+              mirrorVerifier.verifyContainerClient(
+                  clientPath: clientPath,
+                  installedExecutablePath: installedAppExecutable,
+              )
+        else { return nil }
+        return .containerMirror
     }
 
     /// Returns `nil` when accepted, or the refusal.
@@ -177,7 +223,6 @@ enum DevicePeerPolicy {
             Client(identifier: "wiki.qaq.ighostvt-cli", executableName: "ighostvt-cli"),
         ]
 
-        private let isAdHocSigned: Bool
         private let admissions: [Admission]
         /// Read at startup: the bundle on disk may change later.
         private let team: String?
@@ -185,7 +230,6 @@ enum DevicePeerPolicy {
         private init() {
             let team = Self.ownTeamIdentifier()
             self.team = team
-            isAdHocSigned = team == nil
 
             var built: [Admission] = []
             for client in Self.clients {
@@ -237,7 +281,7 @@ enum DevicePeerPolicy {
                     lastStatus = status
                     continue
                 }
-                guard isAdHocSigned else { return nil }
+                guard team == nil else { return nil }
                 guard let siblingPath = admission.siblingPath else {
                     return "this daemon is ad-hoc signed and is not inside an app bundle"
                 }
@@ -304,11 +348,18 @@ enum DevicePeerPolicy {
             for (path, wanted) in [(bundle, notarizedApp), (daemonPath, developerID), (helperPath, developerID)] {
                 var code: SecStaticCode?
                 var requirement: SecRequirement?
-                guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
-                      SecRequirementCreateWithString(wanted as CFString, [], &requirement) == errSecSuccess, let requirement
+                guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+                      let code,
+                      SecRequirementCreateWithString(wanted as CFString, [], &requirement) == errSecSuccess,
+                      let requirement
                 else { return "the signature of \(path) could not be read" }
                 // `kSecCSNoNetworkAccess` (1 << 29): verify stapled notarization locally without blocking `controlQueue` on OCSP.
-                let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode | (1 << 29))
+                let flags = SecCSFlags(
+                    rawValue: kSecCSCheckAllArchitectures
+                        | kSecCSStrictValidate
+                        | kSecCSCheckNestedCode
+                        | (1 << 29)
+                )
                 let status = SecStaticCodeCheckValidity(code, flags, requirement)
                 guard status == errSecSuccess else {
                     return "\(path) is not an intact, notarized iGhostVT of team \(team) (OSStatus \(status))"
@@ -333,12 +384,6 @@ enum DevicePeerPolicy {
             else { return "the kernel named no code for pid \(pid)" }
             let status = SecCodeCheckValidity(code, [], requirement)
             return status == errSecSuccess ? nil : "pid \(pid) does not run team \(team)'s code (OSStatus \(status))"
-        }
-
-        // Must stay in sync with `MacUpdater.verify`.
-        private static func developerIDRequirement(team: String) -> String {
-            "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
-                + "and certificate leaf[subject.OU] = \"\(team)\""
         }
 
         private static func ownTeamIdentifier() -> String? {

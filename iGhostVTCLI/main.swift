@@ -190,7 +190,9 @@ func parseNewOptions(_ arguments: inout [String]) throws -> NewOptions {
             }
             options.environment[String(value[..<equals])] = String(value[value.index(after: equals)...])
         case "--shell":
-            guard value.hasPrefix("/") else { throw CLIError.usage("--shell takes a shell's full path, such as /bin/zsh.") }
+            guard value.hasPrefix("/") else {
+                throw CLIError.usage("--shell takes a shell's full path, such as /bin/zsh.")
+            }
             options.shell = value
         default:
             guard [iGhostVTSessionAttribute.interactionLock, iGhostVTSessionAttribute.keyboardLock].contains(value) else {
@@ -303,7 +305,9 @@ func parse(_ arguments: [String]) throws -> Command {
         }
     case "pair":
         guard (1 ... 2).contains(rest.count), let selector = rest.first, !selector.hasPrefix("-") else {
-            throw CLIError.usage("The pair command takes a host and an optional code. Run `ighostvt-cli hosts --nearby` to see them.")
+            throw CLIError.usage(
+                "The pair command takes a host and an optional code. Run `ighostvt-cli hosts --nearby` to see them."
+            )
         }
         return .pair(selector: selector, code: rest.count == 2 ? rest[1] : nil)
     case "drop":
@@ -338,7 +342,9 @@ func parseRemote(_ arguments: [String]) throws -> RemoteCommand {
         }
     case "revoke":
         guard rest.count == 1, let deviceID = rest.first, !deviceID.isEmpty else {
-            throw CLIError.usage("The remote revoke command needs a device id. Run `ighostvt-cli remote status` to see them.")
+            throw CLIError.usage(
+                "The remote revoke command needs a device id. Run `ighostvt-cli remote status` to see them."
+            )
         }
         return .revoke(deviceID: deviceID)
     case "name":

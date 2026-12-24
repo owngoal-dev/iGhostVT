@@ -44,7 +44,10 @@ enum RelayImport {
         do {
             guard let data else { throw RelayConfiguration.ParseError.notConfiguration }
             let configuration = try RelayConfiguration(data: data)
-            AppLog.info(.transport, "opened a relay configuration for \(configuration.name) at \(configuration.endpointDescription)")
+            AppLog.info(
+                .transport,
+                "opened a relay configuration for \(configuration.name) at \(configuration.endpointDescription)"
+            )
             return .review(configuration)
         } catch {
             AppLog.info(.transport, "opened a file that is not a usable relay configuration: \(error)")
@@ -104,7 +107,7 @@ enum RelayImport {
 
         private static var keyWindow: UIWindow? {
             let windows = UIApplication.shared.connectedWindows
-            return windows.first(where: \.isKeyWindow) ?? windows.first
+            return windows.first(where: \.hasKeyboard) ?? windows.first
         }
     #endif
 

@@ -34,12 +34,11 @@ final class HostUpdateBatch: ObservableObject {
     private var asking = 0
     /// Retained here because the alert queue only holds a weak reference while waiting for another alert.
     private var confirmation: AlertViewController?
-    private var observer: NSObjectProtocol?
 
     private init() {
         // A device forgotten mid-run takes its row away; its phase goes too,
         // so nothing stays busy for a row that is not there.
-        observer = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: PairedRemoteHostStore.didChange,
             object: nil,
             queue: .main,
@@ -89,7 +88,9 @@ final class HostUpdateBatch: ObservableObject {
             }
             // A host asked again or forgotten meanwhile is no longer this
             // check's.
-            found = found.filter { isCurrent($0.hostID, $0.run) && phases[$0.hostID] == .available(version: $0.version) }
+            found = found.filter {
+                isCurrent($0.hostID, $0.run) && phases[$0.hostID] == .available(version: $0.version)
+            }
             guard ask == asking else { return }
             guard !found.isEmpty else {
                 isAsking = false
@@ -199,7 +200,10 @@ final class HostUpdateBatch: ObservableObject {
             let title = if versions.count == 1, let version = versions.first {
                 String(localized: "Install iGhostVT \(version)?")
             } else {
-                String(localized: "Install Updates?", comment: "Confirming an update of several paired Macs that found different versions")
+                String(
+                    localized: "Install Updates?",
+                    comment: "Confirming an update of several paired Macs that found different versions"
+                )
             }
             content = AlertViewController.Content(
                 title: title,
@@ -260,7 +264,12 @@ final class HostUpdateBatch: ObservableObject {
         keepsSessions[hostID] = item.keepsSessions
         phases[hostID] = .downloading(version: version, fraction: 0)
         Task {
-            await finishInstall(hostID, run: run, version: version, from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true))
+            await finishInstall(
+                hostID,
+                run: run,
+                version: version,
+                from: HostUpdateClient.ask(at: .remote(hostID: hostID), install: true)
+            )
         }
     }
 
@@ -274,7 +283,7 @@ final class HostUpdateBatch: ObservableObject {
         // A copy on a new release line refuses this one's hello: the host
         // restarted into it, which `settle` confirms.
         if let status, status.state != .installed, status.state != .idle, !status.isOtherLine {
-            if Self.isRunning(version, status) {
+            if status.isRunning(version) {
                 RemoteHostVersions.shared.note(status, fromHostID: hostID)
                 phases[hostID] = .updated(version: version)
             } else if status.state == .available {
@@ -298,7 +307,7 @@ final class HostUpdateBatch: ObservableObject {
             if let status = await HostUpdateClient.ask(at: .remote(hostID: hostID), timeout: 5) {
                 guard isCurrent(hostID, run) else { return }
                 RemoteHostVersions.shared.note(status, fromHostID: hostID)
-                if Self.isRunning(version, status) {
+                if status.isRunning(version) {
                     phases[hostID] = .updated(version: version)
                     // Its terminals, asked afresh from the new copy.
                     Task { await RemoteSessionCatalog.shared.refresh(hostID: hostID) }
@@ -345,14 +354,6 @@ final class HostUpdateBatch: ObservableObject {
         let followed = max(phases.values.filter(\.isBusy).count, 1)
         let seconds = max(1.0, 0.4 * Double(followed))
         return UInt64(seconds * 1_000_000_000)
-    }
-
-    /// Whether the host's answer says it runs `version`. A copy on a new
-    /// release line refuses this one's hello and says only its line.
-    private static func isRunning(_ version: String, _ status: HostUpdateStatus) -> Bool {
-        status.isOtherLine
-            ? status.installedVersion == RemoteAccess.wireSpelling(of: version)
-            : status.installedVersion == version
     }
 
     private static func isInstalling(_ state: HostUpdateState) -> Bool {

@@ -22,7 +22,10 @@ check(ReleaseVersion("1.6.43-456") == tagged, "the id without v reads the same")
 let legacy = ReleaseVersion("v1.6.43")
 check(legacy?.build == 0 && legacy?.id == "1.6.43", "a tag from before the build is build 0, id 1.6.43")
 check(ReleaseVersion("v1.6.44-1")?.id == "1.6.44-1", "any build reads, however low")
-for bad in ["", "v", "1.6", "1.6.42.183", "1.6.42-", "1.6.42-rc1", "1.6.42-+3", "1.6.42-1-2", "1.6.x-3", "v1.6.42 -183", "1..42-3", "-183", "V1.6.43-456"] {
+for bad in [
+    "", "v", "1.6", "1.6.42.183", "1.6.42-", "1.6.42-rc1", "1.6.42-+3", "1.6.42-1-2",
+    "1.6.x-3", "v1.6.42 -183", "1..42-3", "-183", "V1.6.43-456"
+] {
     check(ReleaseVersion(bad) == nil, "'\(bad)' is not a release")
 }
 
@@ -30,7 +33,10 @@ for bad in ["", "v", "1.6", "1.6.42.183", "1.6.42-", "1.6.42-rc1", "1.6.42-+3", 
 let bundle = ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.43", "CFBundleVersion": "456"])
 check(bundle == tagged, "Info.plist 1.6.43 (456) is release 1.6.43-456")
 check(ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.42"])?.build == 0, "a bundle with no build is build 0")
-check(ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.42", "CFBundleVersion": "abc"])?.build == 0, "a build that is not a number is 0")
+check(
+    ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.42", "CFBundleVersion": "abc"])?.build == 0,
+    "a build that is not a number is 0"
+)
 check(ReleaseVersion(info: ["CFBundleVersion": "183"]) == nil, "no marketing version, no release")
 check(ReleaseVersion(info: nil) == nil, "no Info.plist, no release")
 
@@ -50,8 +56,14 @@ check(!newer("v1.6.43-456", "garbage"), "nor is anything newer than something th
 check(!newer("v1.6.43-456", "0"), "an unknown install ('0') is not compared")
 check(newer("v1.6.43-456", "1.6.41"), "a legacy 1.6.41 install sees 1.6.43-456 as newer")
 
-let sorted = ["1.6.43-456", "1.6.41", "1.6.44-1", "1.6.43", "1.6.43-1000", "1.6.43-99", "1.6.42"].compactMap { ReleaseVersion($0) }.sorted().map(\.id)
-check(sorted == ["1.6.41", "1.6.42", "1.6.43", "1.6.43-99", "1.6.43-456", "1.6.43-1000", "1.6.44-1"], "sorts as dpkg orders the package versions: \(sorted)")
+let sorted = ["1.6.43-456", "1.6.41", "1.6.44-1", "1.6.43", "1.6.43-1000", "1.6.43-99", "1.6.42"]
+    .compactMap { ReleaseVersion($0) }
+    .sorted()
+    .map(\.id)
+check(
+    sorted == ["1.6.41", "1.6.42", "1.6.43", "1.6.43-99", "1.6.43-456", "1.6.43-1000", "1.6.44-1"],
+    "sorts as dpkg orders the package versions: \(sorted)"
+)
 
 // The way across: 1.6.43, build 455, is tagged v1.6.43, the form every
 // shipped checker reads; the releases after it are v1.6.43-456 and on. An
@@ -61,7 +73,10 @@ check(!newer("v1.6.43", "1.6.43-455"), "1.6.43 (455), installed from v1.6.43, is
 check(newer("v1.6.43-456", "1.6.43-455"), "and sees v1.6.43-456 as newer")
 check(!newer("v1.6.43-455", "1.6.43-455"), "a tag naming its own build is not newer")
 check(!newer("v1.6.43-456", "1.6.43-456"), "nor is 1.6.43-456 once it is installed")
-check(ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.43", "CFBundleVersion": "455"])?.id == "1.6.43-455", "1.6.43 (455) states 1.6.43-455")
+check(
+    ReleaseVersion(info: ["CFBundleShortVersionString": "1.6.43", "CFBundleVersion": "455"])?.id == "1.6.43-455",
+    "1.6.43 (455) states 1.6.43-455"
+)
 
 // What the checkers of 1.6.42 and earlier do with the new tags: their
 // `isVersion` (UpdateCheck since 1.4.5, MacUpdater since 1.5.0), copied
@@ -87,7 +102,10 @@ func shippedIsVersion(_ candidate: String, newerThan installed: String) -> Bool 
 // The shipped checkers compare CFBundleShortVersionString alone.
 check(shippedIsVersion("1.6.43", newerThan: "1.6.42"), "a shipped 1.6.42 checker sees v1.6.43 as newer: the way across")
 check(shippedIsVersion("1.6.43", newerThan: "1.6.41"), "and so does a shipped 1.6.41 one")
-check(!shippedIsVersion("1.6.43-456", newerThan: "1.6.42"), "a shipped 1.6.42 checker does not see 1.6.43-456 (it reports up to date)")
+check(
+    !shippedIsVersion("1.6.43-456", newerThan: "1.6.42"),
+    "a shipped 1.6.42 checker does not see 1.6.43-456 (it reports up to date)"
+)
 check(!shippedIsVersion("1.6.43-456", newerThan: "1.6.41"), "a shipped 1.6.41 checker does not see it either")
 check(!shippedIsVersion("1.6.44-1", newerThan: "1.6.42"), "nor a later marketing version tagged with its build")
 

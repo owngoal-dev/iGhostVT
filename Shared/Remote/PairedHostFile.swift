@@ -73,44 +73,70 @@ enum PairedHostFile {
         return Stamp(info)
     }
 
-    /// The hosts in the file and the stamp of the file they came from. No
-    /// file is no hosts (`stamp` nil); a file that does not decode is no
-    /// hosts too, as it always was for the app. Never follows a symlink at
-    /// the name.
-    static func read(at url: URL) -> (hosts: [PairedRemoteHost], stamp: Stamp?) {
-        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { return ([], nil) }
-        defer { close(descriptor) }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_size <= maximumFileByteCount
-        else { return ([], nil) }
-        var data = Data(count: Int(info.st_size))
-        let complete = data.withUnsafeMutableBytes { buffer -> Bool in
-            var offset = 0
-            while offset < buffer.count {
-                let count = Darwin.read(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { return false }
-                offset += count
+    /// What the file at the name said. Only `none` and `hosts` say who is
+    /// paired: the other two are a file whose pairings are not known.
+    enum Reading: Equatable, Sendable {
+        /// No file of ours.
+        case none
+        case hosts([PairedRemoteHost], Stamp)
+        /// Read, and not a list of hosts.
+        case damaged(Stamp)
+        /// There, and not to be read now: iOS keeps it closed from a restart
+        /// until the first unlock, and may open the app before that.
+        case unreadable
+
+        /// Nil when the file does not tell.
+        var hosts: [PairedRemoteHost]? {
+            switch self {
+            case .none: []
+            case let .hosts(hosts, _): hosts
+            case .damaged, .unreadable: nil
             }
-            return true
         }
-        guard complete else { return ([], Stamp(info)) }
-        var hosts = (try? JSONDecoder().decode([PairedRemoteHost].self, from: data)) ?? []
+
+        var stamp: Stamp? {
+            switch self {
+            case let .hosts(_, stamp), let .damaged(stamp): stamp
+            case .none, .unreadable: nil
+            }
+        }
+    }
+
+    /// The hosts in the file and the stamp of the file they came from, where
+    /// a file that does not tell is no hosts too.
+    static func read(at url: URL) -> (hosts: [PairedRemoteHost], stamp: Stamp?) {
+        let reading = reading(at: url)
+        return (reading.hosts ?? [], reading.stamp)
+    }
+
+    /// Never follows a symlink at the name.
+    static func reading(at url: URL) -> Reading {
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            return errno == ENOENT || errno == ELOOP ? .none : .unreadable
+        }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return .unreadable }
+        guard info.st_mode & S_IFMT == S_IFREG else { return .none }
+        guard info.st_size <= maximumFileByteCount else { return .damaged(Stamp(info)) }
+        guard let data = try? file.readToEnd() ?? Data() else { return .unreadable }
+        guard var hosts = try? JSONDecoder().decode([PairedRemoteHost].self, from: data) else {
+            return .damaged(Stamp(info))
+        }
         // Only IPv4 addresses are cached for direct reconnect; strip non-IPv4 values.
         for index in hosts.indices {
             if let address = hosts[index].lastAddress, IPv4Address(address) == nil {
                 hosts[index].lastAddress = nil
             }
         }
-        return (hosts, Stamp(info))
+        return .hosts(hosts, Stamp(info))
     }
 
     /// Runs `body` holding the directory's lock, which every writer of the
     /// file takes; the directory is made (0700) if it is missing. Nil when
     /// the directory cannot be made or locked.
-    static func withLock<T>(at url: URL, _ body: () throws -> T) rethrows -> T? {
+    static func withLock<T>(at url: URL, _ body: () -> T) -> T? {
         let directory = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(
             at: directory,
@@ -124,17 +150,40 @@ enum PairedHostFile {
             guard errno == EINTR else { return nil }
         }
         defer { flock(descriptor, LOCK_UN) }
-        return try body()
+        return body()
+    }
+
+    /// Where a damaged file goes when a new one takes its name.
+    static func damagedURL(for url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension("damaged.json")
     }
 
     /// Replaces the file with `hosts`, sorted by name; the stamp of the
-    /// new file, nil when it could not be written. Call inside `withLock`.
+    /// new file, nil when it could not be written. A file that cannot be
+    /// read is not replaced: its pairings would be lost. Call inside
+    /// `withLock`.
     @discardableResult
     static func write(_ hosts: [PairedRemoteHost], at url: URL) -> Stamp? {
+        switch reading(at: url) {
+        case .none, .hosts:
+            break
+        case .damaged:
+            guard rename(url.path, damagedURL(for: url).path) == 0 else { return nil }
+        case .unreadable:
+            return nil
+        }
         let sorted = hosts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard let data = try? JSONEncoder().encode(sorted) else { return nil }
+        return replace(url, with: data, synced: true)
+    }
+
+    /// Replaces the file at `url` with a temporary one beside it, renamed
+    /// over the name and, when `synced`, flushed to disk first; the stamp of
+    /// the new file, nil when it could not be written. Call inside `withLock`.
+    static func replace(_ url: URL, with data: Data, synced: Bool) -> Stamp? {
         let directory = url.deletingLastPathComponent().path
-        var template = Array((directory + "/.RemoteHosts.XXXXXX").utf8CString)
+        let stem = url.deletingPathExtension().lastPathComponent
+        var template = Array("\(directory)/.\(stem).XXXXXX".utf8CString)
         // 0600 from the first byte: the keys are never readable by anyone
         // else, not even for a moment.
         let descriptor = mkstemp(&template)
@@ -145,19 +194,13 @@ enum PairedHostFile {
             // the background after a reboot-and-unlock still reads it.
             _ = fcntl(descriptor, F_SETPROTECTIONCLASS, 3)
         #endif
-        let written = data.withUnsafeBytes { buffer in
-            var offset = 0
-            while offset < buffer.count {
-                let count = Darwin.write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { return false }
-                offset += count
-            }
-            return fsync(descriptor) == 0
-        }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let written = (try? file.write(contentsOf: data)) != nil && (!synced || fsync(descriptor) == 0)
         var info = stat()
         let stated = fstat(descriptor, &info) == 0
-        close(descriptor)
+        // Closed only here: a handle released after its last use would
+        // close `descriptor` under the calls above.
+        try? file.close()
         // `rename` replaces a symlink left at the name rather than
         // following it.
         guard written, stated, rename(temporary, url.path) == 0 else {
@@ -169,15 +212,17 @@ enum PairedHostFile {
 }
 
 /// In-memory cache of `RemoteHosts.json` synced across processes via directory `flock` and a vnode watcher.
-/// Ignores self-writes by `Stamp` and fires `onExternalChange` only when decoded hosts actually differ.
+/// Ignores self-writes by `Stamp` and fires `onExternalChange` only when decoded hosts actually differ,
+/// or could not be read before.
 final class PairedHostCache: @unchecked Sendable {
     let url: URL
     private let onExternalChange: @Sendable () -> Void
     private let lock = NSLock()
     private let watchQueue = DispatchQueue(label: "wiki.qaq.ighostvt.paired-hosts.watch")
-    private var cache: [PairedRemoteHost]?
-    /// The file the cache came from, or that this process last wrote.
-    private var cacheStamp: PairedHostFile.Stamp?
+    /// What the file last said, or what this process last wrote. Nil until
+    /// it can be read: a failure is tried again, never kept as the answer.
+    private var held: PairedHostFile.Reading?
+    private var hasFailedToRead = false
     private var watcher: DispatchSourceFileSystemObject?
 
     init(url: URL, onExternalChange: @escaping @Sendable () -> Void) {
@@ -190,7 +235,20 @@ final class PairedHostCache: @unchecked Sendable {
     }
 
     var hosts: [PairedRemoteHost] {
-        lock.withLock { loadedLocked() }
+        knownHosts ?? []
+    }
+
+    /// Nil while there is a file that does not tell who is paired, which is
+    /// not the same as nobody.
+    var knownHosts: [PairedRemoteHost]? {
+        let (hosts, isLate) = lock.withLock { () -> ([PairedRemoteHost]?, Bool) in
+            let isLate = loadLocked()
+            return (held?.hosts, isLate)
+        }
+        if isLate {
+            onExternalChange()
+        }
+        return hosts
     }
 
     /// One change. `change` says whether it changed anything; nothing is
@@ -198,43 +256,75 @@ final class PairedHostCache: @unchecked Sendable {
     /// `failed` hears of a change that could not be written.
     @discardableResult
     func modify(failed: () -> Void = {}, _ change: (inout [PairedRemoteHost]) -> Bool) -> Bool {
-        lock.withLock {
-            _ = loadedLocked()
+        let (isWritten, isLate) = lock.withLock { () -> (Bool, Bool) in
+            let isLate = loadLocked()
             let written = PairedHostFile.withLock(at: url) { () -> Bool in
                 // Another process wrote since this one last looked: start
                 // from what it wrote, not from the cache.
-                if PairedHostFile.stamp(at: url) != cacheStamp {
-                    let (current, stamp) = PairedHostFile.read(at: url)
-                    cache = current
-                    cacheStamp = stamp
+                if held == nil || PairedHostFile.stamp(at: url) != held?.stamp {
+                    guard readLocked() else {
+                        failed()
+                        return false
+                    }
                 }
-                var hosts = cache ?? []
+                var hosts = held?.hosts ?? []
                 guard change(&hosts) else { return false }
-                guard let stamp = PairedHostFile.write(hosts, at: url) else {
+                guard PairedHostFile.write(hosts, at: url) != nil else {
                     failed()
                     return false
                 }
                 // What was written, in the order it was written.
-                cache = PairedHostFile.read(at: url).hosts
-                cacheStamp = stamp
+                readLocked()
                 return true
             }
-            return written ?? false
+            return (written ?? false, isLate)
+        }
+        if isLate {
+            onExternalChange()
+        }
+        return isWritten
+    }
+
+    /// Looks at the file again: for when it may have become readable, which
+    /// changes nothing the watcher sees.
+    func recheck() {
+        let isChanged = lock.withLock { () -> Bool in
+            guard let before = held else { return loadLocked() }
+            guard PairedHostFile.stamp(at: url) != before.stamp, readLocked() else { return false }
+            return held?.hosts != before.hosts
+        }
+        if isChanged {
+            onExternalChange()
         }
     }
 
-    private func loadedLocked() -> [PairedRemoteHost] {
-        if let cache {
-            return cache
-        }
-        let (loaded, stamp) = PairedHostFile.read(at: url)
-        cache = loaded
-        cacheStamp = stamp
+    /// Reads the file unless it has been. True when an earlier try failed:
+    /// whoever asked then was told of no hosts.
+    private func loadLocked() -> Bool {
+        guard held == nil else { return false }
         watchLocked()
-        return loaded
+        guard readLocked() else {
+            hasFailedToRead = true
+            return false
+        }
+        return hasFailedToRead
     }
 
-    /// Once, from the first load.
+    /// False when the file cannot be read now: what is held stands.
+    @discardableResult
+    private func readLocked() -> Bool {
+        let reading = PairedHostFile.reading(at: url)
+        guard reading != .unreadable else { return false }
+        if case let .damaged(stamp) = reading, case let .hosts(hosts, _) = held {
+            // Damaged since it was read, it says nothing against the hosts held here. They stand in for it, under its
+            // stamp: the next change starts from them and writes them all back.
+            held = .hosts(hosts, stamp)
+        } else {
+            held = reading
+        }
+        return true
+    }
+
     private func watchLocked() {
         guard watcher == nil else { return }
         let directory = url.deletingLastPathComponent()
@@ -250,26 +340,11 @@ final class PairedHostCache: @unchecked Sendable {
             eventMask: [.write, .rename, .delete],
             queue: watchQueue,
         )
-        source.setEventHandler { [weak self] in self?.directoryChanged() }
+        // Something in the directory moved: another process's file is read,
+        // and announced only when its hosts are not the ones held.
+        source.setEventHandler { [weak self] in self?.recheck() }
         source.setCancelHandler { close(descriptor) }
         watcher = source
         source.resume()
-    }
-
-    /// Something in the directory moved: another process's file is read,
-    /// and announced only when its hosts are not the ones held.
-    private func directoryChanged() {
-        let changed = lock.withLock { () -> Bool in
-            let stamp = PairedHostFile.stamp(at: url)
-            guard stamp != cacheStamp else { return false }
-            let (current, readStamp) = PairedHostFile.read(at: url)
-            cacheStamp = readStamp
-            guard current != cache else { return false }
-            cache = current
-            return true
-        }
-        if changed {
-            onExternalChange()
-        }
     }
 }

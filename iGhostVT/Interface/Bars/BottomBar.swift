@@ -120,6 +120,8 @@ struct BottomBar: View {
         ZStack(alignment: .topLeading) {
             if let anchor, tabManager.tabs.count > 1 {
                 let frame = proxy[anchor]
+                // The anchor's frame is measured from the left, the offset from the leading edge.
+                let trailing = layoutDirection == .rightToLeft ? proxy.size.width - frame.minX : frame.maxX
                 Text("\(tabManager.tabs.count)")
                     .font(DS.Font.captionEmphasis)
                     .padding(DS.Padding.xs)
@@ -127,7 +129,7 @@ struct BottomBar: View {
                     .foregroundColor(.white)
                     .fixedSize()
                     .frame(width: 0, height: 0, alignment: .topTrailing)
-                    .offset(x: frame.maxX + 2, y: frame.minY + 2)
+                    .offset(x: trailing + 2, y: frame.minY + 2)
                     .accessibilityHidden(true)
             }
         }
@@ -178,6 +180,7 @@ private struct TitleCapsule: View {
 
     @State private var dragOffset: CGFloat = 0
     @State private var isHorizontal: Bool?
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         // Hidden active label sizes the capsule height while visible labels slide in the overlay.
@@ -223,15 +226,14 @@ private struct TitleCapsule: View {
                     isHorizontal = abs(translation.width) > abs(translation.height)
                 }
                 guard isHorizontal == true else { return }
-                dragOffset = hasNeighbor(toward: translation.width)
-                    ? translation.width
-                    : rubberBand(translation.width, pageWidth: pageWidth)
+                let travel = layoutDirection.leadingToTrailing(translation.width)
+                dragOffset = hasNeighbor(toward: travel) ? travel : rubberBand(travel, pageWidth: pageWidth)
             }
             .onEnded { value in
                 defer { isHorizontal = nil }
                 guard isHorizontal == true else { return }
-                let travel = value.translation.width
-                let predicted = value.predictedEndTranslation.width
+                let travel = layoutDirection.leadingToTrailing(value.translation.width)
+                let predicted = layoutDirection.leadingToTrailing(value.predictedEndTranslation.width)
                 let commits = hasNeighbor(toward: travel)
                     && (abs(travel) > pageWidth / 3
                         || (abs(predicted) > pageWidth / 2 && predicted.sign == travel.sign))

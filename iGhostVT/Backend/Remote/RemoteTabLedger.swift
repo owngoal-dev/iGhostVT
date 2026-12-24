@@ -1,55 +1,79 @@
 import Foundation
 
-/// Persists open remote tabs across launches so the first launch window can reattach them.
+/// Keeps the remote tabs the person has open on disk (`RemoteTabBook`), so that however the app
+/// ends, the next launch window reattaches them, and so does the next window while it runs.
 @MainActor
 enum RemoteTabLedger {
-    struct Entry: Codable, Equatable {
-        var hostID: String
-        var sessionID: UInt64
-    }
-
-    private struct Record: Codable {
-        var entries: [Entry]
-        var activeIndex: Int?
-    }
-
     private static let key = "Remote.openTabs"
-    /// Claimed once per process by the launch window.
-    private static var isClaimed = false
+    private static var book: RemoteTabBook?
+    private static var isSaveDue = false
 
-    static func save(_ managers: [TabManager]) {
-        var entries: [Entry] = []
-        var activeIndex: Int?
-        for manager in managers {
-            for tab in manager.tabs {
-                guard let hostID = tab.remoteHostID, let sessionID = tab.remoteSessionID else { continue }
-                if activeIndex == nil, tab.id == manager.activeTabID {
-                    activeIndex = entries.count
-                }
-                entries.append(Entry(hostID: hostID, sessionID: sessionID))
-            }
+    /// A window's tabs changed. Written down once what is running now is through, so a tab that
+    /// moves to another window is never seen missing from both.
+    static func noteChange() {
+        guard !isSaveDue else { return }
+        isSaveDue = true
+        Task { @MainActor in
+            isSaveDue = false
+            save()
         }
-        guard let data = try? JSONEncoder().encode(Record(entries: entries, activeIndex: activeIndex)) else { return }
-        UserDefaults.standard.set(data, forKey: key)
     }
 
-    /// The last record, once per launch, minus devices no longer paired.
-    static func claim() -> (entries: [Entry], activeIndex: Int?) {
-        guard !isClaimed else { return ([], nil) }
-        isClaimed = true
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let record = try? JSONDecoder().decode(Record.self, from: data)
-        else { return ([], nil) }
-        let paired = Set(PairedRemoteHostStore.hosts.map(\.id))
-        var entries: [Entry] = []
-        var activeIndex: Int?
-        for (index, entry) in record.entries.enumerated() where paired.contains(entry.hostID) {
-            if index == record.activeIndex {
-                activeIndex = entries.count
-            }
-            entries.append(entry)
+    static func save() {
+        guard let pairedHostIDs, var book = loadedBook() else { return }
+        book.update(windows: windows, pairedHostIDs: pairedHostIDs)
+        keep(book)
+    }
+
+    /// Before a window that is going away lets go of its tabs: they stay the person's open tabs.
+    static func windowLeft(_ manager: TabManager) {
+        guard var book = loadedBook() else { return }
+        book.windowLeft(with: record(of: manager))
+        keep(book)
+    }
+
+    /// The tabs no window has, for the one that asks to reopen; nil while the paired devices
+    /// cannot be read, when nothing here can be told either.
+    static func claim() -> RemoteTabRecord? {
+        guard let pairedHostIDs, var book = loadedBook() else { return nil }
+        let claimed = book.claim(besides: windows, pairedHostIDs: pairedHostIDs)
+        keep(book)
+        return claimed
+    }
+
+    private static var pairedHostIDs: Set<String>? {
+        PairedRemoteHostStore.knownHosts.map { Set($0.map(\.id)) }
+    }
+
+    private static var windows: [RemoteTabRecord] {
+        ShortcutBridge.tabManagers().map(record(of:))
+    }
+
+    private static func record(of manager: TabManager) -> RemoteTabRecord {
+        RemoteTabRecord(tabs: manager.tabs.map { tab in
+            (tab.remoteHostID, tab.remoteSessionID, tab.id == manager.activeTabID)
+        })
+    }
+
+    /// iOS keeps the defaults from being read for as long as the paired devices, so they are only
+    /// taken at their word once those can be.
+    private static func loadedBook() -> RemoteTabBook? {
+        if let book {
+            return book
         }
-        return (entries, activeIndex)
+        guard PairedRemoteHostStore.knownHosts != nil else { return nil }
+        let lastRun = UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(RemoteTabRecord.self, from: $0) }
+        let loaded = RemoteTabBook(lastRun: lastRun ?? RemoteTabRecord())
+        book = loaded
+        return loaded
+    }
+
+    private static func keep(_ changed: RemoteTabBook) {
+        let isWritten = changed.record == book?.record
+        book = changed
+        guard !isWritten, let data = try? JSONEncoder().encode(changed.record) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 }
 

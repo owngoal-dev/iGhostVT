@@ -15,9 +15,7 @@ struct MCPServerStatus: Equatable, Sendable {
 struct MCPConsentRequest: Identifiable, Equatable, Sendable {
     var id: UInt64
     var clientName: String
-    var redirect: String
     var code: String
-    var expiresAt: Date
 
     /// The code as the consent page shows it, in two groups of three.
     var spacedCode: String {
@@ -60,9 +58,7 @@ enum MCPServerControl {
             return MCPConsentRequest(
                 id: xpc_dictionary_get_uint64(entry, iGhostVTWireKey.requestID),
                 clientName: XPCWire.string(iGhostVTWireKey.clientName, in: entry) ?? "",
-                redirect: XPCWire.string(iGhostVTWireKey.redirect, in: entry) ?? "",
                 code: code,
-                expiresAt: Date(timeIntervalSince1970: TimeInterval(xpc_dictionary_get_int64(entry, iGhostVTWireKey.expiresAt))),
             )
         }
     }

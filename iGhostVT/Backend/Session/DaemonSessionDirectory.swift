@@ -19,7 +19,10 @@ final class DaemonSessionDirectory {
 
     /// Claims unattached or remotely held sessions once per launch window; stays open if the daemon did not reply.
     func claimResumable(
-        completion: @escaping @MainActor @Sendable (_ rows: [XPCDaemonTransport.SessionSummary], _ answered: Bool) -> Void,
+        completion: @escaping @MainActor @Sendable (
+            _ rows: [XPCDaemonTransport.SessionSummary],
+            _ answered: Bool
+        ) -> Void,
     ) {
         guard !hasClaimedResumable else {
             completion([], false)

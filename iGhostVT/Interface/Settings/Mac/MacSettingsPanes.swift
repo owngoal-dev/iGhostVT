@@ -87,7 +87,10 @@ import SwiftUI
                     )
                     MacCheckbox(
                         String(localized: "Background Activities"),
-                        isOn: SessionKeepAlive.toggleBinding(keepAlive: $keepAlive, heldByRemoteAccess: heldByRemoteAccess),
+                        isOn: SessionKeepAlive.toggleBinding(
+                            keepAlive: $keepAlive,
+                            heldByRemoteAccess: heldByRemoteAccess
+                        ),
                     )
                     .disabled(heldByRemoteAccess)
                     .padding(.top, DS.Padding.s)
