@@ -5,12 +5,6 @@
 
 import SwiftUI
 
-/// Which devices a new-tab control offers: all, or one device for a sidebar group's `+`.
-enum NewTabMenuScope: Equatable {
-    case allDevices
-    case device(hostID: String?)
-}
-
 /// Opens a directory/device menu for a new tab, or acts as a plain button when there is nothing to choose between.
 struct NewTabMenu<Label: View>: View {
     @ObservedObject var tabManager: TabManager
@@ -28,7 +22,7 @@ struct NewTabMenu<Label: View>: View {
 
     var body: some View {
         let choices = NewTabDirectoryChoices(tabManager: tabManager)
-        if let origin = plainOrigin(choices) {
+        if let origin = choices.plainOrigin(for: scope) {
             Button {
                 tabManager.newTab(origin)
                 onOpen()
@@ -60,24 +54,6 @@ struct NewTabMenu<Label: View>: View {
         }
     }
 
-    private func plainOrigin(_ choices: NewTabDirectoryChoices) -> TabManager.Origin? {
-        switch scope {
-        case .allDevices:
-            return choices.isEmpty ? .activeTab : nil
-        case .device(hostID: nil):
-            return choices.openTabs.isEmpty && choices.recents.isEmpty ? .home : nil
-        case let .device(hostID?):
-            guard choices.remoteHosts.contains(where: { $0.id == hostID }) else {
-                return .remote(hostID: hostID)
-            }
-            guard case let .listed(sessions)? = choices.remoteListings[hostID],
-                  sessions.isEmpty,
-                  choices.remoteRecents[hostID, default: []].isEmpty
-            else { return nil }
-            return .remote(hostID: hostID)
-        }
-    }
-
     #if targetEnvironment(macCatalyst)
         private var pickerScope: NewTabPickerContent.Scope {
             switch scope {
@@ -94,16 +70,6 @@ struct NewTabMenu<Label: View>: View {
         } else {
             Text("New Terminal", comment: "Menu item: a fresh shell on another device")
         }
-    }
-}
-
-@MainActor
-final class NewTabMenuRows: ObservableObject {
-    @Published private(set) var choices: NewTabDirectoryChoices?
-
-    func take(from tabManager: TabManager) {
-        NewTabMenuElements.askRemoteDevices()
-        choices = NewTabDirectoryChoices(tabManager: tabManager)
     }
 }
 
@@ -307,86 +273,3 @@ private struct NewTabRowsTaker: ViewModifier {
         }
     }
 #endif
-
-/// Snapshot of directories, paired hosts, and remote sessions available for a new tab.
-struct NewTabDirectoryChoices {
-    struct OpenTab: Identifiable {
-        var directory: TerminalDirectory
-        var sessionID: UInt64
-
-        var id: String {
-            directory.path
-        }
-    }
-
-    var openTabs: [OpenTab]
-    var recents: [TerminalDirectory]
-    var remoteHosts: [PairedRemoteHost]
-    var remoteListings: [String: RemoteSessionCatalog.Listing]
-    var remoteRecents: [String: [TerminalDirectory]]
-
-    /// Home is always offered and not counted; a menu with nothing else stays a plain button.
-    var isEmpty: Bool {
-        openTabs.isEmpty && recents.isEmpty && remoteHosts.isEmpty
-    }
-
-    @MainActor
-    init(tabManager: TabManager) {
-        let store = RecentDirectoryStore.shared
-        let remoteSessions = RemoteSessionCatalog.shared
-        remoteHosts = RemoteHostDirectory.shared.paired
-        remoteListings = Dictionary(uniqueKeysWithValues: remoteHosts.map { host in
-            (host.id, remoteSessions.listing(of: host.id))
-        })
-        remoteRecents = Dictionary(uniqueKeysWithValues: remoteHosts.map { host in
-            (host.id, store.menuDirectories(onHost: host.id))
-        })
-        var rows: [OpenTab] = []
-        var listed: Set<String> = []
-        // Prefer the active tab's session when multiple tabs share a directory.
-        let active = tabManager.activeTab
-        let ordered = [active].compactMap(\.self) + tabManager.tabs.filter { $0.id != active?.id }
-        for tab in ordered {
-            guard let directory = tab.currentDirectory,
-                  let sessionID = tab.daemonSessionID,
-                  listed.insert(directory.path).inserted,
-                  !directory.isHome
-            else { continue }
-            rows.append(OpenTab(directory: directory, sessionID: sessionID))
-        }
-        openTabs = rows.sorted {
-            $0.directory.label.localizedStandardCompare($1.directory.label) == .orderedAscending
-        }
-        recents = store.menuDirectories(excluding: listed)
-    }
-
-    func listing(of host: PairedRemoteHost) -> RemoteSessionCatalog.Listing {
-        remoteListings[host.id] ?? .loading
-    }
-
-    func sessions(on host: PairedRemoteHost) -> [XPCDaemonTransport.SessionSummary] {
-        if case let .listed(rows) = listing(of: host) { rows } else { [] }
-    }
-
-    @MainActor
-    func unavailableText(for host: PairedRemoteHost) -> String? {
-        Self.unavailableText(for: host, listing: remoteListings[host.id])
-    }
-
-    @MainActor
-    static func unavailableText(for host: PairedRemoteHost, listing: RemoteSessionCatalog.Listing?) -> String? {
-        if let theirs = RemoteHostDirectory.mismatchedVersion(ofHostID: host.id) {
-            return RemoteVersionText.needsUpdate(theirs: theirs)
-        }
-        if listing == .unreachable {
-            return RemoteSessionCatalog.statusText(.unreachable)
-        }
-        return nil
-    }
-}
-
-extension TabManager {
-    func hasOpenRemoteSession(_ session: XPCDaemonTransport.SessionSummary, on host: PairedRemoteHost) -> Bool {
-        tabs.contains { $0.remoteHostID == host.id && $0.remoteSessionID == session.id }
-    }
-}

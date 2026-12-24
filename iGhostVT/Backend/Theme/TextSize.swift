@@ -20,7 +20,7 @@ enum InterfaceTextSize {
 enum TerminalFontSize {
     static let key = "Terminal.fontSize"
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         static let `default` = 12
     #else
         static let `default` = 10
@@ -44,5 +44,12 @@ enum TerminalFontSize {
 
     private static func clamped(_ value: Int) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    static func formatted(_ size: Int) -> String {
+        String.localizedStringWithFormat(
+            NSLocalizedString("%lld pt", comment: "A font size in points"),
+            size,
+        )
     }
 }

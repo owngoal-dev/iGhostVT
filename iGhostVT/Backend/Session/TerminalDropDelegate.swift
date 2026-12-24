@@ -4,7 +4,7 @@
 //
 
 import GhosttyTerminal
-#if !targetEnvironment(macCatalyst)
+#if os(iOS) && !targetEnvironment(macCatalyst)
     import ImageIO
 #endif
 import UIKit
@@ -134,7 +134,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
         init?(provider: NSItemProvider) {
             // Never accept our own tab-reorder drags.
-            guard !provider.hasItemConformingToTypeIdentifier(TabReorder.itemType.identifier),
+            guard !provider.hasItemConformingToTypeIdentifier(TabItemType.type.identifier),
                   let content = DropContent(
                       typeIdentifiers: provider.registeredTypeIdentifiers,
                       suggestedName: provider.suggestedName,
@@ -146,7 +146,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
 
         func resolve(stagingIn directory: URL) async -> Resolved? {
             let fileType = content.fileType
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 if content.hasFileURL || fileType != nil, let path = await inPlacePath() {
                     guard TerminalDropDelegate.containsControlCharacter(path) else {
                         return .path(path)
@@ -158,7 +158,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
                 }
             #endif
             if let fileType {
-                #if !targetEnvironment(macCatalyst)
+                #if os(iOS) && !targetEnvironment(macCatalyst)
                     if fileType.conforms(to: .image), let path = await stagedImage(of: fileType, in: directory) {
                         return .path(path)
                     }
@@ -255,7 +255,7 @@ final class TerminalDropDelegate: NSObject, UIDropInteractionDelegate {
             }
         }
 
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             private static let keptImageTypes: [UTType] = [.png, .jpeg, .gif, .webP]
 
             private func stagedImage(of type: UTType, in directory: URL) async -> String? {

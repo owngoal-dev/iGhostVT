@@ -21,7 +21,7 @@ enum GhosttyAppConfiguration {
             builder.withFontSize(TerminalFontSize.preferred)
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 for range in ["U+4E00-U+9FFF", "U+3400-U+4DBF", "U+F900-U+FAFF", "U+3000-U+303F", "U+FF00-U+FFEF"] {
                     builder.withCustom("font-codepoint-map", "\(range)=PingFang SC")
                 }
@@ -51,6 +51,19 @@ enum GhosttyAppConfiguration {
         return replacements.reduce(text) { text, pair in
             text.replacingOccurrences(of: pair.0, with: pair.1)
         }
+    }
+
+    /// The user set the padding above and below the rows, so the app leaves it alone.
+    static func overridesRowPadding(in custom: String) -> Bool {
+        overrides("window-padding-y", in: custom)
+    }
+
+    static func overridesColumnPadding(in custom: String) -> Bool {
+        overrides("window-padding-x", in: custom)
+    }
+
+    private static func overrides(_ padding: String, in custom: String) -> Bool {
+        customEntries(in: custom).contains { $0.key == padding || $0.key == "window-padding-balance" }
     }
 
     static func customEntries(in text: String) -> [(key: String, value: String)] {

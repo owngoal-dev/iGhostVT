@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 enum RemoteAccessActivity {
     static func start() {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             guard observers.isEmpty else { return }
             let center = NotificationCenter.default
             observers.append(center.addObserver(
@@ -37,7 +37,7 @@ enum RemoteAccessActivity {
         HostSessionWatcher.shared.update(status)
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         private static var poll: Task<Void, Never>?
         private static var observers: [NSObjectProtocol] = []
 

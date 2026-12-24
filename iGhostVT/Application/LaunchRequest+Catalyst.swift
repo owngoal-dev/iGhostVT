@@ -1,17 +1,12 @@
 //
-//  LaunchRequest.swift
+//  LaunchRequest+Catalyst.swift
 //  iGhostVT
 //
 
-import Foundation
+import UIKit
 
-@MainActor
-enum LaunchRequest {
-    private static var isExpected = false
-    private static var deferred: [() -> Void] = []
-    private static let patience: UInt64 = 1_000_000_000
-
-    #if targetEnvironment(macCatalyst)
+#if targetEnvironment(macCatalyst)
+    extension LaunchRequest {
         private static let openApplicationEventID: UInt32 = 0x6F61_7070
 
         nonisolated static func install() {
@@ -21,7 +16,9 @@ enum LaunchRequest {
                 queue: nil,
             ) { _ in
                 MainActor.assumeIsolated {
-                    isExpected = launchOpensSomething
+                    if launchOpensSomething {
+                        expect()
+                    }
                 }
             }
         }
@@ -34,26 +31,5 @@ enum LaunchRequest {
             guard let event = manager.value(forKey: "currentAppleEvent") as? NSObject else { return true }
             return (event.value(forKey: "eventID") as? NSNumber)?.uint32Value != openApplicationEventID
         }
-    #endif
-
-    static func afterwards(_ action: @escaping () -> Void) {
-        guard isExpected else {
-            action()
-            return
-        }
-        deferred.append(action)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: patience)
-            settle()
-        }
     }
-
-    static func settle() {
-        isExpected = false
-        let actions = deferred
-        deferred = []
-        for action in actions {
-            action()
-        }
-    }
-}
+#endif

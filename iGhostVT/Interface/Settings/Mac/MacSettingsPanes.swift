@@ -368,7 +368,7 @@ import SwiftUI
                         .font(DS.Font.title)
                     HStack(spacing: DS.Padding.xs) {
                         Text("Version")
-                        Text(verbatim: AboutSettingsSection.versionDescription)
+                        Text(verbatim: AppVersion.description)
                     }
                     .font(DS.Font.detail)
                     .foregroundColor(.secondary)

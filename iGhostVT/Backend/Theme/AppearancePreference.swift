@@ -30,6 +30,10 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
+    static func title(for rawValue: String) -> String {
+        (Self(rawValue: rawValue) ?? .system).title
+    }
+
     var title: String {
         switch self {
         case .system: String(localized: "Match System")
@@ -56,7 +60,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     @MainActor
     static func applyToWindows() {
         let preference = current
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             preference.applyToApplication()
         #endif
         for window in UIApplication.shared.connectedWindows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
@@ -65,14 +69,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
-extension UIApplication {
-    @MainActor
-    var connectedWindows: [UIWindow] {
-        connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-    }
-}
-
-#if targetEnvironment(macCatalyst)
+#if os(macOS) || targetEnvironment(macCatalyst)
     private extension AppearancePreference {
         /// Syncs `NSApp.appearance` via ObjC runtime so AppKit menus/toolbars match UIKit windows.
         var appKitAppearanceName: String? {

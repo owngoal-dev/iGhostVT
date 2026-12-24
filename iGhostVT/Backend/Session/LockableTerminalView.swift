@@ -42,6 +42,11 @@ final class LockableTerminalView: TerminalView {
     var terminalColumns: (@MainActor () -> Int?)?
     var onFind: (@MainActor (String?) -> Void)?
 
+    /// What the terminal shows now, or nil when that cannot be had.
+    func picture() -> UIImage? {
+        snapshotImage()
+    }
+
     private lazy var suppressedInputView = UIView(frame: .zero)
     #if !targetEnvironment(macCatalyst)
         private lazy var keyBarWatcher = KeyBarWatcher()

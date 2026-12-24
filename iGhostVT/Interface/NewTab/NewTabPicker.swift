@@ -97,7 +97,7 @@
                 height: Self.searchRowHeight + 1
                     + min(max(content.restingListHeight, Self.listHeights.lowerBound), Self.listHeights.upperBound),
             )
-            .onAppear { NewTabMenuElements.askRemoteDevices() }
+            .onAppear { NewTabDirectoryChoices.askRemoteDevices() }
         }
 
         // MARK: - Columns

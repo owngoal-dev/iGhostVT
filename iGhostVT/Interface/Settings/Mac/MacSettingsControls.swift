@@ -75,14 +75,19 @@ import SwiftUI
 
     /// The dim explanation under a row's controls.
     struct MacSettingsNote: View {
-        let text: LocalizedStringKey
+        let text: Text
 
         init(_ text: LocalizedStringKey) {
-            self.text = text
+            self.text = Text(text)
+        }
+
+        @_disfavoredOverload
+        init(_ text: String) {
+            self.text = Text(verbatim: text)
         }
 
         var body: some View {
-            Text(text)
+            text
                 .font(DS.Font.detail)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

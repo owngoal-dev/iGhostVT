@@ -438,14 +438,14 @@ harness:
 		-o "$$harness_dir/defaults-observer" && \
 	"$$harness_dir/defaults-observer" && \
 	mkdir "$$harness_dir/session-store-modules" && \
-	for module in GhosttyTerminal UIKit; do \
+	for module in GhosttyTerminal; do \
 		xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module \
 			-module-name "$$module" "$(ROOT_DIR)/Tests/SessionStore/Modules/$$module.swift" \
 			-emit-module-path "$$harness_dir/session-store-modules/$$module.swiftmodule" \
 			-o "$$harness_dir/session-store-modules/lib$$module.a" || exit 1; \
 	done && \
 	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir/session-store-modules" -L "$$harness_dir/session-store-modules" \
-		-lGhosttyTerminal -lUIKit \
+		-lGhosttyTerminal \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalSessionStore.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/CommandTitleTracker.swift" \
@@ -504,12 +504,12 @@ harness:
 		-o "$$harness_dir/path-memory-cli" && \
 	"$$harness_dir/path-memory-cli" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
-		"$(ROOT_DIR)/iGhostVT/Application/KeyChord.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/KeyChord.swift" \
 		"$(ROOT_DIR)/Tests/KeyChord/main.swift" \
 		-o "$$harness_dir/key-chord" && \
 	"$$harness_dir/key-chord" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
-		"$(ROOT_DIR)/iGhostVT/Application/SidebarState.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/SidebarState.swift" \
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \

@@ -6,41 +6,6 @@
 import SwiftUI
 import UIKit
 
-/// One alert action. `String.LocalizationValue` keeps literals localizable; use `verbatim:` otherwise.
-struct AlertAction: Identifiable {
-    let id = UUID()
-    let title: String
-    let kind: AlertButtonStyle.Kind
-    let handler: () -> Void
-
-    init(
-        _ title: String.LocalizationValue,
-        kind: AlertButtonStyle.Kind = .normal,
-        handler: @escaping () -> Void = {},
-    ) {
-        self.init(verbatim: String(localized: title), kind: kind, handler: handler)
-    }
-
-    init(
-        verbatim title: String,
-        kind: AlertButtonStyle.Kind = .normal,
-        handler: @escaping () -> Void = {},
-    ) {
-        self.title = title
-        self.kind = kind
-        self.handler = handler
-    }
-}
-
-extension [AlertAction] {
-    var defaultAction: AlertAction? {
-        if count == 1 {
-            return first
-        }
-        return first { $0.kind == .highlighted }
-    }
-}
-
 /// Shared dimmed backdrop for modal (`AlertViewController`) and inline (`SessionStatusOverlay`) alert cards.
 struct AlertBackdrop<Content: View>: View {
     let content: Content
@@ -124,11 +89,6 @@ struct AlertCardView: View {
             }
         }
     }
-}
-
-enum AlertProgress: Equatable {
-    case indeterminate
-    case fraction(Double)
 }
 
 extension AlertCardView {
@@ -290,14 +250,7 @@ private struct AlertFirstResponder: UIViewRepresentable {
 }
 
 struct AlertButtonStyle: ButtonStyle {
-    enum Kind {
-        case normal
-        case highlighted
-        /// Filled styling without becoming Return's default action.
-        case filled
-    }
-
-    let kind: Kind
+    let kind: AlertAction.Kind
 
     private var isFilled: Bool {
         kind != .normal

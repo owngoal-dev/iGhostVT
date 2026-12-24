@@ -4,7 +4,7 @@ import UIKit
 @MainActor
 enum RemoteBackgroundGrace {
     static func install() {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             guard observers.isEmpty else { return }
             let center = NotificationCenter.default
             observers = [
@@ -27,18 +27,18 @@ enum RemoteBackgroundGrace {
     }
 
     static func noteTabsChanged() {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             guard task != .invalid, !hasRemoteTab else { return }
             end(reason: "no remote tab left")
         #endif
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         private static var task: UIBackgroundTaskIdentifier = .invalid
         private static var observers: [NSObjectProtocol] = []
 
         private static var hasRemoteTab: Bool {
-            ShortcutBridge.tabManagers().contains { $0.tabs.contains(where: \.isRemote) }
+            AppWindows.tabManagers().contains { $0.tabs.contains(where: \.isRemote) }
         }
 
         private static func begin() {

@@ -3,6 +3,7 @@
 //  iGhostVT
 //
 
+import Combine
 import CryptoKit
 import UIKit
 
@@ -35,7 +36,7 @@ final class UpdateCheck: ObservableObject {
     private var progressObservation: NSKeyValueObservation?
     /// The alert a check runs under on a device, and what it says.
     private var progressAlert: AlertViewController?
-    private var progressContent: AlertViewController.Content?
+    private var progressContent: AlertContent?
 
     private nonisolated static let latestReleaseURL = URL(string: "https://api.github.com/repos/owngoal-dev/iGhostVT/releases/latest")!
 
@@ -44,7 +45,7 @@ final class UpdateCheck: ObservableObject {
     /// Whether this install has a release file at all: a device needs a
     /// bootstrap the packages are built for.
     static var isAvailable: Bool {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             true
         #else
             packageArchitecture != nil
@@ -53,12 +54,12 @@ final class UpdateCheck: ObservableObject {
 
     func check(in window: UIWindow? = nil) {
         guard work == nil else { return }
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             guard !HostUpdateFlow.isRunning(.local) else { return }
             phase = .checking
             HostUpdateFlow.run(
                 endpoint: .local,
-                in: window ?? HostUpdateFlow.keyWindow,
+                in: window ?? AppWindows.keyWindow,
                 unsupported: { [weak self] reason in
                     AppLog.info(
                         .app,
@@ -81,8 +82,8 @@ final class UpdateCheck: ObservableObject {
     /// zip in Downloads on a Mac that does not update itself.
     private func download(in window: UIWindow?) {
         guard work == nil else { return }
-        #if !targetEnvironment(macCatalyst)
-            let content = AlertViewController.Content(
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            let content = AlertContent(
                 title: String(localized: "Checking for Updates…"),
                 progress: .indeterminate,
             )
@@ -201,14 +202,14 @@ final class UpdateCheck: ObservableObject {
         let next = {
             guard let outcome else { return }
             if case let .downloaded(file) = outcome {
-                #if targetEnvironment(macCatalyst)
+                #if os(macOS) || targetEnvironment(macCatalyst)
                     Self.reveal(file)
                 #else
                     ShareSheet.present(file, in: window)
                 #endif
                 return
             }
-            Self.alert(for: outcome).present(in: window ?? HostUpdateFlow.keyWindow)
+            Self.alert(for: outcome).present(in: window ?? AppWindows.keyWindow)
         }
         if let alert {
             alert.close(then: next)
@@ -227,7 +228,7 @@ final class UpdateCheck: ObservableObject {
                 actions: done,
             )
         case let .notReady(version):
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 return AlertViewController(
                     title: "Update Not Ready",
                     message: "iGhostVT \(version) is out, but its notarized Mac download is not ready yet. Try again in a few minutes.",
@@ -338,14 +339,14 @@ final class UpdateCheck: ObservableObject {
     // MARK: - The file
 
     private nonisolated static func assetName(for version: String) -> String? {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             "iGhostVT-\(version)-macos-notarized.zip"
         #else
             packageArchitecture.map { "wiki.qaq.ighostvt_\(version)_\($0).deb" }
         #endif
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         /// Detects rootless (`/var/jb`), roothide (`<jbroot>/Applications`), or a root-owned
         /// container copy matching `/var/jb/Applications/iGhostVT.app`; nil on Simulator/sideload installs.
         nonisolated static var packageArchitecture: String? {
@@ -367,7 +368,7 @@ final class UpdateCheck: ObservableObject {
     /// folder of the app's own on a device, emptied before each file: the
     /// share sheet hands the package on, and nothing reads it after.
     private nonisolated static func destinationFolder() throws -> URL {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             try FileManager.default.url(
                 for: .downloadsDirectory,
                 in: .userDomainMask,
@@ -405,7 +406,7 @@ final class UpdateCheck: ObservableObject {
     ) throws -> URL {
         let fileManager = FileManager.default
         var destination = folder.appendingPathComponent(name)
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             let stem = (name as NSString).deletingPathExtension
             let suffix = (name as NSString).pathExtension
             var copy = 2
@@ -419,13 +420,13 @@ final class UpdateCheck: ObservableObject {
             }
         #endif
         try fileManager.moveItem(at: location, to: destination)
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             quarantine(destination, source: source, origin: origin)
         #endif
         return destination
     }
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         /// Sets web-download quarantine so Gatekeeper checks notarization on first open (key spelled out as it's unavailable in Catalyst headers).
         private nonisolated static func quarantine(_ file: URL, source: URL, origin: URL?) {
             var properties: [String: Any] = [

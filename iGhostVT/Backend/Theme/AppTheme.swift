@@ -3,6 +3,7 @@
 //  iGhostVT
 //
 
+import Combine
 import GhosttyTerminal
 import GhosttyTheme
 import SwiftUI
@@ -21,8 +22,12 @@ final class AppTheme: ObservableObject {
         didSet {
             UserDefaults.standard.set(selection.lightName, forKey: Self.lightKey)
             UserDefaults.standard.set(selection.darkName, forKey: Self.darkKey)
+            didChange.send()
         }
     }
+
+    /// Sent once `selection` holds its new value (`$selection` publishes before).
+    let didChange = PassthroughSubject<Void, Never>()
 
     private static let lightKey = "Theme.light"
     private static let darkKey = "Theme.dark"

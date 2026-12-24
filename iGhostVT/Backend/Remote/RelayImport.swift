@@ -20,7 +20,7 @@ enum RelayImport {
 
     static func open(_ url: URL, in window: UIWindow?) {
         let request = read(url)
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             pending.send(request)
             SettingsWindow.open(showing: .remote)
         #else
@@ -55,7 +55,7 @@ enum RelayImport {
         }
     }
 
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         /// A request whose window is busy asking something else, and that
         /// window; a window closed meanwhile takes the request with it.
         private static var waiting: Request?

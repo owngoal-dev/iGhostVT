@@ -10,7 +10,7 @@ enum TabGrouping {
     static let key = "Tabs.groupByDevice"
 
     static var isAvailable: Bool {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             return true
         #else
             return false

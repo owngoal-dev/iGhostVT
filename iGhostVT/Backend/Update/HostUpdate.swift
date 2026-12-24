@@ -103,7 +103,7 @@ final class HostUpdateFlow {
     private let unsupported: ((String?) -> Void)?
     private let finished: () -> Void
     private var alert: AlertViewController?
-    private var content: AlertViewController.Content?
+    private var content: AlertContent?
     private var isCancelled = false
     private var keepsSessions = false
 
@@ -216,7 +216,7 @@ final class HostUpdateFlow {
             String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
         }
         present(AlertViewController(
-            content: AlertViewController.Content(
+            content: AlertContent(
                 title: isRemote
                     ? String(localized: "Install iGhostVT \(version) on \(displayName)?")
                     : String(localized: "Install iGhostVT \(version)?"),
@@ -348,7 +348,7 @@ final class HostUpdateFlow {
             content.progress = progress
             return
         }
-        let content = AlertViewController.Content(title: title, progress: progress)
+        let content = AlertContent(title: title, progress: progress)
         let alert = AlertViewController(
             content: content,
             // Cancel stops the Mac too: a check, or an install that has not
@@ -380,7 +380,7 @@ final class HostUpdateFlow {
                 return
             }
             self.present(AlertViewController(
-                content: AlertViewController.Content(title: title, message: message),
+                content: AlertContent(title: title, message: message),
                 actions: [AlertAction("Done", kind: .highlighted) { self.end() }],
             ))
         }
@@ -405,7 +405,7 @@ final class HostUpdateFlow {
         if alert.onDismissUnanswered == nil {
             alert.onDismissUnanswered = { [weak self] in self?.end() }
         }
-        guard let window = window ?? Self.keyWindow else {
+        guard let window = window ?? AppWindows.keyWindow else {
             AppLog.warning(.app, "update: no window to show the update in")
             return end()
         }
@@ -423,10 +423,5 @@ final class HostUpdateFlow {
             alert.close()
         }
         finished()
-    }
-
-    static var keyWindow: UIWindow? {
-        let windows = UIApplication.shared.connectedWindows
-        return windows.first(where: \.hasKeyboard) ?? windows.first(where: \.isKeyWindow)
     }
 }
