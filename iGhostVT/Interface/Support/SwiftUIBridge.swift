@@ -26,6 +26,70 @@ enum SwiftUIBridge {
     }
 }
 
+extension AppTheme {
+    func background(for scheme: ColorScheme) -> Color {
+        Color(uiColor: backgroundColor.resolved(for: scheme))
+    }
+
+    func foreground(for scheme: ColorScheme) -> Color {
+        Color(uiColor: foregroundColor.resolved(for: scheme))
+    }
+
+    func hairline(for scheme: ColorScheme) -> Color {
+        Color(uiColor: hairlineColor.resolved(for: scheme))
+    }
+}
+
+private extension UIColor {
+    func resolved(for scheme: ColorScheme) -> UIColor {
+        resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light))
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        self.init(uiColor: UIColor(hex: hex))
+    }
+}
+
+/// The accent every view under a hosting controller's root reads (`Color.accentColor` included).
+private struct InterfaceAccentModifier: ViewModifier {
+    @ObservedObject private var theme = AppTheme.shared
+    @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""
+
+    func body(content: Content) -> some View {
+        let color = Color(uiColor: InterfaceAccent.color)
+        content
+            .accentColor(color)
+            .tint(color)
+            .onAppear(perform: InterfaceAccent.applyToWindows)
+    }
+}
+
+extension View {
+    /// Goes at the root of every hosting controller, beside `interfaceTextSize()`.
+    func interfaceAccent() -> some View {
+        modifier(InterfaceAccentModifier())
+    }
+
+    /// The light / dark preference for a window that has just come up; goes beside `interfaceAccent()`.
+    func interfaceAppearance() -> some View {
+        onAppear(perform: AppearancePreference.applyToWindows)
+    }
+
+    /// Asks about the relay file opened last (`RelayImport.pending`), in
+    /// this view's window. One per settings presentation — the iPhone and
+    /// iPad sheet, the Mac's Remote pane — so a file is asked about once
+    /// however deep the sheet's navigation is.
+    func relayImportPrompt() -> some View {
+        modifier(WindowAlertPresenter(
+            requests: RelayImport.pending,
+            onFinish: { RelayImport.pending.send(nil) },
+            makeAlert: { request, finish in RelayImport.alert(for: request, finish: finish) },
+        ))
+    }
+}
+
 extension KeyboardState {
     var isVisible: Bool {
         cover.isVisible

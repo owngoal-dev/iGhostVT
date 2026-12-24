@@ -5,7 +5,7 @@
 
 import Combine
 import CryptoKit
-import UIKit
+import Foundation
 
 /// Checks GitHub for newer releases, verifies asset SHA-256 digests, and hands off downloads (or delegates to `HostUpdateFlow` on Mac).
 @MainActor
@@ -52,7 +52,7 @@ final class UpdateCheck: ObservableObject {
         #endif
     }
 
-    func check(in window: UIWindow? = nil) {
+    func check(in window: PlatformWindow? = nil) {
         guard work == nil else { return }
         #if os(macOS) || targetEnvironment(macCatalyst)
             guard !HostUpdateFlow.isRunning(.local) else { return }
@@ -80,7 +80,7 @@ final class UpdateCheck: ObservableObject {
 
     /// The download: the deb for this bootstrap on a device, the notarized
     /// zip in Downloads on a Mac that does not update itself.
-    private func download(in window: UIWindow?) {
+    private func download(in window: PlatformWindow?) {
         guard work == nil else { return }
         #if os(iOS) && !targetEnvironment(macCatalyst)
             let content = AlertContent(
@@ -195,7 +195,7 @@ final class UpdateCheck: ObservableObject {
         progressContent.progress = .fraction(fraction)
     }
 
-    private func finish(with outcome: Outcome?, in window: UIWindow?) {
+    private func finish(with outcome: Outcome?, in window: PlatformWindow?) {
         let alert = progressAlert
         progressAlert = nil
         progressContent = nil
@@ -452,7 +452,7 @@ final class UpdateCheck: ObservableObject {
                   .perform(NSSelectorFromString("sharedWorkspace"))?
                   .takeUnretainedValue() as? NSObject
             else {
-                UIApplication.shared.open(file.deletingLastPathComponent())
+                openInSystem(file.deletingLastPathComponent())
                 return
             }
             workspace.perform(NSSelectorFromString("activateFileViewerSelectingURLs:"), with: [file] as NSArray)

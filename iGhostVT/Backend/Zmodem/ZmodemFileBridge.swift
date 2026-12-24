@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 import UniformTypeIdentifiers
 
 enum ZmodemFileBridge {
@@ -114,7 +114,7 @@ private final class ZmodemReceiveWriter: ZmodemFileWriter, @unchecked Sendable {
         return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "received" : cleaned
     }
 
-    private static func uniqueURL(for name: String, in directory: URL) -> URL {
+    static func uniqueURL(for name: String, in directory: URL) -> URL {
         var candidate = directory.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
         let base = (name as NSString).deletingPathExtension
@@ -172,92 +172,155 @@ private final class ZmodemUploadSource: ZmodemFileSource, @unchecked Sendable {
     private func cleanup() {
         try? handle?.close()
         handle = nil
-        for url in urls where url.path.contains(FileManager.default.temporaryDirectory.path) {
-            try? FileManager.default.removeItem(at: url)
-        }
+        #if os(iOS)
+            // The picker's copies. On the Mac these are the files themselves.
+            for url in urls where url.path.contains(FileManager.default.temporaryDirectory.path) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        #endif
         urls = []
     }
 }
 
 // MARK: - Picker presentation
 
-@MainActor
-private enum ZmodemPickerPresenter {
-    /// Retains active coordinators since `UIDocumentPickerViewController.delegate` is weak.
-    private static var coordinators: [ZmodemPickerCoordinator] = []
+#if os(macOS)
+    /// Every way out of a panel answers, or the other end's `rz` or `sz` waits forever.
+    @MainActor
+    private enum ZmodemPickerPresenter {
+        static func presentOpen(_ completion: @escaping ([URL]) -> Void) {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            present(panel) { completion($0 ? panel.urls : []) }
+        }
 
-    static func presentOpen(_ completion: @escaping ([URL]) -> Void) {
-        present(completion: completion) {
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-            picker.allowsMultipleSelection = true
-            return picker
+        /// Answers with where the files went.
+        static func presentExport(_ urls: [URL], completion: @escaping ([URL]) -> Void) {
+            guard urls.count == 1, let file = urls.first else {
+                return presentFolder(for: urls, completion: completion)
+            }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = file.lastPathComponent
+            present(panel) { isConfirmed in
+                guard isConfirmed, let destination = panel.url else { return completion([]) }
+                // The panel has already asked about replacing it.
+                try? FileManager.default.removeItem(at: destination)
+                completion(move(file, to: destination) ? [destination] : [])
+            }
+        }
+
+        private static func presentFolder(for files: [URL], completion: @escaping ([URL]) -> Void) {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.prompt = String(localized: "Save")
+            present(panel) { isConfirmed in
+                guard isConfirmed, let folder = panel.url else { return completion([]) }
+                completion(files.compactMap { file in
+                    let destination = ZmodemReceiveWriter.uniqueURL(for: file.lastPathComponent, in: folder)
+                    return move(file, to: destination) ? destination : nil
+                })
+            }
+        }
+
+        private static func move(_ file: URL, to destination: URL) -> Bool {
+            do {
+                try FileManager.default.moveItem(at: file, to: destination)
+                return true
+            } catch {
+                AppLog.error(.zmodem, "could not save a received file: \(error)")
+                return false
+            }
+        }
+
+        private static func present(_ panel: NSSavePanel, answer: @escaping (_ isConfirmed: Bool) -> Void) {
+            if let window = AppWindows.keyWindow, window.attachedSheet == nil {
+                panel.beginSheetModal(for: window) { answer($0 == .OK) }
+            } else {
+                panel.begin { answer($0 == .OK) }
+            }
+        }
+    }
+#else
+    @MainActor
+    private enum ZmodemPickerPresenter {
+        /// Retains active coordinators since `UIDocumentPickerViewController.delegate` is weak.
+        private static var coordinators: [ZmodemPickerCoordinator] = []
+
+        static func presentOpen(_ completion: @escaping ([URL]) -> Void) {
+            present(completion: completion) {
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+                picker.allowsMultipleSelection = true
+                return picker
+            }
+        }
+
+        static func presentExport(_ urls: [URL], completion: @escaping ([URL]) -> Void) {
+            present(completion: completion) {
+                UIDocumentPickerViewController(forExporting: urls)
+            }
+        }
+
+        private static func present(
+            completion: @escaping ([URL]) -> Void,
+            makePicker: () -> UIDocumentPickerViewController,
+        ) {
+            guard let top = topViewController() else {
+                completion([])
+                return
+            }
+            let picker = makePicker()
+            var coordinator: ZmodemPickerCoordinator!
+            coordinator = ZmodemPickerCoordinator { urls in
+                completion(urls)
+                coordinators.removeAll { $0 === coordinator }
+            }
+            picker.delegate = coordinator
+            coordinators.append(coordinator)
+            if let popover = picker.popoverPresentationController, let view = top.view {
+                popover.sourceView = view
+                popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+            }
+            top.present(picker, animated: true)
+        }
+
+        private static func topViewController() -> UIViewController? {
+            let scenes = UIApplication.shared.connectedScenes
+            let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+            guard let windowScene = active as? UIWindowScene else { return nil }
+            let window = windowScene.keyWindow
+                ?? windowScene.windows.first(where: \.isKeyWindow)
+                ?? windowScene.windows.first
+            guard var top = window?.rootViewController else { return nil }
+            while let presented = top.presentedViewController {
+                top = presented
+            }
+            return top
         }
     }
 
-    static func presentExport(_ urls: [URL], completion: @escaping ([URL]) -> Void) {
-        present(completion: completion) {
-            UIDocumentPickerViewController(forExporting: urls)
-        }
-    }
+    private final class ZmodemPickerCoordinator: NSObject, UIDocumentPickerDelegate {
+        private let completion: ([URL]) -> Void
+        private var answered = false
 
-    private static func present(
-        completion: @escaping ([URL]) -> Void,
-        makePicker: () -> UIDocumentPickerViewController,
-    ) {
-        guard let top = topViewController() else {
-            completion([])
-            return
+        init(completion: @escaping ([URL]) -> Void) {
+            self.completion = completion
         }
-        let picker = makePicker()
-        var coordinator: ZmodemPickerCoordinator!
-        coordinator = ZmodemPickerCoordinator { urls in
+
+        func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            answer(urls)
+        }
+
+        func documentPickerWasCancelled(_: UIDocumentPickerViewController) {
+            answer([])
+        }
+
+        private func answer(_ urls: [URL]) {
+            guard !answered else { return }
+            answered = true
             completion(urls)
-            coordinators.removeAll { $0 === coordinator }
         }
-        picker.delegate = coordinator
-        coordinators.append(coordinator)
-        if let popover = picker.popoverPresentationController, let view = top.view {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-            popover.permittedArrowDirections = []
-        }
-        top.present(picker, animated: true)
     }
-
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-        let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let windowScene = active as? UIWindowScene else { return nil }
-        let window = windowScene.keyWindow
-            ?? windowScene.windows.first(where: \.isKeyWindow)
-            ?? windowScene.windows.first
-        guard var top = window?.rootViewController else { return nil }
-        while let presented = top.presentedViewController {
-            top = presented
-        }
-        return top
-    }
-}
-
-private final class ZmodemPickerCoordinator: NSObject, UIDocumentPickerDelegate {
-    private let completion: ([URL]) -> Void
-    private var answered = false
-
-    init(completion: @escaping ([URL]) -> Void) {
-        self.completion = completion
-    }
-
-    func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        answer(urls)
-    }
-
-    func documentPickerWasCancelled(_: UIDocumentPickerViewController) {
-        answer([])
-    }
-
-    private func answer(_ urls: [URL]) {
-        guard !answered else { return }
-        answered = true
-        completion(urls)
-    }
-}
+#endif

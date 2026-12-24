@@ -4,8 +4,8 @@
 //
 
 import Combine
+import Foundation
 import GhosttyTerminal
-import UIKit
 
 /// Visual appearance of a custom accessory key.
 enum KeyboardBarKeyLook: Hashable {
@@ -252,18 +252,14 @@ final class KeyboardBarStore: ObservableObject {
         codes.compactMap(KeyboardBarKey.init(code:)).map(Entry.init(key:))
     }
 
-    func apply(to terminal: TerminalViewState) {
-        Self.apply(entries, to: terminal)
-    }
-
-    static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+        static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
             let items = entries.map(\.key.accessoryItem)
             if terminal.inputAccessoryItems != items {
                 terminal.inputAccessoryItems = items
             }
-        #endif
-    }
+        }
+    #endif
 
     /// Catalog keys not currently on the bar. Dividers and free-form custom
     /// keys are not listed — they are added through their own controls and
@@ -311,8 +307,10 @@ final class KeyboardBarStore: ObservableObject {
 
     private func persist() {
         UserDefaults.standard.set(entries.map(\.key.code), forKey: Self.defaultsKey)
-        KeyboardBarPictures.removeAll(except: Set(entries.compactMap { entry in
-            if case let .custom(_, .picture(name)) = entry.key { name } else { nil }
-        }))
+        #if os(iOS)
+            KeyboardBarPictures.removeAll(except: Set(entries.compactMap { entry in
+                if case let .custom(_, .picture(name)) = entry.key { name } else { nil }
+            }))
+        #endif
     }
 }

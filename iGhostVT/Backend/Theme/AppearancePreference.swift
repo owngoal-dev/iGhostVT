@@ -3,8 +3,7 @@
 //  iGhostVT
 //
 
-import SwiftUI
-import UIKit
+import Foundation
 
 /// App-wide light/dark override applied to every window (and `NSApp.appearance` on Mac).
 enum AppearancePreference: String, CaseIterable, Identifiable {
@@ -20,14 +19,6 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 
     static var current: AppearancePreference {
         UserDefaults.standard.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .system
-    }
-
-    var userInterfaceStyle: UIUserInterfaceStyle {
-        switch self {
-        case .system: .unspecified
-        case .light: .light
-        case .dark: .dark
-        }
     }
 
     static func title(for rawValue: String) -> String {
@@ -51,25 +42,57 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .light: false
         case .dark: true
         case .system:
-            UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .first?.traitCollection.userInterfaceStyle == .dark
+            isSystemDark
         }
     }
 
     @MainActor
+    private static var isSystemDark: Bool {
+        #if os(macOS)
+            NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        #else
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first?.traitCollection.userInterfaceStyle == .dark
+        #endif
+    }
+
+    /// Windows already open. A new one calls this for itself.
+    @MainActor
     static func applyToWindows() {
         let preference = current
-        #if os(macOS) || targetEnvironment(macCatalyst)
-            preference.applyToApplication()
+        #if os(macOS)
+            NSApp.appearance = preference.appearance
+        #else
+            #if targetEnvironment(macCatalyst)
+                preference.applyToApplication()
+            #endif
+            for window in UIApplication.shared.connectedWindows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
+                window.overrideUserInterfaceStyle = preference.userInterfaceStyle
+            }
         #endif
-        for window in UIApplication.shared.connectedWindows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
-            window.overrideUserInterfaceStyle = preference.userInterfaceStyle
-        }
     }
+
+    #if os(macOS)
+        private var appearance: NSAppearance? {
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
+        }
+    #else
+        var userInterfaceStyle: UIUserInterfaceStyle {
+            switch self {
+            case .system: .unspecified
+            case .light: .light
+            case .dark: .dark
+            }
+        }
+    #endif
 }
 
-#if os(macOS) || targetEnvironment(macCatalyst)
+#if targetEnvironment(macCatalyst)
     private extension AppearancePreference {
         /// Syncs `NSApp.appearance` via ObjC runtime so AppKit menus/toolbars match UIKit windows.
         var appKitAppearanceName: String? {
@@ -95,24 +118,3 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 #endif
-
-/// Keeps every window's style in step with the preference as it changes.
-private struct InterfaceAppearanceModifier: ViewModifier {
-    @AppStorage(AppearancePreference.key) private var rawValue = AppearancePreference.system.rawValue
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear(perform: AppearancePreference.applyToWindows)
-            .onChange(of: rawValue) { _ in
-                AppearancePreference.applyToWindows()
-            }
-    }
-}
-
-extension View {
-    /// Applies the light / dark preference; goes at the root of every
-    /// hosting controller, beside `interfaceAccent()`.
-    func interfaceAppearance() -> some View {
-        modifier(InterfaceAppearanceModifier())
-    }
-}

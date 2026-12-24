@@ -3,7 +3,7 @@
 //  iGhostVT
 //
 
-import UIKit
+import Foundation
 
 /// Polls local remote-access status while active on iOS so the Live Activity stays up to date.
 @MainActor
@@ -13,14 +13,14 @@ enum RemoteAccessActivity {
             guard observers.isEmpty else { return }
             let center = NotificationCenter.default
             observers.append(center.addObserver(
-                forName: UIApplication.didBecomeActiveNotification,
+                forName: AppActivity.didBecomeActive,
                 object: nil,
                 queue: .main,
             ) { _ in
                 MainActor.assumeIsolated { resume() }
             })
             observers.append(center.addObserver(
-                forName: UIApplication.willResignActiveNotification,
+                forName: AppActivity.willResignActive,
                 object: nil,
                 queue: .main,
             ) { _ in
