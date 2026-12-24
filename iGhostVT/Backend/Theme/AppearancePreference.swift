@@ -56,7 +56,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     @MainActor
     static func applyToWindows() {
         let preference = current
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             preference.applyToApplication()
         #endif
         for window in UIApplication.shared.connectedWindows where window.overrideUserInterfaceStyle != preference.userInterfaceStyle {
@@ -72,7 +72,7 @@ extension UIApplication {
     }
 }
 
-#if targetEnvironment(macCatalyst)
+#if os(macOS) || targetEnvironment(macCatalyst)
     private extension AppearancePreference {
         /// Syncs `NSApp.appearance` via ObjC runtime so AppKit menus/toolbars match UIKit windows.
         var appKitAppearanceName: String? {

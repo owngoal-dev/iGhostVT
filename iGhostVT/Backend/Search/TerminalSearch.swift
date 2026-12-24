@@ -120,7 +120,7 @@ final class TerminalSearch: ObservableObject {
     }
 
     private static func terminalTakesFocus(hadFocus: Bool) -> Bool {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             true
         #else
             hadFocus

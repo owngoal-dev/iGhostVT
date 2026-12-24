@@ -9,7 +9,7 @@ import AppIntents
 /// (Send Key, Wait for Prompt, Is Busy, Get Directory, Lock) stay out: they
 /// are building blocks for the editor, not things to say out loud. Every
 /// intent is available in the Shortcuts app either way.
-@available(iOS 17.0, macCatalyst 17.0, *)
+@available(iOS 17.0, macCatalyst 17.0, macOS 14.0, *)
 struct iGhostVTShortcuts: AppShortcutsProvider {
     static let shortcutTileColor: ShortcutTileColor = .teal
 

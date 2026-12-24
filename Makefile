@@ -438,14 +438,14 @@ harness:
 		-o "$$harness_dir/defaults-observer" && \
 	"$$harness_dir/defaults-observer" && \
 	mkdir "$$harness_dir/session-store-modules" && \
-	for module in GhosttyTerminal UIKit; do \
+	for module in GhosttyTerminal; do \
 		xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module \
 			-module-name "$$module" "$(ROOT_DIR)/Tests/SessionStore/Modules/$$module.swift" \
 			-emit-module-path "$$harness_dir/session-store-modules/$$module.swiftmodule" \
 			-o "$$harness_dir/session-store-modules/lib$$module.a" || exit 1; \
 	done && \
 	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir/session-store-modules" -L "$$harness_dir/session-store-modules" \
-		-lGhosttyTerminal -lUIKit \
+		-lGhosttyTerminal \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalSessionStore.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TerminalDirectory.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/CommandTitleTracker.swift" \

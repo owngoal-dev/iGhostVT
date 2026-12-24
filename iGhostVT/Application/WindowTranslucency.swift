@@ -9,7 +9,7 @@ enum WindowTranslucency {
     static let opacityKey = "Window.backgroundOpacity"
 
     static let opacity: Double = {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             let stored = UserDefaults.standard.object(forKey: opacityKey) as? Double ?? 1
             return min(max(stored, opacityRange.lowerBound), opacityRange.upperBound)
         #else
@@ -21,7 +21,7 @@ enum WindowTranslucency {
         opacity < 1
     }
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         static let blurRadiusKey = "Window.blurRadius"
 
         private static let opacityRange: ClosedRange<Double> = 0.1 ... 1

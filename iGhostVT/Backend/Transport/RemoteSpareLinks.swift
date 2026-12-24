@@ -2,6 +2,8 @@ import Foundation
 import Network
 #if canImport(UIKit)
     import UIKit
+#elseif canImport(AppKit)
+    import AppKit
 #endif
 @preconcurrency import XPC
 
@@ -298,6 +300,20 @@ enum RemoteSpareLinks {
             ) { _ in setActive(false) }
             DispatchQueue.main.async {
                 setActive(UIApplication.shared.applicationState == .active)
+            }
+        #elseif canImport(AppKit)
+            center.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: nil,
+            ) { _ in setActive(true) }
+            center.addObserver(
+                forName: NSApplication.willResignActiveNotification,
+                object: nil,
+                queue: nil,
+            ) { _ in setActive(false) }
+            DispatchQueue.main.async {
+                setActive(NSApplication.shared.isActive)
             }
         #endif
         center.addObserver(

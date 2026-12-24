@@ -11,7 +11,7 @@ enum LaunchRequest {
     private static var deferred: [() -> Void] = []
     private static let patience: UInt64 = 1_000_000_000
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         private static let openApplicationEventID: UInt32 = 0x6F61_7070
 
         nonisolated static func install() {

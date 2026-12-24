@@ -285,7 +285,7 @@ enum KeyShortcuts {
                 .interface,
             ),
         ]
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             list.append(listed(
                 "lockKeyboard",
                 L("Lock Keyboard", "Menu item: toggles the tab's keyboard lock"),
@@ -457,7 +457,7 @@ enum KeyShortcuts {
     }
 
     static func customChord(for id: String) -> KeyChord? {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             guard let stored = UserDefaults.standard.string(forKey: KeyShortcut.chordDefaultsKey(for: id)),
                   let chord = KeyChord(stored: stored),
                   chord.rejection == nil,

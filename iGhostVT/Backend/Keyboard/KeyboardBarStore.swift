@@ -3,6 +3,7 @@
 //  iGhostVT
 //
 
+import Combine
 import GhosttyTerminal
 import UIKit
 
@@ -123,7 +124,7 @@ enum KeyboardBarKey: Hashable {
     }
 
     // Persisted store stays cross-platform; `TerminalInputAccessoryItem` only exists off Catalyst.
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         @MainActor
         var accessoryItem: TerminalInputAccessoryItem {
             switch self {
@@ -256,7 +257,7 @@ final class KeyboardBarStore: ObservableObject {
     }
 
     static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             let items = entries.map(\.key.accessoryItem)
             if terminal.inputAccessoryItems != items {
                 terminal.inputAccessoryItems = items

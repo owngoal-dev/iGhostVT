@@ -153,7 +153,7 @@ enum InterfaceAccent {
 
     @MainActor
     static func applyToWindows() {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             CatalystAccentColor.update(current)
         #endif
         let tint = uiColor

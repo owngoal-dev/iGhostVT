@@ -21,7 +21,7 @@ enum GhosttyAppConfiguration {
             builder.withFontSize(TerminalFontSize.preferred)
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 for range in ["U+4E00-U+9FFF", "U+3400-U+4DBF", "U+F900-U+FAFF", "U+3000-U+303F", "U+FF00-U+FFEF"] {
                     builder.withCustom("font-codepoint-map", "\(range)=PingFang SC")
                 }

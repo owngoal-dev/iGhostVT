@@ -20,7 +20,7 @@ enum InterfaceTextSize {
 enum TerminalFontSize {
     static let key = "Terminal.fontSize"
 
-    #if targetEnvironment(macCatalyst)
+    #if os(macOS) || targetEnvironment(macCatalyst)
         static let `default` = 12
     #else
         static let `default` = 10
