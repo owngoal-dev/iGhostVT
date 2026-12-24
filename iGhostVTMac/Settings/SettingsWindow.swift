@@ -247,7 +247,8 @@ private final class SettingsContainer: NSViewController {
         let child = pane.makeController()
         addChild(child)
         child.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(child.view)
+        // Under an alert or the Copied note: neither covers the toolbar.
+        view.addSubview(child.view, positioned: .below, relativeTo: nil)
         NSLayoutConstraint.activate([
             child.view.topAnchor.constraint(equalTo: view.topAnchor),
             child.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),

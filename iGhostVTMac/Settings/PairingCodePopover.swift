@@ -93,7 +93,13 @@ final class PairingCodePopover: SetupPopover {
 
     private func renew() {
         issuedAt = Date()
-        Task { await model.beginPairing() }
+        Task {
+            await model.beginPairing()
+            // Closed meanwhile: nobody is left to read the code out.
+            if !isOpen {
+                model.endPairing()
+            }
+        }
     }
 
     private func digits(_ code: String) -> NSView {

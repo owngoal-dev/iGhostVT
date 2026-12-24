@@ -198,7 +198,11 @@ final class AlertViewController: NSViewController {
         // Before anyone hears that this one is gone, or a question that waits its turn would take the moment between
         // two alerts for a free window.
         if let hostWindow {
-            Self.alerts.first { $0.hostWindow === hostWindow && $0.stage == .waiting }?.show()
+            let others = Self.alerts.filter { $0.hostWindow === hostWindow }
+            // This one may have gone while it waited, with the one it waited for still fading out.
+            if others.allSatisfy({ $0.stage == .waiting }) {
+                others.first?.show()
+            }
         }
         NotificationCenter.default.post(name: Self.didDisappear, object: self)
         let completions = completions

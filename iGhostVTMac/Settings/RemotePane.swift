@@ -14,7 +14,8 @@ final class RemotePane: NSViewController {
     /// What is in the field; empty means the name set on the device.
     private var name = RemoteDeviceIdentity.chosenName ?? ""
     private var relayAlert: AlertViewController?
-    private var changes: Set<AnyCancellable> = []
+    private var changes: AnyCancellable?
+    private var relayRequests: AnyCancellable?
 
     override func loadView() {
         let rows = [accessRow(), relayRow(), nameRow()]
@@ -42,28 +43,26 @@ final class RemotePane: NSViewController {
         }
         update()
         // Both are sent ahead of the change.
-        model.objectWillChange.merge(with: directory.objectWillChange)
+        changes = model.objectWillChange.merge(with: directory.objectWillChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.update() }
-            .store(in: &changes)
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
         model.appear()
         directory.start()
-        RelayImport.pending.receive(on: DispatchQueue.main)
+        relayRequests = RelayImport.pending.receive(on: DispatchQueue.main)
             .map { _ in () }
             .merge(with: NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
                 .receive(on: DispatchQueue.main)
                 .map { _ in () })
             .sink { [weak self] in self?.askAboutRelay() }
-            .store(in: &changes)
     }
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
-        changes = []
+        relayRequests = nil
         saveName()
         model.disappear()
     }

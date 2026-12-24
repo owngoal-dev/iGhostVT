@@ -10,6 +10,10 @@ class PopoverPage: NSViewController, NSPopoverDelegate {
     /// Held here while it is open: nobody else holds either.
     private var popover: NSPopover?
 
+    final var isOpen: Bool {
+        popover != nil
+    }
+
     /// `edge` in `view`'s own coordinates.
     final func show(at rect: NSRect, of view: NSView, edge: NSRectEdge) {
         let popover = NSPopover()

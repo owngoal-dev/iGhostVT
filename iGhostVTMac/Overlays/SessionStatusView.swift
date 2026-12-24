@@ -55,6 +55,7 @@ final class SessionStatusView: NSView {
         self.onCloseTab = onCloseTab
         super.init(frame: .zero)
         backdrop.alphaValue = 0
+        backdrop.isHidden = true
         backdrop.autoresizingMask = [.width, .height]
         addSubview(backdrop)
         addLayoutGuide(area)
@@ -144,14 +145,21 @@ final class SessionStatusView: NSView {
     private func replace(_ leaving: [NSView], with arriving: [NSView], isDimmed: Bool) {
         guard !leaving.isEmpty || !arriving.isEmpty || isDimmed != self.isDimmed else { return }
         self.isDimmed = isDimmed
+        if isDimmed {
+            backdrop.isHidden = false
+        }
         leaving.forEach { $0.setAccessibilityHidden(true) }
         let changes = { [backdrop] in
             backdrop.alphaValue = isDimmed ? 1 : 0
             leaving.forEach { $0.alphaValue = 0 }
             arriving.forEach { $0.alphaValue = 1 }
         }
-        let finish = {
+        let finish = { [weak self] in
             leaving.forEach { $0.removeFromSuperview() }
+            // Clear, it would still set the pointer over the terminal.
+            if let self {
+                backdrop.isHidden = !self.isDimmed
+            }
         }
         // A new tab fades in whole, with its status already in place.
         guard window != nil else {
