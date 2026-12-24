@@ -37,12 +37,16 @@ final class FocusCoordinator {
               let tab = tabManager.activeTab,
               !tab.isLocked,
               !tab.search.isEditing,
-              tabManager.closeRequest == nil,
-              tabManager.clipboardRequests.isEmpty,
               !tab.isCoveredByStatusAlert,
-              interface.window.map(AlertViewController.isShowing(in:)) != true
+              !hasOpenQuestion
         else { return nil }
         return tab
+    }
+
+    /// An alert is up, or the next one is about to be.
+    private var hasOpenQuestion: Bool {
+        tabManager.closeRequest != nil || !tabManager.clipboardRequests.isEmpty
+            || interface.window.map(AlertViewController.isShowing(in:)) == true
     }
 
     /// Gives the active terminal the keyboard. On iOS this raises the software keyboard.
@@ -95,9 +99,7 @@ final class FocusCoordinator {
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
     /// stays down.
     func keyboardMayReturn() {
-        guard let isOwed = isOwedKeyboard, !isCovered(),
-              interface.window.map(AlertViewController.isShowing(in:)) != true
-        else { return }
+        guard let isOwed = isOwedKeyboard, !isCovered(), !hasOpenQuestion else { return }
         isOwedKeyboard = nil
         if isOwed {
             restore()

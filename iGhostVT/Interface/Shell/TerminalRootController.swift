@@ -77,9 +77,10 @@ final class TerminalRootController: UIViewController {
             // VoiceOver reads each part through before the next, rather than across the window line by line.
             view.shouldGroupAccessibilityChildren = true
         }
-        noTabs.isHidden = true
-        topStrip.isHidden = true
-        sideStrip.isHidden = true
+        for view in [noTabs, findDock, topStrip, sideStrip] {
+            view.isHidden = true
+        }
+        findDock.alpha = 0
         view.addInteraction(UIDropInteraction(delegate: self))
         makeDivider()
         applyTheme()
@@ -365,14 +366,32 @@ final class TerminalRootController: UIViewController {
     private func observeFind(in search: TerminalSearch?) {
         findDock.search?.isEditing = false
         findDock.search = search
-        isFinding = false
+        showFind(search?.isPresented == true, animated: false)
         findObservation = search?.$isPresented
-            .sink { [weak self] isPresented in
-                guard let self, isPresented != isFinding else { return }
-                isFinding = isPresented
-                // Not at once: opening it brings the keyboard too, and one size does for both.
-                view.setNeedsLayout()
-            }
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] isPresented in self?.showFind(isPresented, animated: true) }
+    }
+
+    /// Fades where it floats over the terminal. In the bottom bar's place the two change over at once.
+    private func showFind(_ isShown: Bool, animated: Bool) {
+        isFinding = isShown
+        // Before the layout: its field asks for the keyboard in this same turn, and one size does for both.
+        view.setNeedsLayout()
+        if isShown {
+            findDock.isHidden = false
+        }
+        guard animated, let layout, layout.placement != .bottomBar else {
+            findDock.alpha = isShown ? 1 : 0
+            findDock.isHidden = !isShown
+            return
+        }
+        DS.animate(.snappy) {
+            self.findDock.alpha = isShown ? 1 : 0
+        } completion: { [weak self] in
+            guard let self else { return }
+            findDock.isHidden = !isFinding
+        }
     }
 
     // MARK: - Layout
