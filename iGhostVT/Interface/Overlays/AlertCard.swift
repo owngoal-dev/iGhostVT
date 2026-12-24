@@ -94,6 +94,13 @@ final class AlertCard: GlassPanelView {
             wholeText,
         ])
         accessibilityViewIsModal = true
+        // Whatever covered the card of a terminal took the focus, and nobody else gives it back.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(alertDidDisappear),
+            name: AlertViewController.didDisappear,
+            object: nil,
+        )
     }
 
     func show(title: String, message: String, progress: AlertProgress? = nil) {
@@ -133,6 +140,10 @@ final class AlertCard: GlassPanelView {
     private func claimFirstResponder() {
         takeFirstResponder()
         DispatchQueue.main.async { [weak self] in self?.takeFirstResponder() }
+    }
+
+    @objc private func alertDidDisappear() {
+        claimFirstResponder()
     }
 
     private func takeFirstResponder() {
