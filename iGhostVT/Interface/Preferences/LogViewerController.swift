@@ -23,7 +23,7 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
     private let emptyIcon = UIImageView()
     private let emptyLabel = StyledLabel(.body, color: .secondaryLabel)
     private let locationLabel = StyledLabel(.codeCaption, color: .secondaryLabel.withAlphaComponent(0.7))
-    private let optionsItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: nil)
+    private let optionsItem = AccentBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: nil)
 
     init() {
         super.init(nibName: nil, bundle: nil)

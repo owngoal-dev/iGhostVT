@@ -60,7 +60,7 @@ import UIKit
             super.viewDidLoad()
             navigationItem.title = isNew ? String(localized: "Custom Key") : String(localized: "Edit Key")
             navigationItem.largeTitleDisplayMode = .never
-            navigationItem.leftBarButtonItem = UIBarButtonItem(
+            navigationItem.leftBarButtonItem = AccentBarButtonItem(
                 title: String(localized: "Cancel"),
                 primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) },
             )
