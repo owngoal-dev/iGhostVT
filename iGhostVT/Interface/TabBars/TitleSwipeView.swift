@@ -79,7 +79,8 @@ final class TitleSwipeView: UIView {
             let x = offset + CGFloat(index - activeIndex) * bounds.width
             page.frame = CGRect(x: x * readingDirection, y: 0, width: bounds.width, height: bounds.height)
             page.layoutIfNeeded()
-            // Not `isAccessibilityElement`: without it VoiceOver finds the labels inside, drawn over the buttons beside.
+            page.isAccessibilityElement = index == activeIndex
+            // A view that is no element still offers the labels in it.
             page.accessibilityElementsHidden = index != activeIndex
         }
     }
