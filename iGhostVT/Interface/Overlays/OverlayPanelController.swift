@@ -3,7 +3,6 @@
 //  iGhostVT
 //
 
-import SwiftUI
 import UIKit
 
 /// Covers the window using `.overFullScreen` + `.crossDissolve` so underlying views never relayout or flash.
@@ -33,21 +32,6 @@ class OverlayPanelController: UIViewController {
     func presentationDidFail() {}
 
     private var refusals = 0
-
-    func install(_ pane: some View) {
-        let host = UIHostingController(rootView: pane.interfaceTextSize().interfaceAccent().interfaceAppearance())
-        host.view.backgroundColor = .clear
-        addChild(host)
-        view.addSubview(host.view)
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
-        host.didMove(toParent: self)
-    }
 
     /// Presents on the window's front-most context, waiting on in-flight transitions so UIKit doesn't drop it.
     func present(in window: UIWindow?) {

@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import Network
-import UIKit
 
 /// A host on the local network that offers remote access, as its Bonjour
 /// advertisement describes it.
@@ -117,10 +116,11 @@ final class RemoteHostDirectory: ObservableObject {
                 }
             }
         }
-        for name in [
-            UIApplication.protectedDataDidBecomeAvailableNotification,
-            UIApplication.didBecomeActiveNotification,
-        ] {
+        var rechecks = [AppActivity.didBecomeActive]
+        #if os(iOS)
+            rechecks.append(AppActivity.protectedDataDidBecomeAvailable)
+        #endif
+        for name in rechecks {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 PairedRemoteHostStore.recheck()
                 RelayConfigurationStore.recheck()

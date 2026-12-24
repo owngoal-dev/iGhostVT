@@ -1,5 +1,5 @@
 import Foundation
-#if targetEnvironment(macCatalyst)
+#if os(macOS) || targetEnvironment(macCatalyst)
     import notify
 #endif
 
@@ -57,7 +57,7 @@ enum RelayConfigurationStore {
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 try configuration.encoded().write(to: url, options: .atomic)
             #else
                 try configuration.encoded().write(
@@ -83,7 +83,7 @@ enum RelayConfigurationStore {
 
     /// Reloads on CLI changes; ignores posts whose file content did not change since notifications are unauthenticated.
     static func observeExternalChanges() {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             var token: Int32 = 0
             notify_register_dispatch(RelayConfiguration.storeChangedNotification, &token, .main) { _ in
                 let before = fingerprint
@@ -97,7 +97,7 @@ enum RelayConfigurationStore {
 
     private static var fileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             return base.appendingPathComponent(RelayConfiguration.macStoreSubpath)
         #else
             return base.appendingPathComponent("Relay.vtrpsc")

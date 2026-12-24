@@ -1,5 +1,5 @@
 import Combine
-import UIKit
+import Foundation
 
 /// Caches each paired device's open sessions for the new-tab menu, refreshing while active.
 @MainActor
@@ -97,7 +97,7 @@ final class RemoteSessionCatalog: ObservableObject {
             .merge(with: RecentDirectoryStore.shared.$remoteEntries.map { _ in () })
             .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { _ in
-                UIMenuSystem.main.setNeedsRebuild()
+                AppWindows.rebuildMenus()
             }
             .store(in: &subscriptions)
     }
@@ -106,14 +106,14 @@ final class RemoteSessionCatalog: ObservableObject {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         observers.append(center.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
+            forName: AppActivity.didBecomeActive,
             object: nil,
             queue: .main,
         ) { _ in
             MainActor.assumeIsolated { RemoteSessionCatalog.shared.resume() }
         })
         observers.append(center.addObserver(
-            forName: UIApplication.willResignActiveNotification,
+            forName: AppActivity.willResignActive,
             object: nil,
             queue: .main,
         ) { _ in

@@ -6,7 +6,7 @@
 import Foundation
 import GhosttyTerminal
 
-/// The questions a window asks on its own (`WindowPrompts`). Every answer calls `finish`.
+/// The questions a terminal window asks: closing a tab, the clipboard, moving the app, and an update on disk.
 @MainActor
 enum PromptAlerts {
     static func closeTab(
@@ -50,7 +50,7 @@ enum PromptAlerts {
         )
     }
 
-    /// libghostty's OSC 52 clipboard and unsafe-paste requests; it denies unanswered ones silently.
+    /// Confirms libghostty's OSC 52 clipboard and unsafe-paste requests; libghostty denies unanswered ones silently.
     static func clipboard(
         _ request: TerminalClipboardConfirmationRequest,
         finish: @escaping () -> Void,
@@ -66,44 +66,6 @@ enum PromptAlerts {
                 AlertAction("Allow", kind: .highlighted) {
                     request.respond(allow: true)
                     finish()
-                },
-            ],
-        )
-    }
-
-    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> AlertViewController {
-        let alert = AlertViewController(
-            title: "Move iGhostVT to Applications?",
-            message: """
-            iGhostVT works from your Applications folder, so your \
-            terminals keep running after you close this window. It can \
-            move itself there and reopen.
-            """,
-            actions: [
-                AlertAction("Quit") {
-                    finish()
-                    agent.quit()
-                },
-                AlertAction("Move", kind: .highlighted) {
-                    finish()
-                    agent.moveToApplications()
-                },
-            ],
-        )
-        // Window close dismisses without an answer, which must not run Quit.
-        alert.onDismissUnanswered = finish
-        return alert
-    }
-
-    static func updated(finish: @escaping () -> Void) -> AlertViewController {
-        AlertViewController(
-            title: "iGhostVT Was Updated",
-            message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
-            actions: [
-                AlertAction("Later", handler: finish),
-                AlertAction("Quit", kind: .highlighted) {
-                    finish()
-                    AppTermination.terminate()
                 },
             ],
         )
@@ -137,5 +99,43 @@ enum PromptAlerts {
             .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .joined(separator: " ⏎ ")
         return head.count > limit ? "“\(flattened)…”" : "“\(flattened)”"
+    }
+
+    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> AlertViewController {
+        let alert = AlertViewController(
+            title: "Move iGhostVT to Applications?",
+            message: """
+            iGhostVT works from your Applications folder, so your \
+            terminals keep running after you close this window. It can \
+            move itself there and reopen.
+            """,
+            actions: [
+                AlertAction("Quit") {
+                    finish()
+                    agent.quit()
+                },
+                AlertAction("Move", kind: .highlighted) {
+                    finish()
+                    agent.moveToApplications()
+                },
+            ],
+        )
+        // Window close dismisses without an answer; clear the slot instead of running Quit.
+        alert.onDismissUnanswered = finish
+        return alert
+    }
+
+    static func updated(finish: @escaping () -> Void) -> AlertViewController {
+        AlertViewController(
+            title: "iGhostVT Was Updated",
+            message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
+            actions: [
+                AlertAction("Later", handler: finish),
+                AlertAction("Quit", kind: .highlighted) {
+                    finish()
+                    AppTermination.terminate()
+                },
+            ],
+        )
     }
 }

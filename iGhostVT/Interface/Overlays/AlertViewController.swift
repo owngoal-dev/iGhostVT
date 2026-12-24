@@ -4,9 +4,6 @@
 //
 
 import Combine
-#if targetEnvironment(macCatalyst)
-    import SwiftUI
-#endif
 import UIKit
 
 /// Modal replacement for `UIAlertController`: an `AlertCard` in the middle of a dimmed window.
@@ -135,21 +132,3 @@ final class AlertViewController: OverlayPanelController {
         dismiss(animated: true, completion: action.handler)
     }
 }
-
-#if targetEnvironment(macCatalyst)
-    private struct AlertPane: View {
-        @ObservedObject var content: AlertViewController.Content
-        let actions: [AlertAction]
-
-        var body: some View {
-            AlertBackdrop {
-                AlertCardView(
-                    title: content.title,
-                    message: content.message,
-                    actions: actions,
-                    progress: content.progress,
-                )
-            }
-        }
-    }
-#endif

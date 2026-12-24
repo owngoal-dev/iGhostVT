@@ -89,6 +89,6 @@ enum TabMenu {
     /// Since iOS 26 this menu's icons take the accent color.
     private static func accented(_ image: UIImage?) -> UIImage? {
         guard #available(iOS 26.0, *) else { return image }
-        return image?.withTintColor(InterfaceAccent.uiColor, renderingMode: .alwaysOriginal)
+        return image?.withTintColor(InterfaceAccent.color, renderingMode: .alwaysOriginal)
     }
 }

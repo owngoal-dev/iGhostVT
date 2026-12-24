@@ -10,10 +10,10 @@ import SwiftUI
     struct AboutSettingsSection: View {
         var body: some View {
             Section {
-                SettingsValueRow(title: "Version", value: Self.versionDescription)
+                SettingsValueRow(title: "Version", value: AppVersion.description)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Version")
-                    .accessibilityValue(Self.versionDescription)
+                    .accessibilityValue(AppVersion.description)
                 NavigationLink {
                     LicensesView()
                 } label: {
@@ -35,17 +35,4 @@ import SwiftUI
             }
         }
     }
-#else
-    @MainActor
-    enum AboutSettingsSection {}
 #endif
-
-extension AboutSettingsSection {
-    /// "1.1.0 (87)", shared with the Mac's About pane.
-    static var versionDescription: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
-    }
-}

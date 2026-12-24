@@ -37,6 +37,7 @@ final class TerminalSearch: ObservableObject {
 
     let dismissals = PassthroughSubject<Bool, Never>()
     var isAvailable: (@MainActor () -> Bool)?
+    var terminalHasFocus: (() -> Bool)?
 
     var hasMatches: Bool {
         (total ?? 0) > 0
@@ -78,7 +79,7 @@ final class TerminalSearch: ObservableObject {
     func present(needle: String? = nil, terminalHadFocus: Bool = false) {
         guard isAvailable?() ?? true else { return }
         if !isPresented {
-            self.terminalHadFocus = terminalHadFocus || terminal?.attachedPlatformView?.isFirstResponder ?? false
+            self.terminalHadFocus = terminalHadFocus || terminalHasFocus?() ?? false
             reselectsUntil = Self.now + Self.layoutSettleInterval
             isPresented = true
         }
@@ -120,7 +121,7 @@ final class TerminalSearch: ObservableObject {
     }
 
     private static func terminalTakesFocus(hadFocus: Bool) -> Bool {
-        #if targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             true
         #else
             hadFocus

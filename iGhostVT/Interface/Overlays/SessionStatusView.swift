@@ -38,7 +38,7 @@ final class SessionStatusView: UIView {
             bottom.constant = contentInsets.bottom
             right.constant = contentInsets.right
             // Set as the pane is placed: the card moves with it rather than ahead of it.
-            if UIView.inheritedAnimationDuration > 0 {
+            if window != nil {
                 layoutIfNeeded()
             }
         }

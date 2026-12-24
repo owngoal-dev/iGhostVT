@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 import GhosttyTerminal
-#if !targetEnvironment(macCatalyst)
+#if os(iOS) && !targetEnvironment(macCatalyst)
     import UIKit
 #endif
 
@@ -912,7 +912,7 @@ private final class OnceFlag: @unchecked Sendable {
 /// Disables the iOS idle timer while any active file/ZMODEM transfer runs (weakly tracks owners).
 @MainActor
 private enum TransferKeepAwake {
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         private final class Weak {
             weak var owner: AnyObject?
             init(_ owner: AnyObject) {
@@ -924,7 +924,7 @@ private enum TransferKeepAwake {
     #endif
 
     static func update(_ owner: AnyObject, isTransferring: Bool) {
-        #if !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             let id = ObjectIdentifier(owner)
             if isTransferring {
                 active[id] = Weak(owner)
