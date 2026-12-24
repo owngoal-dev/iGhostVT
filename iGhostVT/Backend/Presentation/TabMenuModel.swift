@@ -65,7 +65,7 @@ enum TabMenuModel {
             placement.append(TabMenuItem(
                 title: String(localized: "Move to New Window"),
                 symbol: "macwindow.on.rectangle",
-                content: .action { AppWindows.openWindow(for: tab, from: tabManager, at: nil) },
+                content: .action { TabWindowMove.moveToNewWindow(tab, from: tabManager) },
             ))
         }
         let close = TabMenuItem(
