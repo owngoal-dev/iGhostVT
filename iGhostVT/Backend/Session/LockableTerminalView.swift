@@ -15,7 +15,11 @@ final class LockableTerminalView: TerminalView {
         didSet {
             updateAccessibility()
             guard isInteractionLocked, isFirstResponder else { return }
-            resignFirstResponder()
+            // Set while the tab's lock is still changing: a redraw from here would show the lock it had before.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, isInteractionLocked else { return }
+                resignFirstResponder()
+            }
         }
     }
 

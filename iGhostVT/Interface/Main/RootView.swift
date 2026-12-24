@@ -165,8 +165,14 @@ struct RootView: View {
             toolbarInset
                 .modifier(HiddenWhileFinding(search: tabManager.activeTab?.search))
             if let tab = tabManager.activeTab {
-                FindDock(search: tab.search, placement: .inset(keyboardOverlap: keyboard.overlap))
-                    .id(tab.id)
+                FindDock(
+                    search: tab.search,
+                    placement: .inset(
+                        keyboardOverlap: keyboard.overlap,
+                        isKeyBarOnly: keyboard.showsAccessoryBarOnly,
+                    ),
+                )
+                .id(tab.id)
             }
         }
     }
