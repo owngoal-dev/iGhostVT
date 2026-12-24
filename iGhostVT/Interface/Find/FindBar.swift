@@ -7,7 +7,7 @@ import Combine
 import SwiftUI
 
 enum FindDockPlacement: Equatable {
-    case inset(keyboardOverlap: CGFloat)
+    case inset(keyboardOverlap: CGFloat, isKeyBarOnly: Bool)
     case floating(columnWidth: CGFloat)
 
     var isFloating: Bool {
@@ -38,13 +38,14 @@ struct FindDock: View {
     @ViewBuilder
     private var placed: some View {
         switch placement {
-        case let .inset(keyboardOverlap):
+        case let .inset(keyboardOverlap, isKeyBarOnly):
             VStack(spacing: 0) {
                 controls
                     .padding(.horizontal, DS.Padding.l)
                     .padding(.top, DS.Padding.s)
+                    // Over the key bar alone, the gap of the bottom bar it stands in for.
                     .bottomScreenMargin(
-                        keyboardOverlap > 0 ? DS.Padding.s : DS.Padding.xs,
+                        keyboardOverlap > 0 && !isKeyBarOnly ? DS.Padding.s : DS.Padding.xs,
                         minimum: keyboardOverlap > 0 ? 0 : DS.Padding.l,
                     )
                 Color.clear
