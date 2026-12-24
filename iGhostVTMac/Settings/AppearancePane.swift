@@ -55,7 +55,7 @@ final class AppearancePane: NSViewController {
         in range: ClosedRange<Int>,
         read: @escaping @Sendable () -> Int,
         format: @escaping (Int) -> String,
-        details: [NSView] = []
+        details: [NSView] = [],
     ) -> NSView {
         let value = StyledLabel(.body)
         value.alignment = .right

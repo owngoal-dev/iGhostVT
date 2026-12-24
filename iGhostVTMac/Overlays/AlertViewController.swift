@@ -39,7 +39,7 @@ final class AlertViewController: NSViewController {
     convenience init(title: String.LocalizationValue, message: String.LocalizationValue, actions: [AlertAction]) {
         self.init(
             content: Content(title: String(localized: title), message: String(localized: message)),
-            actions: actions
+            actions: actions,
         )
     }
 
@@ -63,7 +63,7 @@ final class AlertViewController: NSViewController {
                     self?.answer(action)
                 }
             },
-            isOverEverything: true
+            isOverEverything: true,
         )
         // Each value arrives before `content` holds it.
         contentChanges = Publishers.CombineLatest3(content.$title, content.$message, content.$progress)
@@ -85,13 +85,13 @@ final class AlertViewController: NSViewController {
 
     /// Counts one that is about to be shown.
     static func isShowing(in window: PlatformWindow) -> Bool {
-        let front = front(of: window)
+        let front = window.frontSheet
         return alerts.contains { $0.hostWindow === window || $0.hostWindow === front }
     }
 
     /// An alert already there is dismissed first, so its unanswered handler runs, and this one appears once it is gone.
     func present(in window: PlatformWindow?) {
-        present(over: window.map(Self.front)?.contentView)
+        present(over: window?.frontSheet.contentView)
     }
 
     /// Over the page in a popover, which a card in the window it hangs from would be behind. The page grows to the card.
@@ -139,13 +139,6 @@ final class AlertViewController: NSViewController {
     private func answer(_ action: AlertAction) {
         guard !hasAnswered else { return }
         close(then: action.handler)
-    }
-
-    /// A sheet takes the clicks of the window behind it, so the alert goes on the sheet. Not on the system's file
-    /// panels: those are drawn by another process.
-    private static func front(of window: NSWindow) -> NSWindow {
-        guard let sheet = window.attachedSheet, !(sheet is NSSavePanel) else { return window }
-        return front(of: sheet)
     }
 
     private func observe(_ window: NSWindow) {
@@ -224,9 +217,16 @@ final class AlertViewController: NSViewController {
     }
 }
 
-private extension NSWindow {
+extension NSWindow {
+    /// A sheet takes the clicks of the window behind it, so what covers that window goes on the sheet. Not on the
+    /// system's file panels: those are drawn by another process.
+    var frontSheet: NSWindow {
+        guard let attachedSheet, !(attachedSheet is NSSavePanel) else { return self }
+        return attachedSheet.frontSheet
+    }
+
     /// The field itself rather than the window's shared editor in it.
-    var typingView: NSView? {
+    fileprivate var typingView: NSView? {
         if let editor = firstResponder as? NSTextView, editor.isFieldEditor {
             return editor.delegate as? NSView
         }
@@ -245,7 +245,7 @@ final class AlertBackdropView: NSView {
         addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
-            owner: self
+            owner: self,
         ))
     }
 

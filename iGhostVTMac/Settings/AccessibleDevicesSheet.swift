@@ -26,7 +26,7 @@ final class AccessibleDevicesSheet: DeviceSheet {
     init() {
         super.init(
             title: "Accessible Devices",
-            list: DeviceListView(allowsMultipleSelection: true) { AccessibleDeviceCell() }
+            list: DeviceListView(allowsMultipleSelection: true) { AccessibleDeviceCell() },
         )
     }
 
@@ -40,7 +40,7 @@ final class AccessibleDevicesSheet: DeviceSheet {
             directory.objectWillChange,
             sessions.objectWillChange,
             versions.objectWillChange,
-            updates.objectWillChange
+            updates.objectWillChange,
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.update() }
@@ -71,7 +71,7 @@ final class AccessibleDevicesSheet: DeviceSheet {
                 address: directory.address(of: host),
                 detail: directory.mismatchedVersion(of: host.id).map(RemoteVersionText.needsUpdate(theirs:))
                     ?? RemoteDeviceText.whereabouts(of: host.id, in: directory, sessions: sessions),
-                host: .paired(host)
+                host: .paired(host),
             )
         }
         let others = (directory.unpairedNearby + directory.unpairedAtRelay).map { host in
@@ -80,7 +80,7 @@ final class AccessibleDevicesSheet: DeviceSheet {
                 name: host.name,
                 address: host.address,
                 detail: host.viaRelay ? String(localized: "Through relay") : "",
-                host: .other(host)
+                host: .other(host),
             )
         }
         devices = Dictionary((paired + others).map { ($0.id, $0) }) { first, _ in first }
@@ -125,7 +125,7 @@ final class AccessibleDevicesSheet: DeviceSheet {
             device,
             version: versions.entries[id],
             phase: phase,
-            canUpdate: phase?.isBusy != true && !updates.isAsking
+            canUpdate: phase?.isBusy != true && !updates.isAsking,
         )
     }
 
@@ -170,7 +170,7 @@ private final class AccessibleDeviceCell: DeviceCell {
     private lazy var update = SettingsButton.icon(
         "icloud.and.arrow.up",
         "Check for Update",
-        size: DeviceCell.iconSize
+        size: DeviceCell.iconSize,
     ) { [weak self] in self?.onUpdate() }
 
     private lazy var forget = SettingsButton.icon("trash", "Forget", size: DeviceCell.iconSize) { [weak self] in
@@ -192,7 +192,7 @@ private final class AccessibleDeviceCell: DeviceCell {
         accessory.spacing = DS.Padding.s
         // As wide for Pair as for three buttons, so the details line up in both groups.
         accessory.widthAnchor.constraint(
-            greaterThanOrEqualToConstant: 3 * DeviceCell.iconSize.width + 2 * DS.Padding.s
+            greaterThanOrEqualToConstant: 3 * DeviceCell.iconSize.width + 2 * DS.Padding.s,
         ).isActive = true
         accessory.setHuggingPriority(.required, for: .horizontal)
     }
@@ -201,7 +201,7 @@ private final class AccessibleDeviceCell: DeviceCell {
         _ device: AccessibleDevice,
         version: RemoteHostVersions.Entry?,
         phase: HostUpdateBatch.Phase?,
-        canUpdate: Bool
+        canUpdate: Bool,
     ) {
         host = device.host
         let isPaired = if case .paired = device.host {

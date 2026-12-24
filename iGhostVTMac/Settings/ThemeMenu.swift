@@ -75,7 +75,7 @@ private enum ThemePreviewImage {
             let swatchPath = NSBezierPath(
                 roundedRect: CGRect(origin: .zero, size: swatch).insetBy(dx: 0.5, dy: 0.5),
                 xRadius: DS.Radius.s,
-                yRadius: DS.Radius.s
+                yRadius: DS.Radius.s,
             )
             background.setFill()
             swatchPath.fill()
@@ -89,19 +89,19 @@ private enum ThemePreviewImage {
             let promptSize = prompt.size()
             prompt.draw(at: CGPoint(
                 x: (swatch.width - promptSize.width) / 2,
-                y: (swatch.height - promptSize.height) / 2
+                y: (swatch.height - promptSize.height) / 2,
             ))
 
             let strip = CGRect(
                 x: swatch.width + gap,
                 y: (swatch.height - stripHeight) / 2,
                 width: stripWidth,
-                height: stripHeight
+                height: stripHeight,
             )
             let stripPath = NSBezierPath(
                 roundedRect: strip.insetBy(dx: 0.5, dy: 0.5),
                 xRadius: DS.Radius.s,
-                yRadius: DS.Radius.s
+                yRadius: DS.Radius.s,
             )
             NSGraphicsContext.saveGraphicsState()
             stripPath.addClip()
@@ -111,7 +111,7 @@ private enum ThemePreviewImage {
                     x: strip.minX + CGFloat(index) * segment,
                     y: strip.minY,
                     width: segment,
-                    height: stripHeight
+                    height: stripHeight,
                 ).fill()
             }
             NSGraphicsContext.restoreGraphicsState()

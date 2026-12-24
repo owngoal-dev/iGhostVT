@@ -71,6 +71,7 @@ final class AlertCard: GlassPanelView {
             })
             stack.orientation = actions.count > 2 ? .vertical : .horizontal
             stack.alignment = actions.count > 2 ? .leading : .top
+            stack.distribution = actions.count > 2 ? .fill : .fillEqually
             stack.spacing = DS.Padding.s
             rows.addArrangedSubview(stack)
             buttons = stack
@@ -79,12 +80,13 @@ final class AlertCard: GlassPanelView {
         super.init(
             rows,
             shape: .rounded(DS.Radius.l),
-            padding: NSSize(width: DS.Padding.l, height: DS.Padding.l)
+            padding: NSSize(width: DS.Padding.l, height: DS.Padding.l),
         )
 
         let fullWidth = widthAnchor.constraint(equalToConstant: Self.width)
-        // A popover is narrower. Below the window's own width, which must not give way to a card.
-        fullWidth.priority = .defaultLow
+        // A popover is narrower. Above what the texts ask for, below the window's own width, which must not give way to
+        // a card.
+        fullWidth.priority = .init(NSLayoutConstraint.Priority.dragThatCannotResizeWindow.rawValue - 10)
         NSLayoutConstraint.activate([
             fullWidth,
             widthAnchor.constraint(lessThanOrEqualToConstant: Self.width),
@@ -96,14 +98,11 @@ final class AlertCard: GlassPanelView {
         ])
         if let buttons {
             buttons.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
-            let isStacked = actions.count > 2
+            // As wide as the card one above the other, as tall as the taller one side by side.
             for button in buttons.arrangedSubviews {
-                button.widthAnchor.constraint(
-                    equalTo: isStacked ? buttons.widthAnchor : buttons.arrangedSubviews[0].widthAnchor
-                ).isActive = isStacked || button !== buttons.arrangedSubviews[0]
-                if !isStacked {
-                    button.heightAnchor.constraint(equalTo: buttons.heightAnchor).isActive = true
-                }
+                (buttons.orientation == .vertical
+                    ? button.widthAnchor.constraint(equalTo: buttons.widthAnchor)
+                    : button.heightAnchor.constraint(equalTo: buttons.heightAnchor)).isActive = true
             }
         }
         setAccessibilityElement(true)
@@ -203,7 +202,8 @@ private final class AlertButton: NSButton {
             caption.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: padding),
         ])
         let height = heightAnchor.constraint(equalTo: caption.heightAnchor, constant: 2 * padding)
-        height.priority = .defaultHigh
+        // Gives way to the caption of the button beside it.
+        height.priority = .defaultHigh - 1
         height.isActive = true
         setAccessibilityLabel(action.title)
         accentChanges = NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)

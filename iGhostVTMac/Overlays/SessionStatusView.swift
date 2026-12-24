@@ -97,7 +97,7 @@ final class SessionStatusView: NSView {
             store: store,
             agent: .shared,
             isAwaitingClose: isAwaitingClose,
-            onCloseTab: onCloseTab
+            onCloseTab: onCloseTab,
         ) {
         case .none: break
         case .dim: isDimmed = true

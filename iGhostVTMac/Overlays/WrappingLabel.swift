@@ -5,7 +5,8 @@
 
 import AppKit
 
-/// A label over as many lines as its width asks for.
+/// A label over as many lines as its width asks for. The width has to be given to it: left to its text, it stays as
+/// narrow as the shortest text it has shown.
 class WrappingLabel: StyledLabel {
     init(_ role: DS.TextRole, color: NSColor = .labelColor, lines: Int = 0) {
         super.init(role, color: color)

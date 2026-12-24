@@ -37,7 +37,7 @@ final class SettingsButton: NSButton {
 
     static func checkbox(
         _ title: String.LocalizationValue,
-        _ handler: @escaping (Bool) -> Void
+        _ handler: @escaping (Bool) -> Void,
     ) -> SettingsButton {
         checkbox(verbatim: String(localized: title), handler)
     }
@@ -56,9 +56,10 @@ final class SettingsButton: NSButton {
         _ label: String.LocalizationValue,
         role: DS.TextRole = .body,
         size: NSSize? = nil,
-        _ handler: @escaping () -> Void
+        _ handler: @escaping () -> Void,
     ) -> SettingsButton {
         let button = SettingsButton(role) { _ in handler() }
+        button.title = ""
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         button.imagePosition = .imageOnly
         button.isBordered = false

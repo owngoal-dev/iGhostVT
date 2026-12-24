@@ -40,7 +40,7 @@ final class ShortcutRecorder {
         guard recording == nil else { return }
         systemHotKeys = SystemShortcuts.hotKeys()
         chordsHeldElsewhere = SystemShortcuts.chordsHeldElsewhere(
-            among: Set(KeyShortcuts.all.compactMap { $0.chord?.normalized })
+            among: Set(KeyShortcuts.all.compactMap { $0.chord?.normalized }),
         )
         onChange()
     }

@@ -14,6 +14,8 @@ final class SettingsForm: NSStackView {
         spacing = DS.Padding.l
         edgeInsets = NSEdgeInsets(top: Self.margin, left: Self.margin, bottom: Self.margin, right: Self.margin)
         setHuggingPriority(.required, for: .vertical)
+        // Left to its rows, a stack view gives up its side margins first.
+        widthAnchor.constraint(equalToConstant: width + 2 * Self.margin).isActive = true
         for row in rows {
             addArrangedSubview(row)
             row.widthAnchor.constraint(equalToConstant: width).isActive = true
@@ -51,7 +53,7 @@ final class SettingsRow: NSView {
         width: CGFloat = SettingsForm.width,
         control: NSView,
         baseline: NSView? = nil,
-        details views: [NSView] = []
+        details views: [NSView] = [],
     ) {
         details = NSStackView(views: views)
         super.init(frame: .zero)
@@ -62,8 +64,9 @@ final class SettingsRow: NSView {
         details.spacing = DS.Padding.s
         details.setHuggingPriority(.required, for: .vertical)
         let contentWidth = width - labelWidth - DS.Padding.m
-        for case let text as WrappingLabel in views {
+        for case let text as WrappingLabel in views + [control] {
             text.preferredMaxLayoutWidth = contentWidth
+            text.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         }
         for view in [label, control, details] {
             view.translatesAutoresizingMaskIntoConstraints = false

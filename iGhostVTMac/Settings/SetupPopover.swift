@@ -70,7 +70,7 @@ class SetupPopover: PopoverPage {
         title: String,
         message: String,
         content: [NSView] = [],
-        button: SettingsButton? = nil
+        button: SettingsButton? = nil,
     ) {
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -101,10 +101,10 @@ class SetupPopover: PopoverPage {
             tint: .systemGreen,
             title: String.localizedStringWithFormat(
                 NSLocalizedString("Paired with “%@”", comment: "%@ is the device that just paired"),
-                deviceName
+                deviceName,
             ),
             message: message,
-            button: .push("Done") { [weak self] in self?.close() }
+            button: .push("Done") { [weak self] in self?.close() },
         )
     }
 

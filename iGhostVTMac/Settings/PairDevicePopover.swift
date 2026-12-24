@@ -39,16 +39,16 @@ final class PairDevicePopover: SetupPopover {
             symbol: "lock.iphone",
             title: String.localizedStringWithFormat(
                 NSLocalizedString("Pair with “%@”", comment: "Pairing sheet title; %@ is the other device"),
-                host.name
+                host.name,
             ),
             message: String.localizedStringWithFormat(
                 NSLocalizedString(
                     "Enter the code shown on “%@”.",
-                    comment: "Under the pairing code field; %@ is the other device"
+                    comment: "Under the pairing code field; %@ is the other device",
                 ),
-                host.name
+                host.name,
             ),
-            content: [Self.digitBox(around: field), spinner]
+            content: [Self.digitBox(around: field), spinner],
         )
     }
 
@@ -71,7 +71,7 @@ final class PairDevicePopover: SetupPopover {
                 isPaired = true
                 showPaired(
                     with: paired.displayName,
-                    message: String(localized: "You can open terminals on it from New Tab.")
+                    message: String(localized: "You can open terminals on it from New Tab."),
                 )
             } catch {
                 showFailure(error.localizedDescription, fallback: fallback)
@@ -91,7 +91,7 @@ final class PairDevicePopover: SetupPopover {
                 fit()
                 field.isEnabled = true
                 view.window?.makeFirstResponder(field)
-            }]
+            }],
         )
         if view.window?.isVisible == true {
             alert.present(over: self)

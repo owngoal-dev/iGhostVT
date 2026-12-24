@@ -57,7 +57,7 @@ final class GeneralPane: NSViewController {
         let row = SettingsRow(
             "Sessions",
             control: opensNewSession,
-            details: [launchNote, keepAlive, keepAliveNote]
+            details: [launchNote, keepAlive, keepAliveNote],
         )
         row.details.setCustomSpacing(DS.Padding.l, after: launchNote)
         return row
@@ -65,7 +65,6 @@ final class GeneralPane: NSViewController {
 
     private func helperRow() -> NSView {
         let status = WrappingLabel(.body)
-        status.preferredMaxLayoutWidth = SettingsForm.width - SettingsRow.paneLabelWidth - DS.Padding.m
         let row = SettingsRow("Terminal Helper", control: status, details: [
             SettingsNote("""
             iGhostVT opens terminals through a helper that runs in \
@@ -131,7 +130,7 @@ private final class ShellPicker {
     private(set) lazy var menuButton = SettingsPopUpButton(
         width: 262,
         label: String(localized: "Default Shell"),
-        items: { [weak self] in self?.menuItems() ?? [] }
+        items: { [weak self] in self?.menuItems() ?? [] },
     )
     let customField = LiteralTextField(placeholder: String(localized: "Custom Path"), width: 231)
 
@@ -167,9 +166,9 @@ private final class ShellPicker {
     }
 
     func load() {
-        XPCDaemonTransport.listShells { paths in
+        XPCDaemonTransport.listShells { [weak self] paths in
             guard let paths else { return }
-            Task { @MainActor [weak self] in
+            Task { @MainActor in
                 self?.available = paths
                 self?.update()
             }

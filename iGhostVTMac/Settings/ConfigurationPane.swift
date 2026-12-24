@@ -98,7 +98,7 @@ private final class PlaceholderTextView: NSTextView {
         let origin = textContainerOrigin
         (placeholder as NSString).draw(
             at: NSPoint(x: origin.x + (textContainer?.lineFragmentPadding ?? 0), y: origin.y),
-            withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor]
+            withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor],
         )
     }
 }
@@ -178,7 +178,7 @@ private final class RenderedConfigurationView: NSView {
             top: DS.Padding.s,
             left: DS.Padding.m,
             bottom: DS.Padding.s,
-            right: DS.Padding.m
+            right: DS.Padding.m,
         )
         row.setHuggingPriority(.required, for: .vertical)
         let header = FilledView(.quaternaryLabelColor.withAlphaComponent(0.05))
@@ -202,14 +202,14 @@ private final class RenderedConfigurationView: NSView {
         }
         countLabel.stringValue = String.localizedStringWithFormat(
             NSLocalizedString("%lld lines", comment: "A line count"),
-            lines.count
+            lines.count,
         )
         let font = DS.font(.code)
         let trailing = NSMutableParagraphStyle()
         trailing.alignment = .right
         numbers.show(NSAttributedString(
             string: lines.indices.map { String($0 + 1) }.joined(separator: "\n"),
-            attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: trailing]
+            attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: trailing],
         ))
         let text = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
@@ -233,15 +233,15 @@ private final class RenderedConfigurationView: NSView {
         }
         let text = NSMutableAttributedString(
             string: String(line[..<separator.lowerBound]),
-            attributes: [.foregroundColor: NSColor.controlAccentColor]
+            attributes: [.foregroundColor: NSColor.controlAccentColor],
         )
         text.append(NSAttributedString(
             string: " = ",
-            attributes: [.foregroundColor: NSColor.secondaryLabelColor]
+            attributes: [.foregroundColor: NSColor.secondaryLabelColor],
         ))
         text.append(NSAttributedString(
             string: String(line[separator.upperBound...]),
-            attributes: [.foregroundColor: NSColor.labelColor]
+            attributes: [.foregroundColor: NSColor.labelColor],
         ))
         return text
     }
@@ -270,7 +270,7 @@ private final class CodeTextView: NSTextView {
         layoutManager.ensureLayout(for: textContainer)
         setFrameSize(NSSize(
             width: textContainer.size.width,
-            height: layoutManager.usedRect(for: textContainer).height.rounded(.up)
+            height: layoutManager.usedRect(for: textContainer).height.rounded(.up),
         ))
     }
 }

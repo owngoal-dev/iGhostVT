@@ -12,7 +12,7 @@ enum CopiedIndicator {
     private weak static var shown: CopiedView?
 
     static func present(in window: PlatformWindow?) {
-        guard let content = (window ?? AppWindows.keyWindow)?.contentView else { return }
+        guard let content = (window ?? AppWindows.keyWindow)?.frontSheet.contentView else { return }
         shown?.removeFromSuperview()
         let indicator = CopiedView()
         shown = indicator

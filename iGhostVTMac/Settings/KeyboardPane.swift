@@ -43,6 +43,7 @@ final class KeyboardPane: NSViewController {
         warning.setContentHuggingPriority(.required, for: .horizontal)
         let statusRow = NSStackView(views: [warning, status])
         statusRow.alignment = .firstBaseline
+        statusRow.distribution = .fill
         statusRow.spacing = DS.Padding.xs
         let restore = SettingsButton.push("Restore Defaults") { [recorder] in recorder.restoreDefaults() }
 

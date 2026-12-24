@@ -24,14 +24,14 @@ final class RemotePane: NSViewController {
                 button: "Authorized Devices",
                 note: "Devices that may open terminals on this one.",
                 count: { [model] in model.status.devices.count },
-                sheet: { [model] in AuthorizedDevicesSheet(model) }
+                sheet: { [model] in AuthorizedDevicesSheet(model) },
             ),
             listRow(
                 "Accessible",
                 button: "Accessible Devices",
                 note: "Devices this one can open terminals on.",
                 count: { [directory] in directory.paired.count },
-                sheet: { AccessibleDevicesSheet() }
+                sheet: { AccessibleDevicesSheet() },
             ),
         ]
         view = SettingsForm(rows.map(\.row) + [SettingsForm.separator()] + lists.map(\.row))
@@ -114,7 +114,7 @@ final class RemotePane: NSViewController {
             "Relay",
             control: SettingsRow.inline(name, remove),
             baseline: name,
-            details: [status]
+            details: [status],
         )
         return (row, { [model, directory] in
             row.isHidden = directory.relay == nil
@@ -133,7 +133,7 @@ final class RemotePane: NSViewController {
         field.onSubmit = { [weak self] in self?.saveName() }
         return (SettingsRow("Name", control: field, details: [
             SettingsNote(
-                "Your other devices see this device by this name. Leave it empty to use the name set on the device."
+                "Your other devices see this device by this name. Leave it empty to use the name set on the device.",
             ),
         ]), {})
     }
@@ -143,7 +143,7 @@ final class RemotePane: NSViewController {
         button: String.LocalizationValue,
         note: String.LocalizationValue,
         count: @escaping () -> Int,
-        sheet: @escaping () -> NSViewController
+        sheet: @escaping () -> NSViewController,
     ) -> Row {
         let label = StyledLabel(.body)
         let open = SettingsButton.arrow(button) { [weak self] in self?.presentAsSheet(sheet()) }
@@ -151,12 +151,12 @@ final class RemotePane: NSViewController {
             title,
             control: SettingsRow.inline(label, open),
             baseline: label,
-            details: [SettingsNote(note)]
+            details: [SettingsNote(note)],
         )
         return (row, {
             label.stringValue = String.localizedStringWithFormat(
                 NSLocalizedString("%lld Devices", comment: "Count of devices in a list"),
-                count()
+                count(),
             )
         })
     }

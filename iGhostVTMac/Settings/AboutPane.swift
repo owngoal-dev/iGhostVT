@@ -8,6 +8,8 @@ import Combine
 
 /// The app's name and version over every license it ships under.
 final class AboutPane: NSViewController {
+    private let license = LicenseTextView()
+
     override func loadView() {
         let icon = AboutIconView()
         let name = StyledLabel(.title)
@@ -37,6 +39,12 @@ final class AboutPane: NSViewController {
         view = page
     }
 
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        // As it gets its width, the text scrolls its margin away to keep the first line at the top.
+        license.scrollToTop()
+    }
+
     private func makeLicenses() -> NSView {
         let entries = LicenseCatalog.entries
         guard !entries.isEmpty else {
@@ -51,11 +59,10 @@ final class AboutPane: NSViewController {
             ])
             return page
         }
-        let text = LicenseTextView()
-        let list = LicenseListView(entries) { [text] in text.show($0) }
+        let list = LicenseListView(entries) { [license] in license.show($0) }
         let listFrame = SettingsTableFrame(list)
         listFrame.widthAnchor.constraint(equalToConstant: 162).isActive = true
-        let row = NSStackView(views: [listFrame, SettingsTableFrame(text)])
+        let row = NSStackView(views: [listFrame, SettingsTableFrame(license)])
         row.spacing = DS.Padding.m
         for view in row.arrangedSubviews {
             view.heightAnchor.constraint(equalTo: row.heightAnchor).isActive = true
@@ -131,7 +138,8 @@ private final class LicenseListView: NSScrollView, NSTableViewDataSource, NSTabl
     }
 
     func selectFirst() {
-        table.selectRowIndexes([0], byExtendingSelection: false)
+        // The table has selected it by itself, without telling.
+        onSelect(entries[0])
     }
 
     func numberOfRows(in _: NSTableView) -> Int {
@@ -273,6 +281,10 @@ private final class LicenseTextView: NSScrollView {
             .font: DS.font(.code), .foregroundColor: NSColor.labelColor,
         ]))
         text.textStorage?.setAttributedString(content)
+        scrollToTop()
+    }
+
+    func scrollToTop() {
         text.scroll(.zero)
     }
 }
