@@ -28,7 +28,12 @@ enum GhosttyAppConfiguration {
                 if WindowTranslucency.isEnabled {
                     builder.withCustom("background-opacity", "0")
                     builder.withCustom("alpha-blending", "native")
+                } else {
+                    // Already the engine's default, except in a native Mac build, where it would change how heavy text looks.
+                    builder.withCustom("alpha-blending", "linear-corrected")
                 }
+                // Left unset, a native Mac build sends ⌥ as Alt on a US layout instead of typing the character it makes.
+                builder.withCustom("macos-option-as-alt", "false")
             #endif
         }
     }
