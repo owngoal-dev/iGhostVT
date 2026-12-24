@@ -251,7 +251,7 @@ extension NSView {
     }
 
     /// Fades a control in or out. `isShown` is asked again at the end: the answer may have changed under the fade.
-    func fade(shown isShown: @autoclosure @escaping () -> Bool, animated: Bool) {
+    func fade(shown isShown: @autoclosure @escaping () -> Bool, animated: Bool, with spring: DS.Spring = .smooth) {
         let shows = isShown()
         guard animated, window != nil, shows == isHidden || (shows && alphaValue < 1) else {
             alphaValue = 1
@@ -262,7 +262,7 @@ extension NSView {
             alphaValue = 0
             isHidden = false
         }
-        DS.animate(.smooth, { self.alphaValue = shows ? 1 : 0 }, completion: { [weak self] in
+        DS.animate(spring, { self.alphaValue = shows ? 1 : 0 }, completion: { [weak self] in
             guard let self else { return }
             alphaValue = 1
             isHidden = !isShown()
