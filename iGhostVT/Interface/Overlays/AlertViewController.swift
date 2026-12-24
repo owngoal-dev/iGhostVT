@@ -129,6 +129,8 @@ final class AlertViewController: OverlayPanelController {
     private func answer(_ action: AlertAction) {
         guard !hasAnswered else { return }
         hasAnswered = true
-        dismiss(animated: true, completion: action.handler)
+        guard action.closesTab else { return dismiss(animated: true, completion: action.handler) }
+        action.handler()
+        dismiss(animated: true)
     }
 }
