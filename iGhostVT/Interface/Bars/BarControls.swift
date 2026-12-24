@@ -53,15 +53,6 @@ struct SidebarToggleButton: View {
     }
 }
 
-extension TabManager {
-    var tabCountText: String {
-        String.localizedStringWithFormat(
-            NSLocalizedString("%lld Tabs", comment: "Count of open tabs, as a heading"),
-            tabs.count,
-        )
-    }
-}
-
 extension Optional where Wrapped == UserInterfaceSizeClass {
     /// Mac Catalyst always uses the regular sidebar layout, even in narrow windows.
     var usesRegularChrome: Bool {

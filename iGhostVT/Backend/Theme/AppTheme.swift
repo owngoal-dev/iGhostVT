@@ -3,9 +3,10 @@
 //  iGhostVT
 //
 
+import Combine
+import Foundation
 import GhosttyTerminal
 import GhosttyTheme
-import SwiftUI
 
 /// Persists light/dark Ghostty theme selections and derives terminal/chrome colors.
 @MainActor
@@ -21,8 +22,12 @@ final class AppTheme: ObservableObject {
         didSet {
             UserDefaults.standard.set(selection.lightName, forKey: Self.lightKey)
             UserDefaults.standard.set(selection.darkName, forKey: Self.darkKey)
+            didChange.send()
         }
     }
+
+    /// Sent once `selection` holds its new value (`$selection` publishes before).
+    let didChange = PassthroughSubject<Void, Never>()
 
     private static let lightKey = "Theme.light"
     private static let darkKey = "Theme.dark"
@@ -60,32 +65,53 @@ final class AppTheme: ObservableObject {
             dark: darkDefinition?.toTerminalConfiguration() ?? .afterglow,
         )
     }
+}
 
-    func background(for scheme: ColorScheme) -> Color {
-        let hex = scheme == .dark
-            ? darkDefinition?.background ?? Self.defaultDarkBackground
-            : lightDefinition?.background ?? Self.defaultLightBackground
-        return Color(hex: hex)
+/// Dynamic colours, made anew on every read: they follow light and dark by themselves, not `selection`.
+extension AppTheme {
+    var backgroundColor: PlatformColor {
+        .dynamic(
+            light: PlatformColor(hex: lightDefinition?.background ?? Self.defaultLightBackground),
+            dark: PlatformColor(hex: darkDefinition?.background ?? Self.defaultDarkBackground),
+        )
     }
 
     /// The theme's text colour — what an empty pane writes in, so the
     /// placeholder reads on any background the theme paints, not only the
     /// one the system scheme would have chosen.
-    func foreground(for scheme: ColorScheme) -> Color {
-        let hex = scheme == .dark
-            ? darkDefinition?.foreground ?? Self.defaultDarkForeground
-            : lightDefinition?.foreground ?? Self.defaultLightForeground
-        return Color(hex: hex)
+    var foregroundColor: PlatformColor {
+        .dynamic(
+            light: PlatformColor(hex: lightDefinition?.foreground ?? Self.defaultLightForeground),
+            dark: PlatformColor(hex: darkDefinition?.foreground ?? Self.defaultDarkForeground),
+        )
     }
 
-    func hairline(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.12)
+    var hairlineColor: PlatformColor {
+        .dynamic(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.12))
     }
 }
 
-extension Color {
-    init(hex: String) {
-        let rgb = InterfaceAccent.RGB(hex: hex) ?? InterfaceAccent.RGB(hexValue: 0)
-        self.init(red: rgb.red, green: rgb.green, blue: rgb.blue)
+extension PlatformColor {
+    convenience init(hex: String) {
+        self.init(rgb: InterfaceAccent.RGB(hex: hex) ?? InterfaceAccent.RGB(hexValue: 0))
+    }
+
+    /// Behind a chosen row or tab: the text colour at 12%.
+    static var selectionFill: PlatformColor {
+        .dynamic(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.12))
+    }
+
+    /// The provider is `@Sendable` (nonisolated): colours are resolved on renderer threads, where a main-actor closure
+    /// traps.
+    static func dynamic(light: PlatformColor, dark: PlatformColor) -> PlatformColor {
+        #if os(macOS)
+            PlatformColor(name: nil) { @Sendable appearance in
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            }
+        #else
+            PlatformColor { @Sendable traits in
+                traits.userInterfaceStyle == .dark ? dark : light
+            }
+        #endif
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 @preconcurrency import XPC
 
 /// Keeps host windows synchronized with sessions opened, taken, or released by remote clients via `watchSessions`.
@@ -17,7 +16,7 @@ final class HostSessionWatcher {
     func start() {
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
+            forName: AppActivity.didBecomeActive,
             object: nil,
             queue: .main,
         ) { _ in
@@ -90,7 +89,7 @@ final class HostSessionWatcher {
     private func apply(_ rows: [XPCDaemonTransport.SessionSummary]?) {
         guard let rows else { return }
         let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let managers = ShortcutBridge.tabManagers()
+        let managers = AppWindows.tabManagers()
         for manager in managers {
             for tab in manager.tabs where tab.store.isHeldElsewhere {
                 guard let id = tab.daemonSessionID else { continue }
@@ -130,11 +129,11 @@ final class HostSessionWatcher {
         case .sessionOpened:
             showOpened(sessionID, holder: XPCWire.string(iGhostVTWireKey.holder, in: message) ?? "")
         case .sessionReleased:
-            for manager in ShortcutBridge.tabManagers() {
+            for manager in AppWindows.tabManagers() {
                 manager.reattachReleased(sessionID)
             }
         case .sessionExit:
-            for manager in ShortcutBridge.tabManagers() {
+            for manager in AppWindows.tabManagers() {
                 manager.closeEnded(sessionID)
             }
         case .output, .processName, .sessionTaken:
@@ -143,7 +142,7 @@ final class HostSessionWatcher {
     }
 
     private func showOpened(_ sessionID: UInt64, holder: String) {
-        let managers = ShortcutBridge.tabManagers()
+        let managers = AppWindows.tabManagers()
         if let tab = managers.flatMap(\.tabs).first(where: { $0.daemonSessionID == sessionID }) {
             tab.store.noteHolder(holder)
             return

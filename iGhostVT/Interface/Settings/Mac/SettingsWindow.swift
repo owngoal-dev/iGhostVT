@@ -67,7 +67,7 @@ import UIKit
             guard SettingsWindow.isRequested(in: options.userActivities) else {
                 let others = UIApplication.shared.openSessions.filter { !SettingsWindow.isSettings($0) }
                 if others.isEmpty {
-                    TerminalWindow.requestNewWindow()
+                    AppWindows.openWindow()
                 }
                 DispatchQueue.main.async {
                     UIApplication.shared.requestSceneSessionDestruction(session, options: nil)

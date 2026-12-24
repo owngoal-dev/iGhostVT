@@ -6,22 +6,7 @@
 import SwiftUI
 import UIKit
 
-/// Shared design tokens for spacing, radii, typography, and motion.
-enum DS {
-    enum Padding {
-        static let xs: CGFloat = 4
-        static let s: CGFloat = 8
-        static let m: CGFloat = 12
-        static let l: CGFloat = 16
-        static let xl: CGFloat = 24
-    }
-
-    enum Radius {
-        static let s: CGFloat = 6
-        static let m: CGFloat = 12
-        static let l: CGFloat = 16
-    }
-
+extension DS {
     /// Text roles resolved to a scaled point size at the view.
     /// Uses a multiplier rather than `dynamicTypeSize` because Catalyst ignores Dynamic Type scaling.
     enum Font {

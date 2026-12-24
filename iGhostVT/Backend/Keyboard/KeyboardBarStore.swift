@@ -3,8 +3,9 @@
 //  iGhostVT
 //
 
+import Combine
+import Foundation
 import GhosttyTerminal
-import UIKit
 
 /// Visual appearance of a custom accessory key.
 enum KeyboardBarKeyLook: Hashable {
@@ -123,7 +124,7 @@ enum KeyboardBarKey: Hashable {
     }
 
     // Persisted store stays cross-platform; `TerminalInputAccessoryItem` only exists off Catalyst.
-    #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         @MainActor
         var accessoryItem: TerminalInputAccessoryItem {
             switch self {
@@ -251,18 +252,14 @@ final class KeyboardBarStore: ObservableObject {
         codes.compactMap(KeyboardBarKey.init(code:)).map(Entry.init(key:))
     }
 
-    func apply(to terminal: TerminalViewState) {
-        Self.apply(entries, to: terminal)
-    }
-
-    static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
-        #if !targetEnvironment(macCatalyst)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+        static func apply(_ entries: [Entry], to terminal: TerminalViewState) {
             let items = entries.map(\.key.accessoryItem)
             if terminal.inputAccessoryItems != items {
                 terminal.inputAccessoryItems = items
             }
-        #endif
-    }
+        }
+    #endif
 
     /// Catalog keys not currently on the bar. Dividers and free-form custom
     /// keys are not listed — they are added through their own controls and
@@ -276,8 +273,11 @@ final class KeyboardBarStore: ObservableObject {
         entries.map(\.key.code) == Self.defaultCodes
     }
 
-    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        entries.move(fromOffsets: source, toOffset: destination)
+    /// `destination` is the index the entry ends up at.
+    func move(from source: Int, to destination: Int) {
+        var reordered = entries
+        reordered.insert(reordered.remove(at: source), at: destination)
+        entries = reordered
         persist()
     }
 
@@ -307,8 +307,10 @@ final class KeyboardBarStore: ObservableObject {
 
     private func persist() {
         UserDefaults.standard.set(entries.map(\.key.code), forKey: Self.defaultsKey)
-        KeyboardBarPictures.removeAll(except: Set(entries.compactMap { entry in
-            if case let .custom(_, .picture(name)) = entry.key { name } else { nil }
-        }))
+        #if os(iOS)
+            KeyboardBarPictures.removeAll(except: Set(entries.compactMap { entry in
+                if case let .custom(_, .picture(name)) = entry.key { name } else { nil }
+            }))
+        #endif
     }
 }

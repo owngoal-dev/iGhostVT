@@ -150,12 +150,12 @@ private struct GridTrailingReader: View {
             .accessibilityHidden(true)
             .onReceive(tab.terminal.$surfaceSize) { size in
                 let value = size.map {
-                    BottomEdgeInset.gridTrailing(
+                    PaneLayout.gridTrailing(
                         widthPixels: $0.widthPixels,
                         columns: $0.columns,
                         cellWidthPixels: $0.cellWidthPixels,
                         scale: displayScale,
-                        customConfiguration: tab.customConfiguration,
+                        overridesColumnPadding: GhosttyAppConfiguration.overridesColumnPadding(in: tab.customConfiguration),
                     )
                 } ?? 0
                 if value != trailing {

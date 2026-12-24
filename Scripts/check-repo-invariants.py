@@ -381,7 +381,7 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
                 )
 
     # 9b. KeyShortcuts.all must never bind Escape
-    ks_rel = 'iGhostVT/Application/KeyShortcuts.swift'
+    ks_rel = 'iGhostVT/Backend/App/KeyShortcuts.swift'
     ks_path = repo.root / ks_rel
     if not ks_path.is_file():
         violations.append(f'[{rule}] {ks_rel}: file is missing')
@@ -452,7 +452,7 @@ def check_10_edition_termination_and_bundle_id(repo: RepoCache, violations: list
     ghost_remote_if = re.compile(r'^\s*#(?:if|elseif)\b.*\bGHOST_REMOTE\b', re.MULTILINE)
     for path in repo.all_swift_files():
         rel = repo.rel(path)
-        if rel == 'iGhostVT/Application/AppEdition.swift':
+        if rel == 'iGhostVT/Backend/App/AppEdition.swift':
             continue
         code = repo.swift_code(path)
         for match in ghost_remote_if.finditer(code):
@@ -930,6 +930,8 @@ def check_13_relay_remote_and_mcp_invariants(repo: RepoCache, violations: list[s
     allowed_start_files = {
         'iGhostVT/Interface/Settings/Remote/RemoteAccessView.swift',
         'iGhostVT/Interface/Settings/Mac/MacRemotePane.swift',
+        'iGhostVT/Interface/Preferences/Remote/RemoteAccessController.swift',
+        'iGhostVTMac/Settings/RemotePane.swift',
         'iGhostVT/Backend/Remote/RemoteHostDirectory.swift',
     }
     direct_start = re.compile(r'\bRemoteHostDirectory\s*\.\s*shared\s*\.\s*start\s*\(')

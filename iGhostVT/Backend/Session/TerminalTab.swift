@@ -6,20 +6,22 @@
 import Combine
 import Foundation
 import GhosttyTerminal
-import SwiftUI
-import UIKit
 
-/// Owns one terminal surface (`TerminalViewState`) and its daemon-backed session store.
+/// Owns one terminal, its state, its view and its daemon-backed session store.
 @MainActor
 final class TerminalTab: ObservableObject, Identifiable {
     let id = UUID()
     let terminal: TerminalViewState
+    /// Held for as long as the tab: a view made again would lose what has scrolled away.
+    private(set) var terminalView: LockableTerminalView?
     let customConfiguration: String
     let store: TerminalSessionStore
     let search: TerminalSearch
     let fontSize: TabFontSize
     let attributes: TabAttributes
     let lockedTouches = PassthroughSubject<Void, Never>()
+    /// Sent once the title or the subtitle has changed; whether the new text may fade in.
+    let retitles = PassthroughSubject<Bool, Never>()
 
     var lock: TabLock? {
         get { attributes.lock }
@@ -45,6 +47,11 @@ final class TerminalTab: ObservableObject, Identifiable {
     private var resizeThrottleObservation: AnyCancellable?
     private var scrollBehaviorObservation: AnyCancellable?
     private var lockObservation: AnyCancellable?
+    private var themeObservation: AnyCancellable?
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+        private var keyboardBarObservation: AnyCancellable?
+    #endif
+    private var viewObservations: Set<AnyCancellable> = []
 
     private var sessionLock: TabLock?
     private var isLockUnsent = false
@@ -156,7 +163,7 @@ final class TerminalTab: ObservableObject, Identifiable {
             scrollBehavior: SmoothScrolling.behavior,
         )
         // Throttle and scrollBehavior sit outside surface identity: write both to `terminal.configuration`
-        // (for future mounts) and to `attachedPlatformView?.configuration` (for the live surface).
+        // (for a view still to come) and to `terminalView?.configuration` (for the live surface).
         resizeThrottleObservation = Publishers.CombineLatest(
             store.$status.removeDuplicates(),
             store.$isShellInForeground.removeDuplicates(),
@@ -173,12 +180,20 @@ final class TerminalTab: ObservableObject, Identifiable {
         .sink { [weak self] milliseconds in
             guard let self else { return }
             terminal.configuration.resizeThrottleMilliseconds = milliseconds
-            terminal.attachedPlatformView?.configuration.resizeThrottleMilliseconds = milliseconds
+            terminalView?.configuration.resizeThrottleMilliseconds = milliseconds
         }
         scrollBehaviorObservation = UserDefaults.observeChanges({ SmoothScrolling.behavior }) { [weak self] behavior in
             self?.applyScrollBehavior(behavior)
         }
-        KeyboardBarStore.shared.apply(to: terminal)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            // Published on willSet: apply what was sent, not what the store still holds.
+            keyboardBarObservation = KeyboardBarStore.shared.$entries.sink { [state] entries in
+                KeyboardBarStore.apply(entries, to: state)
+            }
+        #endif
+        themeObservation = AppTheme.shared.didChange.sink { [state] in
+            state.controller.setTheme(GhosttyAppConfiguration.theme(custom: customConfiguration))
+        }
         AppLog.info(
             .tabs,
             "tab \(id) created, resume id \(resumeDaemonSessionID.map(String.init) ?? "none"); waiting for the surface's first viewport",
@@ -220,7 +235,7 @@ final class TerminalTab: ObservableObject, Identifiable {
             }
         lockObservation = attributes.$lock.removeDuplicates().sink { [weak self] lock in
             self?.storeLockInSession(lock)
-            guard let view = self?.terminal.attachedPlatformView as? LockableTerminalView else { return }
+            guard let view = self?.terminalView else { return }
             view.isInteractionLocked = lock == .interaction
             view.isSoftwareKeyboardLocked = lock == .keyboard
         }
@@ -236,33 +251,14 @@ final class TerminalTab: ObservableObject, Identifiable {
         search.isAvailable = { [weak self] in
             self?.isCoveredByStatusAlert == false
         }
+        search.terminalHasFocus = { [weak self] in
+            self?.hasTerminalFocus ?? false
+        }
+        fontSize.currentFontSize = { [weak self] in
+            self?.terminalView?.fontSize
+        }
         terminal.makePlatformView = { [weak self] in
-            let view = LockableTerminalView(frame: .zero)
-            view.awaitConnection = { [weak self] in
-                await self?.store.waitUntilConnected() ?? false
-            }
-            view.terminalColumns = { [weak self] in
-                self?.store.viewportColumns
-            }
-            view.isInteractionLocked = self?.isLocked ?? false
-            view.isSoftwareKeyboardLocked = self?.isKeyboardLocked ?? false
-            view.onLockedTouch = { [weak self] in
-                self?.lockedTouches.send()
-            }
-            view.onFind = { [weak self] needle in
-                self?.search.present(needle: needle)
-            }
-            view.onDroppedPaths = { [weak self] paths in
-                guard let self else { return }
-                attributes.noteDropped(paths: paths, isRemote: remoteHostID != nil)
-            }
-            if let hostID = self?.remoteHostID {
-                view.uploadDroppedFiles = { [weak self] files in
-                    guard let self else { return files.map { _ in nil } }
-                    return await store.uploadDroppedFiles(files, to: .remote(hostID: hostID))
-                }
-            }
-            return view
+            self?.mountedTerminalView() ?? LockableTerminalView(frame: .zero)
         }
     }
 
@@ -273,7 +269,7 @@ final class TerminalTab: ObservableObject, Identifiable {
               scheme == "http" || scheme == "https",
               url.host?.isEmpty == false
         else { return false }
-        UIApplication.shared.open(url)
+        openInSystem(url)
         return true
     }
 
@@ -363,13 +359,8 @@ final class TerminalTab: ObservableObject, Identifiable {
         let now = Date()
         animatesRetitle = now.timeIntervalSince(lastRetitle) >= 1
         lastRetitle = now
-        guard animatesRetitle else {
-            objectWillChange.send()
-            return
-        }
-        withAnimation(DS.Motion.smooth) {
-            objectWillChange.send()
-        }
+        objectWillChange.send()
+        retitles.send(animatesRetitle)
     }
 
     var displayTitle: String {
@@ -397,8 +388,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     }
 
     var reportedTitle: String {
-        let raw = terminal.title.isEmpty ? store.inferredTitle : terminal.title
-        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        [terminal.title, store.inferredTitle].first(where: OneLineText.hasVisibleText)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     var hasLiveSession: Bool {
@@ -408,7 +399,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     private func applyScrollBehavior(_ behavior: TerminalScrollBehavior) {
         guard terminal.configuration.scrollBehavior != behavior else { return }
         terminal.configuration.scrollBehavior = behavior
-        terminal.attachedPlatformView?.configuration.scrollBehavior = behavior
+        terminalView?.configuration.scrollBehavior = behavior
     }
 
     private static func resizeThrottle(isShellInForeground: Bool) -> Double {
@@ -430,13 +421,11 @@ final class TerminalTab: ObservableObject, Identifiable {
         return store.isHeldElsewhere
     }
 
-    @Published private(set) var previewImage: UIImage?
+    @Published private(set) var previewImage: PlatformImage?
 
-    /// Captures only while visible; a paused surface's `snapshotImage()` returns an empty image, not `nil`.
+    /// Captures only while visible: a paused surface's picture is empty, not `nil`.
     func capturePreview() {
-        guard terminal.isSurfaceVisible,
-              let image = terminal.attachedPlatformView?.snapshotImage()
-        else { return }
+        guard terminal.isSurfaceVisible, let image = terminalView?.picture() else { return }
         previewImage = image
     }
 
@@ -445,18 +434,16 @@ final class TerminalTab: ObservableObject, Identifiable {
         // An off-screen surface draws no new picture, so its card falls back to text. The engine clears on its own
         // thread and reports nothing for such a surface: only a short wait gets the text after the clear.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, !terminal.isSurfaceVisible || terminal.attachedPlatformView?.window == nil else { return }
+            guard let self, !terminal.isSurfaceVisible || terminalView?.window == nil else { return }
             previewImage = nil
         }
     }
 
     func pasteDroppedFile(_ file: DroppedFile) async {
-        var view = terminal.attachedPlatformView as? LockableTerminalView
-        for _ in 0 ..< 20 where view == nil {
+        for _ in 0 ..< 20 where terminalView == nil {
             try? await Task.sleep(nanoseconds: 50_000_000)
-            view = terminal.attachedPlatformView as? LockableTerminalView
         }
-        guard let view else {
+        guard let view = terminalView else {
             AppLog.warning(.drop, "dropped file not pasted: the tab has no surface")
             return
         }
@@ -510,6 +497,76 @@ final class TerminalTab: ObservableObject, Identifiable {
         } else {
             DaemonSessionDirectory.shared.refresh()
         }
+    }
+}
+
+extension TerminalTab {
+    /// The tab's terminal view, made and connected the first time it is asked for.
+    func mountedTerminalView() -> LockableTerminalView {
+        if let terminalView {
+            return terminalView
+        }
+        let view = LockableTerminalView(frame: .zero)
+        terminalView = view
+        view.awaitConnection = { [weak self] in
+            await self?.store.waitUntilConnected() ?? false
+        }
+        view.terminalColumns = { [weak self] in
+            self?.store.viewportColumns
+        }
+        view.isInteractionLocked = isLocked
+        view.isSoftwareKeyboardLocked = isKeyboardLocked
+        view.onLockedTouch = { [weak self] in
+            self?.lockedTouches.send()
+        }
+        view.onFind = { [weak self] needle in
+            self?.search.present(needle: needle)
+        }
+        view.onDroppedPaths = { [weak self] paths in
+            guard let self else { return }
+            attributes.noteDropped(paths: paths, isRemote: remoteHostID != nil)
+        }
+        if let hostID = remoteHostID {
+            view.uploadDroppedFiles = { [weak self] files in
+                guard let self else { return files.map { _ in nil } }
+                return await store.uploadDroppedFiles(files, to: .remote(hostID: hostID))
+            }
+        }
+        view.delegate = terminal
+        view.controller = terminal.controller
+        view.configuration = terminal.configuration
+        terminal.$isSurfaceVisible
+            .removeDuplicates()
+            .sink { [weak view] in view?.setSurfaceVisible($0) }
+            .store(in: &viewObservations)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            terminal.$inputAccessoryItems
+                .map { $0 ?? TerminalInputAccessoryItem.defaultItems }
+                .removeDuplicates()
+                .sink { [weak view] in view?.inputAccessoryItems = $0 }
+                .store(in: &viewObservations)
+        #endif
+        return view
+    }
+
+    /// Makes the terminal the first responder now; false when its view is in no window.
+    @discardableResult
+    func focusTerminal() -> Bool {
+        guard let terminalView, let window = terminalView.window else { return false }
+        #if os(macOS)
+            return window.makeFirstResponder(terminalView)
+        #else
+            return hasTerminalFocus || terminalView.becomeFirstResponder()
+        #endif
+    }
+
+    var hasTerminalFocus: Bool {
+        #if os(macOS)
+            guard let terminalView else { return false }
+            return terminalView.window?.firstResponder === terminalView
+        #else
+            return terminalView?.isFirstResponder ?? false
+        #endif
     }
 }
 
