@@ -94,8 +94,14 @@ final class AlertViewController: NSViewController {
         present(over: window.map(Self.front)?.contentView)
     }
 
-    /// Over the content of a popover, which a card in the window it hangs from would be behind.
-    func present(over host: NSView?) {
+    /// Over the page in a popover, which a card in the window it hangs from would be behind. The page grows to the card.
+    func present(over page: NSViewController) {
+        present(over: page.view)
+        let card = view.subviews.first?.frame.height ?? 0
+        page.preferredContentSize.height = max(page.preferredContentSize.height, card + 2 * DS.Padding.l)
+    }
+
+    private func present(over host: NSView?) {
         guard stage == .ready else { return }
         guard let host, let window = host.window else {
             AppLog.warning(.app, "an alert was not presented: no window to show it in")
