@@ -80,6 +80,8 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
         let isBesideTabStrip = layout.placement == .topStrip && point.y < layout.tabBar.maxY
         guard SidebarDividerRules.accepts(distance: distance, isBesideTabStrip: isBesideTabStrip) else { return false }
         guard distance > 0, let pane = pane() else { return true }
+        // The room past the line is for a finger. A mouse hits the line itself, and selects text from the first column on.
+        guard touch.type != .indirectPointer else { return false }
         // Anything inside the terminal view is one of the handles of a selection.
         if let hit = touch.view, hit !== pane.terminal, hit.isDescendant(of: pane.terminal) {
             return false
