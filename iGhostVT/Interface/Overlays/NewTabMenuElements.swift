@@ -8,98 +8,100 @@ import UIKit
 /// UIKit new-tab menu elements built on open for iOS `+` buttons and Mac File ▸ New Tab on Device.
 @MainActor
 enum NewTabMenuElements {
-    #if !targetEnvironment(macCatalyst)
-        private static let refreshWait: TimeInterval = 1.5
-        private static let firstAnswerWait: TimeInterval = 6
-        private static let answerPoll: UInt64 = 200_000_000
+    private static let refreshWait: TimeInterval = 1.5
+    private static let firstAnswerWait: TimeInterval = 6
+    private static let answerPoll: UInt64 = 200_000_000
 
-        static func deferred(tabManager: TabManager, onOpen: @escaping () -> Void) -> UIMenuElement {
-            UIDeferredMenuElement.uncached { [weak tabManager] completion in
-                // Complete synchronously so the top-level menu opens without its own Loading… row.
-                MainActor.assumeIsolated {
-                    NewTabDirectoryChoices.askRemoteDevices()
-                    guard let tabManager else {
-                        completion([])
-                        return
-                    }
-                    completion(elements(tabManager: tabManager, onOpen: onOpen))
+    static func deferred(tabManager: TabManager, onOpen: @escaping () -> Void) -> UIMenuElement {
+        UIDeferredMenuElement.uncached { [weak tabManager] completion in
+            // Complete synchronously so the top-level menu opens without its own Loading… row.
+            MainActor.assumeIsolated {
+                NewTabDirectoryChoices.askRemoteDevices()
+                guard let tabManager else {
+                    completion([])
+                    return
                 }
+                completion(elements(tabManager: tabManager, onOpen: onOpen))
             }
         }
+    }
 
-        private static func awaitAnswer(fromHostID hostID: String) async {
-            let catalog = RemoteSessionCatalog.shared
-            let since = Date(timeIntervalSinceNow: -NewTabDirectoryChoices.answerFreshness)
-            let hasList = if case .listed = catalog.listing(of: hostID) { true } else { false }
-            let deadline = Date(timeIntervalSinceNow: hasList ? refreshWait : firstAnswerWait)
-            if RemoteHostDirectory.shared.reachablePaired.contains(where: { $0.id == hostID }) {
-                Task { @MainActor in
-                    await catalog.refresh(hostID: hostID, freshness: NewTabDirectoryChoices.answerFreshness)
-                }
-            }
-            while Date() < deadline, !catalog.hasSettled(hostID, since: since) {
-                try? await Task.sleep(nanoseconds: answerPoll)
+    private static func awaitAnswer(fromHostID hostID: String) async {
+        let catalog = RemoteSessionCatalog.shared
+        let since = Date(timeIntervalSinceNow: -NewTabDirectoryChoices.answerFreshness)
+        let hasList = if case .listed = catalog.listing(of: hostID) {
+            true
+        } else {
+            false
+        }
+        let deadline = Date(timeIntervalSinceNow: hasList ? refreshWait : firstAnswerWait)
+        if RemoteHostDirectory.shared.reachablePaired.contains(where: { $0.id == hostID }) {
+            Task { @MainActor in
+                await catalog.refresh(hostID: hostID, freshness: NewTabDirectoryChoices.answerFreshness)
             }
         }
+        while Date() < deadline, !catalog.hasSettled(hostID, since: since) {
+            try? await Task.sleep(nanoseconds: answerPoll)
+        }
+    }
 
-        static func elements(tabManager: TabManager, onOpen: @escaping () -> Void) -> [UIMenuElement] {
-            let choices = NewTabDirectoryChoices(tabManager: tabManager)
-            func row(_ title: String, _ systemImage: String, _ origin: TabManager.Origin) -> UIAction {
-                UIAction(title: title, image: UIImage(systemName: systemImage)) { [weak tabManager] _ in
-                    tabManager?.newTab(origin)
-                    onOpen()
-                }
+    static func elements(tabManager: TabManager, onOpen: @escaping () -> Void) -> [UIMenuElement] {
+        let choices = NewTabDirectoryChoices(tabManager: tabManager)
+        func row(_ title: String, _ systemImage: String, _ origin: TabManager.Origin) -> UIAction {
+            UIAction(title: title, image: UIImage(systemName: systemImage)) { [weak tabManager] _ in
+                tabManager?.newTab(origin)
+                onOpen()
             }
-            var elements: [UIMenuElement] = []
-            if !AppEdition.isRemoteOnly {
-                elements.append(UIMenu(title: "", options: .displayInline, children: [
-                    row(
-                        String(
-                            localized: "Home (directory)",
-                            comment: "Menu item: opens a terminal in the home directory; the English text is “Home”",
-                        ),
-                        "house",
-                        .home,
+        }
+        var elements: [UIMenuElement] = []
+        if !AppEdition.isRemoteOnly {
+            elements.append(UIMenu(title: "", options: .displayInline, children: [
+                row(
+                    String(
+                        localized: "Home (directory)",
+                        comment: "Menu item: opens a terminal in the home directory; the English text is “Home”",
                     ),
-                ]))
-            }
-            if !choices.openTabs.isEmpty {
-                elements.append(UIMenu(
-                    title: String(localized: "Open Tabs"),
-                    options: .displayInline,
-                    children: choices.openTabs.map { row($0.directory.label, "macwindow", .session($0.sessionID)) },
-                ))
-            }
-            if !choices.recents.isEmpty {
-                elements.append(UIMenu(
-                    title: String(localized: "Recent"),
-                    options: .displayInline,
-                    children: choices.recents.map { row($0.name, "clock", .directory($0)) },
-                ))
-            }
-            let hosts = remoteHostElements(
-                hosts: choices.remoteHosts,
-                isOpenHere: { host, session in
-                    tabManager.hasOpenRemoteSession(session, on: host)
-                },
-                openFresh: { [weak tabManager] hostID, directory in
-                    tabManager?.newTab(.remote(hostID: hostID, directory: directory))
-                    onOpen()
-                },
-                attach: { [weak tabManager] hostID, sessionID in
-                    tabManager?.openRemoteTab(attachingTo: sessionID, hostID: hostID)
-                    onOpen()
-                },
-            )
-            if AppEdition.isRemoteOnly, hosts.count == 1, let host = hosts.first as? UIMenu {
-                elements.append(UIMenu(title: host.title, options: .displayInline, children: host.children))
-            } else if !hosts.isEmpty {
-                let title = AppEdition.isRemoteOnly ? "" : String(localized: "Other Devices")
-                elements.append(UIMenu(title: title, options: .displayInline, children: hosts))
-            }
-            return elements
+                    "house",
+                    .home,
+                ),
+            ]))
         }
-    #endif
+        if !choices.openTabs.isEmpty {
+            elements.append(UIMenu(
+                title: String(localized: "Open Tabs"),
+                options: .displayInline,
+                children: choices.openTabs.map { row($0.directory.label, "macwindow", .session($0.sessionID)) },
+            ))
+        }
+        if !choices.recents.isEmpty {
+            elements.append(UIMenu(
+                title: String(localized: "Recent"),
+                options: .displayInline,
+                children: choices.recents.map { row($0.name, "clock", .directory($0)) },
+            ))
+        }
+        let hosts = remoteHostElements(
+            hosts: choices.remoteHosts,
+            isOpenHere: { host, session in
+                tabManager.hasOpenRemoteSession(session, on: host)
+            },
+            openFresh: { [weak tabManager] hostID, directory in
+                tabManager?.newTab(.remote(hostID: hostID, directory: directory))
+                onOpen()
+            },
+            attach: { [weak tabManager] hostID, sessionID in
+                tabManager?.openRemoteTab(attachingTo: sessionID, hostID: hostID)
+                onOpen()
+            },
+        )
+        if AppEdition.isRemoteOnly, hosts.count == 1, let host = hosts.first as? UIMenu {
+            elements.append(UIMenu(title: host.title, options: .displayInline, children: host.children))
+        } else if !hosts.isEmpty {
+            let title = AppEdition.isRemoteOnly ? "" : String(localized: "Other Devices")
+            elements.append(UIMenu(title: title, options: .displayInline, children: hosts))
+        }
+        return elements
+    }
 
     static func remoteHostElements(
         hosts: [PairedRemoteHost],
@@ -115,7 +117,7 @@ enum NewTabMenuElements {
                 let action = UIAction(
                     title: host.displayName,
                     image: UIImage(systemName: "network"),
-                    attributes: .disabled
+                    attributes: .disabled,
                 ) { _ in }
                 if #available(iOS 16.0, *) {
                     action.subtitle = unavailable

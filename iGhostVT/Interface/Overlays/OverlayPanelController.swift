@@ -3,10 +3,9 @@
 //  iGhostVT
 //
 
-import SwiftUI
 import UIKit
 
-/// Hosts a SwiftUI overlay using `.overFullScreen` + `.crossDissolve` so underlying views never relayout or flash.
+/// Covers the window using `.overFullScreen` + `.crossDissolve` so underlying views never relayout or flash.
 class OverlayPanelController: UIViewController {
     init() {
         super.init(nibName: nil, bundle: nil)
@@ -29,24 +28,15 @@ class OverlayPanelController: UIViewController {
         true
     }
 
-    func install(_ pane: some View) {
-        let host = UIHostingController(rootView: pane.interfaceTextSize().interfaceAccent().interfaceAppearance())
-        host.view.backgroundColor = .clear
-        addChild(host)
-        view.addSubview(host.view)
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
-        host.didMove(toParent: self)
-    }
+    /// UIKit kept refusing for two seconds: nobody will see this.
+    func presentationDidFail() {}
+
+    private var refusals = 0
 
     /// Presents on the window's front-most context, waiting on in-flight transitions so UIKit doesn't drop it.
     func present(in window: UIWindow?) {
-        guard wantsPresentation, var presenter = window?.rootViewController else { return }
+        // A try can be taken late. The next one would find this very alert in front, and dismiss it to make room.
+        guard wantsPresentation, presentingViewController == nil, var presenter = window?.rootViewController else { return }
         while let presented = presenter.presentedViewController {
             guard !presented.isBeingDismissed else {
                 if let coordinator = presented.transitionCoordinator {
@@ -59,6 +49,13 @@ class OverlayPanelController: UIViewController {
             }
             // Never stack alerts: dismiss the active one first so its unanswered handler runs.
             if self is AlertViewController, presented is AlertViewController {
+                // UIKit drops a dismissal while that one is still coming up.
+                if presented.isBeingPresented, let coordinator = presented.transitionCoordinator {
+                    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                        self?.present(in: window)
+                    }
+                    return
+                }
                 presented.dismiss(animated: true) { [weak self] in
                     self?.present(in: window)
                 }
@@ -73,5 +70,12 @@ class OverlayPanelController: UIViewController {
             return
         }
         presenter.present(self, animated: true)
+        // UIKit refuses without a word: a menu still closing, a window that has yet to come up.
+        guard presentingViewController == nil else { return }
+        refusals += 1
+        guard refusals < 20 else { return presentationDidFail() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.present(in: window)
+        }
     }
 }

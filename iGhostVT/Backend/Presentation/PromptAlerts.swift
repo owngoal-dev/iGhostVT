@@ -91,7 +91,7 @@ enum PromptAlerts {
         }
     }
 
-    // Slice before flattening because pasted text can be large on the main thread.
+    /// Slice before flattening because pasted text can be large on the main thread.
     private static func preview(of contents: String) -> String {
         let limit = 120
         let head = contents.prefix(limit + 1)

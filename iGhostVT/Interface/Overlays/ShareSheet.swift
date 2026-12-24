@@ -7,7 +7,7 @@ import UIKit
 
 @MainActor
 enum ShareSheet {
-    /// Delays past SwiftUI menu dismissal so UIKit does not present into a dismissing menu.
+    /// Waits out the menu it was picked from: UIKit does not present into one that is closing.
     static func present(_ url: URL, in window: UIWindow?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             presentNow(url, in: window)
