@@ -78,7 +78,7 @@ final class PairingCodePopover: SetupPopover {
                 symbol: "lock.iphone",
                 title: String(localized: "Pair New Device (title)"),
                 message: String(localized: "Enter this code on the other device."),
-                content: [Self.digitBox(around: digits(code)), status],
+                content: [Self.digitBox(around: digits(code)), status]
             )
         case .expired:
             showPage(
@@ -86,7 +86,7 @@ final class PairingCodePopover: SetupPopover {
                 tint: .secondaryLabelColor,
                 title: String(localized: "Code Expired"),
                 message: String(localized: "A code lasts two minutes and three tries."),
-                button: .push("Get a New Code") { [weak self] in self?.renew() },
+                button: .push("Get a New Code") { [weak self] in self?.renew() }
             )
         }
     }
@@ -113,17 +113,17 @@ final class PairingCodePopover: SetupPopover {
         let remaining = String.localizedStringWithFormat(
             NSLocalizedString("Expires in %lld:%02lld", comment: "Time left on a pairing code, minutes:seconds"),
             seconds / 60,
-            seconds % 60,
+            seconds % 60
         )
         guard let last = model.status.failedAttempts.last else { return remaining }
         let wrong = String.localizedStringWithFormat(
             NSLocalizedString(
                 "Wrong code from %1$@ (%2$lld of %3$lld tries)",
-                comment: "A failed pairing try; %1$@ is the network address, then tries used and allowed",
+                comment: "A failed pairing try; %1$@ is the network address, then tries used and allowed"
             ),
             last.address,
             model.status.failedAttempts.count,
-            RemoteAccess.pairingAttemptLimit,
+            RemoteAccess.pairingAttemptLimit
         )
         return wrong + "\n" + remaining
     }

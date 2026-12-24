@@ -19,7 +19,7 @@ final class AuthorizedDevicesSheet: DeviceSheet {
         self.model = model
         super.init(
             title: "Authorized Devices",
-            list: DeviceListView(allowsMultipleSelection: false) { AuthorizedDeviceCell() },
+            list: DeviceListView(allowsMultipleSelection: false) { AuthorizedDeviceCell() }
         )
     }
 

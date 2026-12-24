@@ -46,7 +46,7 @@ final class GeneralPane: NSViewController {
         """)
         let keepAliveNote = SettingsNote(verbatim: "")
         // Remote access keeps sessions running, whatever was chosen; the choice comes back once it is off.
-        let update = { (isHeld: Bool) in
+        let update: @MainActor (Bool) -> Void = { isHeld in
             keepAlive.isOn = SessionKeepAlive.isEnabled
             keepAlive.isEnabled = !isHeld
             keepAliveNote.stringValue = SessionKeepAlive.note(heldByRemoteAccess: isHeld)
@@ -57,7 +57,7 @@ final class GeneralPane: NSViewController {
         let row = SettingsRow(
             "Sessions",
             control: opensNewSession,
-            details: [launchNote, keepAlive, keepAliveNote],
+            details: [launchNote, keepAlive, keepAliveNote]
         )
         row.details.setCustomSpacing(DS.Padding.l, after: launchNote)
         return row
@@ -131,7 +131,7 @@ private final class ShellPicker {
     private(set) lazy var menuButton = SettingsPopUpButton(
         width: 262,
         label: String(localized: "Default Shell"),
-        items: { [weak self] in self?.menuItems() ?? [] },
+        items: { [weak self] in self?.menuItems() ?? [] }
     )
     let customField = LiteralTextField(placeholder: String(localized: "Custom Path"), width: 231)
 

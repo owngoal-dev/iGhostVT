@@ -152,7 +152,7 @@ final class DeviceListView: NSScrollView, NSTableViewDataSource, NSTableViewDele
             // A device that has just been paired changes groups, and keeps its selection.
             table.selectRowIndexes(
                 IndexSet(rows.indices.filter { selected.contains(rows[$0].id) }),
-                byExtendingSelection: false,
+                byExtendingSelection: false
             )
             isRestoringSelection = false
         }
@@ -317,7 +317,7 @@ class DeviceCell: NSTableCellView {
         style.lineBreakMode = .byTruncatingTail
         text.addAttributes(
             [.font: DS.font(.body), .paragraphStyle: style],
-            range: NSRange(location: 0, length: text.length),
+            range: NSRange(location: 0, length: text.length)
         )
         nameLabel.attributedStringValue = text
     }

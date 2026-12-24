@@ -53,7 +53,7 @@ enum SystemShortcuts {
             Int32,
             UnsafeMutablePointer<UInt16>,
             UnsafeMutablePointer<UInt16>,
-            UnsafeMutablePointer<UInt32>,
+            UnsafeMutablePointer<UInt32>
         ) -> Int32
         // In no header.
         let everyImage = UnsafeMutableRawPointer(bitPattern: -2)
@@ -91,7 +91,7 @@ enum SystemShortcuts {
                 EventHotKeyID(signature: 0x6947_5654, id: 1),
                 GetApplicationEventTarget(),
                 OptionBits(kEventHotKeyExclusive),
-                &hotKey,
+                &hotKey
             )
             if let hotKey {
                 UnregisterEventHotKey(hotKey)
@@ -102,10 +102,18 @@ enum SystemShortcuts {
 
     private static func carbonModifiers(_ modifiers: KeyChord.Modifiers) -> UInt32 {
         var flags = 0
-        if modifiers.contains(.command) { flags |= cmdKey }
-        if modifiers.contains(.shift) { flags |= shiftKey }
-        if modifiers.contains(.option) { flags |= optionKey }
-        if modifiers.contains(.control) { flags |= controlKey }
+        if modifiers.contains(.command) {
+            flags |= cmdKey
+        }
+        if modifiers.contains(.shift) {
+            flags |= shiftKey
+        }
+        if modifiers.contains(.option) {
+            flags |= optionKey
+        }
+        if modifiers.contains(.control) {
+            flags |= controlKey
+        }
         return UInt32(flags)
     }
 
@@ -134,7 +142,7 @@ enum SystemShortcuts {
                     &deadKeys,
                     characters.count,
                     &length,
-                    &characters,
+                    &characters
                 )
                 guard status == noErr, length > 0 else { continue }
                 let key = String(utf16CodeUnits: characters, count: length).lowercased()

@@ -110,7 +110,7 @@ final class UpdatePhaseView: NSStackView {
         guard let explanation = look.explanation else { return }
         AlertViewController(
             content: AlertContent(title: explanation.title, message: explanation.message),
-            actions: [AlertAction("Done", kind: .highlighted)],
+            actions: [AlertAction("Done", kind: .highlighted)]
         ).present(in: window)
     }
 
@@ -124,25 +124,25 @@ final class UpdatePhaseView: NSStackView {
             Look(
                 symbol: "checkmark.circle",
                 text: String(localized: "Up to date"),
-                toolTip: String(localized: "iGhostVT \(version) is the latest version."),
+                toolTip: String(localized: "iGhostVT \(version) is the latest version.")
             )
         case let .available(version):
             Look(
                 symbol: "arrow.down.circle",
                 text: String(localized: "\(version) available"),
-                tint: .controlAccentColor,
+                tint: .controlAccentColor
             )
         case let .unsupported(message):
             Look(
                 symbol: "info.circle",
                 text: String(localized: "Can’t update from here"),
-                explanation: explanation(String(localized: "Updates Not Available"), message),
+                explanation: explanation(String(localized: "Updates Not Available"), message)
             )
         case let .downloading(version, fraction):
             Look(
                 text: fraction.formatted(.percent.precision(.fractionLength(0))),
                 fraction: min(max(fraction, 0), 1),
-                spoken: String(localized: "Downloading iGhostVT \(version)"),
+                spoken: String(localized: "Downloading iGhostVT \(version)")
             )
         case .verifying:
             Look(text: String(localized: "Verifying…"), spins: true)
@@ -154,7 +154,7 @@ final class UpdatePhaseView: NSStackView {
             Look(
                 symbol: "checkmark.circle.fill",
                 text: String(localized: "Updated to \(version)"),
-                iconTint: .systemGreen,
+                iconTint: .systemGreen
             )
         case let .unconfirmed(version, keepsSessions):
             Look(
@@ -164,15 +164,15 @@ final class UpdatePhaseView: NSStackView {
                     String(localized: "Update Sent"),
                     keepsSessions
                         ? String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
-                        : String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
-                ),
+                        : String(localized: "\(hostName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back.")
+                )
             )
         case let .failed(message):
             Look(
                 symbol: "exclamationmark.triangle.fill",
                 text: String(localized: "Failed"),
                 tint: .systemRed,
-                explanation: explanation(String(localized: "Unable to Install the Update"), message),
+                explanation: explanation(String(localized: "Unable to Install the Update"), message)
             )
         }
     }

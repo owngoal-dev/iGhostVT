@@ -16,7 +16,7 @@ final class AdvancedPane: NSViewController {
             SettingsRow("File Transfer", control: checkbox(
                 "ZMODEM File Transfer",
                 key: ZmodemSetting.key,
-                isOn: ZmodemSetting.isEnabled,
+                isOn: ZmodemSetting.isEnabled
             )),
             SettingsForm.separator(),
             mcpRow(),
@@ -24,14 +24,14 @@ final class AdvancedPane: NSViewController {
             SettingsRow("Experimental Features", control: checkbox(
                 "Smooth Scrolling",
                 key: SmoothScrolling.key,
-                isOn: SmoothScrolling.isEnabled,
+                isOn: SmoothScrolling.isEnabled
             ), details: [SettingsNote(verbatim: SmoothScrolling.note)]),
             SettingsForm.separator(),
             SettingsRow("Debugging", control: checkbox(
                 "Detailed Terminal Log",
                 key: DetailedTerminalLog.key,
                 isOn: UserDefaults.standard.bool(forKey: DetailedTerminalLog.key),
-                onChange: DetailedTerminalLog.apply,
+                onChange: DetailedTerminalLog.apply
             )),
             SettingsForm.separator(),
             logsRow(),
@@ -53,7 +53,7 @@ final class AdvancedPane: NSViewController {
         _ title: String.LocalizationValue,
         key: String,
         isOn: Bool,
-        onChange: @escaping (Bool) -> Void = { _ in },
+        onChange: @escaping (Bool) -> Void = { _ in }
     ) -> NSView {
         let checkbox = SettingsButton.checkbox(title) { isOn in
             UserDefaults.standard.set(isOn, forKey: key)
@@ -79,7 +79,7 @@ final class AdvancedPane: NSViewController {
             "MCP",
             control: SettingsRow.inline(checkbox, details),
             baseline: checkbox,
-            details: [SettingsNote(verbatim: MCPServerModel.note)],
+            details: [SettingsNote(verbatim: MCPServerModel.note)]
         )
     }
 

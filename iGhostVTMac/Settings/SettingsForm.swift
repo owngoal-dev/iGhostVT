@@ -51,7 +51,7 @@ final class SettingsRow: NSView {
         width: CGFloat = SettingsForm.width,
         control: NSView,
         baseline: NSView? = nil,
-        details views: [NSView] = [],
+        details views: [NSView] = []
     ) {
         details = NSStackView(views: views)
         super.init(frame: .zero)

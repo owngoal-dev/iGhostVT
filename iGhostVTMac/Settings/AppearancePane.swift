@@ -55,7 +55,7 @@ final class AppearancePane: NSViewController {
         in range: ClosedRange<Int>,
         read: @escaping @Sendable () -> Int,
         format: @escaping (Int) -> String,
-        details: [NSView] = [],
+        details: [NSView] = []
     ) -> NSView {
         let value = StyledLabel(.body)
         value.alignment = .right
@@ -65,7 +65,7 @@ final class AppearancePane: NSViewController {
         stepper.increment = 1
         stepper.valueWraps = false
         stepper.setAccessibilityLabel(String(localized: title))
-        let show = { (size: Int) in
+        let show: @MainActor (Int) -> Void = { size in
             value.stringValue = format(size)
             stepper.integerValue = size
             stepper.setAccessibilityValueDescription(format(size))

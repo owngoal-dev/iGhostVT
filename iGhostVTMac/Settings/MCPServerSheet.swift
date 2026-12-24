@@ -51,7 +51,7 @@ final class MCPServerSheet: NSViewController {
                 labelWidth: Self.labelWidth,
                 width: width,
                 control: addresses,
-                baseline: addresses.arrangedSubviews.first,
+                baseline: addresses.arrangedSubviews.first
             ),
             SettingsRow("Authorized Apps", labelWidth: Self.labelWidth, width: width, control: clients, details: [
                 SettingsNote("Forgotten apps must be approved again."),

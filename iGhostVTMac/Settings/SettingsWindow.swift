@@ -97,7 +97,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
             contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 1),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
-            defer: true,
+            defer: true
         )
         super.init(window: window)
         window.isReleasedWhenClosed = false
@@ -166,7 +166,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         window.setFrame(
             frame,
             display: true,
-            animate: window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            animate: window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         )
     }
 
@@ -201,7 +201,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
     func toolbar(
         _: NSToolbar,
         itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar _: Bool,
+        willBeInsertedIntoToolbar _: Bool
     ) -> NSToolbarItem? {
         guard let pane = SettingsPane(rawValue: identifier.rawValue) else { return nil }
         let item = NSToolbarItem(itemIdentifier: identifier)
@@ -260,7 +260,7 @@ private final class SettingsContainer: NSViewController {
         frameChanges = NotificationCenter.default.addObserver(
             forName: NSView.frameDidChangeNotification,
             object: child.view,
-            queue: nil,
+            queue: nil
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.onHeightChange() }
         }
