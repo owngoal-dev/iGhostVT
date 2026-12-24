@@ -81,10 +81,17 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
     private var isInKeyDown = false
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown, window?.firstResponder === self, takeAppShortcut(event) {
+        guard event.type == .keyDown, window?.firstResponder === self else {
+            return super.performKeyEquivalent(with: event)
+        }
+        if MainMenu.isKeyOfStandardItemThatIsOff(event) {
+            // For the program in the terminal, then.
+            if !super.performKeyEquivalent(with: event) {
+                keyDown(with: event)
+            }
             return true
         }
-        return super.performKeyEquivalent(with: event)
+        return takeAppShortcut(event) || super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {

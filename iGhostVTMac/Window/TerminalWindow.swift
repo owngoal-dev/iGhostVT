@@ -9,7 +9,6 @@ import Combine
 final class TerminalWindow: NSWindow {
     private static let preferredSize = NSSize(width: 908, height: 600)
     private static let minimumSize = NSSize(width: 477, height: 323)
-    private static let buttonHeight: CGFloat = 16
 
     private let interface: WindowInterfaceState
     private let focus: FocusKeeper
@@ -57,9 +56,9 @@ final class TerminalWindow: NSWindow {
     /// In the middle of the tab strip. A full-screen window has them in the menu bar's own band.
     func placeButtons() {
         guard !styleMask.contains(.fullScreen) else { return }
-        let topInset = (TabStripView.height - Self.buttonHeight) / 2
         for button in windowButtons {
             guard let bar = button.superview else { continue }
+            let topInset = (TabStripView.height - button.frame.height) / 2
             let origin = NSPoint(
                 x: button.frame.minX,
                 y: bar.isFlipped ? topInset : bar.bounds.height - topInset - button.frame.height,

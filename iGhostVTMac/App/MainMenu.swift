@@ -11,6 +11,8 @@ enum MainMenu {
     private typealias R = AppCommandResponder
 
     private static var commands: [(item: NSMenuItem, shortcut: KeyShortcut)] = []
+    /// Copy, Quit and the like, whose keys nobody can change.
+    private static var standardItems: [KeyChord: NSMenuItem] = [:]
     private static let devices = RemoteDevicesMenu()
 
     static func install() {
@@ -19,7 +21,8 @@ enum MainMenu {
         for submenu in [appMenu(), fileMenu(), editMenu(), viewMenu(), windowMenu(), helpMenu()] {
             menu.addItem(holding(submenu))
         }
-        KeyShortcuts.systemChords = systemChords(in: menu)
+        standardItems = itemsWithKeys(in: menu)
+        KeyShortcuts.systemChords = standardItems.mapValues(\.title)
         updateShortcuts()
         NSApp.mainMenu = menu
     }
@@ -53,17 +56,26 @@ enum MainMenu {
         return true
     }
 
-    private static func systemChords(in menu: NSMenu) -> [KeyChord: String] {
-        var chords: [KeyChord: String] = [:]
+    /// Whether `event` is the key of a standard item that is off, as Copy is with nothing selected. The menu would take
+    /// it all the same.
+    static func isKeyOfStandardItemThatIsOff(_ event: NSEvent) -> Bool {
+        guard let key = event.characters(byApplyingModifiers: .command) else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard let item = standardItems[KeyChord(keyEquivalent: key, modifiers).normalized] else { return false }
+        item.menu?.update()
+        return !item.isEnabled
+    }
+
+    private static func itemsWithKeys(in menu: NSMenu) -> [KeyChord: NSMenuItem] {
+        var items: [KeyChord: NSMenuItem] = [:]
         for item in menu.items {
             if let submenu = item.submenu {
-                chords.merge(systemChords(in: submenu)) { first, _ in first }
+                items.merge(itemsWithKeys(in: submenu)) { first, _ in first }
             } else if !item.keyEquivalent.isEmpty {
-                let chord = KeyChord(keyEquivalent: item.keyEquivalent, item.keyEquivalentModifierMask)
-                chords[chord.normalized] = item.title
+                items[KeyChord(keyEquivalent: item.keyEquivalent, item.keyEquivalentModifierMask).normalized] = item
             }
         }
-        return chords
+        return items
     }
 
     // MARK: - The menus
