@@ -100,7 +100,7 @@ enum TabMenuModel {
                 }),
                 TabMenuItem(title: String(localized: "Copy as Image"), symbol: "photo.on.rectangle", content: .action {
                     guard let image = surfaceImage(of: tab) ?? textImage(of: tab) else { return }
-                    copyToPasteboard(image)
+                    copyImage(image)
                     CopiedIndicator.present(in: interface.window)
                 }),
                 TabMenuItem(title: String(localized: "Export Text…"), symbol: "square.and.arrow.up", content: .action {
@@ -110,7 +110,7 @@ enum TabMenuModel {
         )
     }
 
-    private static func copyToPasteboard(_ image: PlatformImage) {
+    private static func copyImage(_ image: PlatformImage) {
         #if os(macOS)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects([image])
