@@ -77,6 +77,7 @@ func overviewGridTests() {
     check(keyboard.newTabTop + 42 + 12, 240, "New Tab waits above the keyboard")
     check(keyboard.listBottomInset, many.listBottomInset + many.listBottom - 240, "and the last row scrolls above both")
     check(layout(rows: 3) { $0.listCover = 200 }.newTabTop, 186, "a few rows give way as well")
+    check(layout(rows: 3) { $0.listCover = 370 }.newTabTop, 56, "but never go over the header")
     let above = layout(rows: 30) { $0.listCover = 200; $0.safeBottom = 20 }
     check(above.newTabTop + 42 + 12, 220, "what covers the list is measured from the safe area")
 }
