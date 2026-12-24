@@ -29,6 +29,7 @@ final class MCPServerSheet: NSViewController {
     override func loadView() {
         let title = StyledLabel(.labelEmphasis)
         title.stringValue = String(localized: "MCP Server")
+        title.alignment = .natural
         let clients = StyledLabel(.body)
         let forget = SettingsButton.push("Forget All") { [model] in model.forgetClients() }
         let done = SettingsButton.push("Done") { [weak self] in self?.dismiss(nil) }

@@ -39,7 +39,7 @@ final class UpdatePhaseView: NSStackView {
         icon.symbolConfiguration = DS.symbolConfiguration(.detail)
         icon.setAccessibilityElement(false)
         label.font = .monospacedDigitSystemFont(ofSize: DS.font(.detail).pointSize, weight: .regular)
-        label.alignment = .right
+        label.alignment = .trailing
         setViews([spinner, icon, bar, label], in: .leading)
         spacing = 4
     }

@@ -13,6 +13,7 @@ final class ConfigurationPane: NSViewController {
     override func loadView() {
         let title = StyledLabel(.labelEmphasis)
         title.stringValue = String(localized: "Custom Configuration")
+        title.alignment = .natural
         let editor = SettingsTableFrame(CustomConfigurationEditor())
         editor.heightAnchor.constraint(equalToConstant: 85).isActive = true
         let file = SettingsTableFrame(rendered)
@@ -51,6 +52,9 @@ private final class CustomConfigurationEditor: NSScrollView, NSTextViewDelegate 
         editor.importsGraphics = false
         editor.allowsUndo = true
         editor.typesLiterally()
+        // The file reads from the left in every language.
+        editor.alignment = .left
+        editor.baseWritingDirection = .leftToRight
         editor.textColor = .labelColor
         // Config syntax, not copy: identical on every locale.
         editor.placeholder = "cursor-style = bar\nfont-thicken = false"
@@ -218,7 +222,12 @@ private final class RenderedConfigurationView: NSView {
             }
             text.append(Self.colored(line))
         }
-        text.addAttribute(.font, value: font, range: NSRange(location: 0, length: text.length))
+        let leading = NSMutableParagraphStyle()
+        leading.baseWritingDirection = .leftToRight
+        text.addAttributes(
+            [.font: font, .paragraphStyle: leading],
+            range: NSRange(location: 0, length: text.length),
+        )
         code.show(text)
 
         let margin = DS.Padding.m

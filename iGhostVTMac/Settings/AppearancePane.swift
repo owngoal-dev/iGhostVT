@@ -58,7 +58,7 @@ final class AppearancePane: NSViewController {
         details: [NSView] = [],
     ) -> NSView {
         let value = StyledLabel(.body)
-        value.alignment = .right
+        value.alignment = .trailing
         let stepper = ClosureStepper { UserDefaults.standard.set($0, forKey: key) }
         stepper.minValue = Double(range.lowerBound)
         stepper.maxValue = Double(range.upperBound)

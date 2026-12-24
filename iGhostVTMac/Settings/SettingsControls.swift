@@ -6,6 +6,18 @@
 import AppKit
 import Combine
 
+private extension NSControl {
+    /// A bezel has a few fixed heights and does not grow with its text.
+    func setFont(_ font: NSFont) {
+        if #available(macOS 26, *), font.pointSize > 20 {
+            controlSize = .extraLarge
+        } else {
+            controlSize = font.pointSize > 15 ? .large : .regular
+        }
+        self.font = font
+    }
+}
+
 /// A push button, a checkbox or a bare symbol that runs a closure, at the text size chosen in Settings.
 final class SettingsButton: NSButton {
     private let role: DS.TextRole
@@ -31,6 +43,7 @@ final class SettingsButton: NSButton {
         let button = SettingsButton(.body) { _ in handler() }
         button.bezelStyle = .rounded
         button.title = String(localized: title)
+        button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         return button
     }
@@ -100,7 +113,7 @@ final class SettingsButton: NSButton {
     }
 
     private func scale() {
-        font = DS.font(role)
+        setFont(DS.font(role))
         symbolConfiguration = DS.symbolConfiguration(role)
     }
 
@@ -136,8 +149,8 @@ final class SettingsPopUpButton: NSPopUpButton, NSMenuDelegate {
         menu?.delegate = self
         setAccessibilityLabel(label)
         widthAnchor.constraint(equalToConstant: width).isActive = true
-        textSize = DS.textSizeDidChange.sink { [weak self] in self?.font = DS.font(.body) }
-        font = DS.font(.body)
+        textSize = DS.textSizeDidChange.sink { [weak self] in self?.setFont(DS.font(.body)) }
+        setFont(DS.font(.body))
     }
 
     @available(*, unavailable)

@@ -12,6 +12,8 @@ final class KeyboardPane: NSViewController {
     private var rows: [ShortcutRow] = []
     private let warning = NSImageView()
     private let status = WrappingLabel(.detail)
+    private let statusSpace = NSLayoutGuide()
+    private lazy var statusHeight = statusSpace.heightAnchor.constraint(equalToConstant: 0)
     private var changes: Set<AnyCancellable> = []
 
     override func loadView() {
@@ -38,7 +40,6 @@ final class KeyboardPane: NSViewController {
 
         warning.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
         warning.contentTintColor = .systemYellow
-        warning.symbolConfiguration = DS.symbolConfiguration(.detail)
         warning.setAccessibilityElement(false)
         warning.setContentHuggingPriority(.required, for: .horizontal)
         let statusRow = NSStackView(views: [warning, status])
@@ -48,11 +49,13 @@ final class KeyboardPane: NSViewController {
         let restore = SettingsButton.push("Restore Defaults") { [recorder] in recorder.restoreDefaults() }
 
         let page = NSView()
+        page.addLayoutGuide(statusSpace)
         for view in [frame, statusRow, restore] {
             view.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(view)
         }
         let margin = SettingsForm.margin
+        statusHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             frame.topAnchor.constraint(equalTo: page.topAnchor, constant: margin),
             frame.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: margin),
@@ -66,10 +69,13 @@ final class KeyboardPane: NSViewController {
             statusRow.topAnchor.constraint(equalTo: restore.topAnchor),
             statusRow.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
             statusRow.trailingAnchor.constraint(equalTo: restore.leadingAnchor, constant: -DS.Padding.m),
-            // Two lines of status: the table keeps its height whatever it says.
-            page.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: DS.Padding.m + 28 + margin),
+            statusRow.bottomAnchor.constraint(lessThanOrEqualTo: page.bottomAnchor, constant: -margin),
+            statusHeight,
+            page.bottomAnchor.constraint(greaterThanOrEqualTo: statusSpace.bottomAnchor, constant: margin),
+            statusSpace.topAnchor.constraint(equalTo: restore.topAnchor),
         ])
         view = page
+        scale()
 
         recorder.onChange = { [weak self] in self?.update() }
         update()
@@ -81,15 +87,20 @@ final class KeyboardPane: NSViewController {
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [recorder] _ in recorder.refreshTakenKeys() }
             .store(in: &changes)
-        DS.textSizeDidChange.sink { [warning] in
-            warning.symbolConfiguration = DS.symbolConfiguration(.detail)
-        }.store(in: &changes)
+        DS.textSizeDidChange.sink { [weak self] in self?.scale() }.store(in: &changes)
+        scale()
     }
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
         changes = []
         recorder.stopRecording()
+    }
+
+    private func scale() {
+        warning.symbolConfiguration = DS.symbolConfiguration(.detail)
+        // Two lines: the table keeps its height whatever the status says.
+        statusHeight.constant = (2 * DS.font(.detail).boundingRectForFont.height).rounded(.up)
     }
 
     private func update() {
@@ -208,6 +219,8 @@ private final class ShortcutKeysButton: NSButton {
         target = self
         action = #selector(press)
         caption.alignment = .center
+        // Keys read ⌘1 in every language.
+        caption.baseWritingDirection = .leftToRight
         caption.setAccessibilityElement(false)
         caption.translatesAutoresizingMaskIntoConstraints = false
         addSubview(caption)

@@ -100,6 +100,8 @@ final class PairingCodePopover: SetupPopover {
         let label = StyledLabel(.code)
         label.font = .monospacedSystemFont(ofSize: 25, weight: .semibold)
         label.alignment = .center
+        // A right-to-left language would swap the two halves.
+        label.baseWritingDirection = .leftToRight
         label.stringValue = code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
         // Digit by digit.
         label.setAccessibilityValue(code.map(String.init).joined(separator: " "))

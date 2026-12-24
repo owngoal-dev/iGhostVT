@@ -85,6 +85,7 @@ private enum ThemePreviewImage {
             let prompt = NSAttributedString(string: "$_", attributes: [
                 .font: NSFont.monospacedSystemFont(ofSize: 7.5, weight: .bold),
                 .foregroundColor: foreground,
+                .writingDirection: [NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.override.rawValue],
             ])
             let promptSize = prompt.size()
             prompt.draw(at: CGPoint(

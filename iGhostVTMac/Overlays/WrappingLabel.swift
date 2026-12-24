@@ -16,6 +16,7 @@ class WrappingLabel: StyledLabel {
         lineBreakMode = .byWordWrapping
         cell?.truncatesLastVisibleLine = lines > 0
         maximumNumberOfLines = lines
+        alignment = .natural
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setContentHuggingPriority(.defaultLow, for: .horizontal)
     }
@@ -23,7 +24,7 @@ class WrappingLabel: StyledLabel {
     /// The height follows from the width, which is known only once the label has been placed.
     override func layout() {
         super.layout()
-        let width = bounds.width
+        let width = alignmentRect(forFrame: bounds).width
         guard width > 0, abs(preferredMaxLayoutWidth - width) > 0.5 else { return }
         preferredMaxLayoutWidth = width
         superview?.needsLayout = true

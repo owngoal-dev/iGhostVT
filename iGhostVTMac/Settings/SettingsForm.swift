@@ -104,7 +104,7 @@ final class SettingsRow: NSView {
     private static func label(_ text: String) -> WrappingLabel {
         let label = WrappingLabel(.body)
         label.stringValue = text
-        label.alignment = NSApp.userInterfaceLayoutDirection == .rightToLeft ? .left : .right
+        label.alignment = .trailing
         return label
     }
 
@@ -207,5 +207,28 @@ final class TopAlignedScrollView: NSScrollView {
         override var isFlipped: Bool {
             true
         }
+
+        /// A right-to-left language holds on to the right end of a page; the pages here fill the width or are code.
+        override func setFrameSize(_ size: NSSize) {
+            let left = frame.isEmpty ? 0 : bounds.minX
+            super.setFrameSize(size)
+            if bounds.minX != left {
+                scroll(to: NSPoint(x: left, y: bounds.minY))
+            }
+        }
+
+        override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+            var rect = super.constrainBoundsRect(proposed)
+            if documentRect.width <= rect.width {
+                rect.origin.x = 0
+            }
+            return rect
+        }
+    }
+}
+
+extension NSTextAlignment {
+    @MainActor static var trailing: Self {
+        NSApp.userInterfaceLayoutDirection == .rightToLeft ? .left : .right
     }
 }
