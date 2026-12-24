@@ -13,6 +13,11 @@ enum SwiftUIBridge {
         TabManager.animate = { motion, change in
             withAnimation(motion == .smooth ? DS.Motion.smooth : DS.Motion.structure, change)
         }
+        TabManager.willRemoveLastTabs = { tabs in
+            for tab in tabs where tab.hasTerminalFocus {
+                _ = tab.terminalView?.resignFirstResponder()
+            }
+        }
         KeyboardState.animate = { animated, change in
             // UIKit's private keyboard spring (curve 7).
             let spring = Animation.interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0)

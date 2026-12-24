@@ -91,19 +91,6 @@ struct RootView: View {
         .onChange(of: agent.status) { _ in refocus() }
         .onChange(of: tabManager.closeRequest != nil) { _ in refocus() }
         .onChange(of: tabManager.clipboardRequests.isEmpty) { _ in refocus() }
-        .onChange(of: theme.selection) { _ in
-            for tab in tabManager.tabs {
-                tab.terminal.controller.setTheme(
-                    GhosttyAppConfiguration.theme(custom: tab.customConfiguration),
-                )
-            }
-        }
-        // Published on willSet: apply what was sent, not what the store still holds.
-        .onReceive(KeyboardBarStore.shared.$entries) { entries in
-            for tab in tabManager.tabs {
-                KeyboardBarStore.apply(entries, to: tab.terminal)
-            }
-        }
         .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)
         .closeTabConfirmation(tabManager)
         .clipboardConfirmation(tabManager)
@@ -253,7 +240,7 @@ struct RootView: View {
     private func resignInactiveTerminals() {
         let active = tabManager.activeTabID
         for tab in tabManager.tabs where tab.id != active {
-            guard let view = tab.terminal.attachedPlatformView, view.isFirstResponder else {
+            guard let view = tab.terminalView, view.isFirstResponder else {
                 continue
             }
             _ = view.resignFirstResponder()
@@ -289,7 +276,7 @@ struct RootView: View {
     /// Synchronously focuses the active terminal when a key press arrives unfocused (async `requestFocus` would miss the key).
     private func focusActiveTerminalForKeyPress() -> UIResponder? {
         guard let tab = focusableActiveTab,
-              let view = tab.terminal.attachedPlatformView
+              let view = tab.terminalView
         else { return nil }
         focusedTabID = tab.id
         guard view.isFirstResponder || view.becomeFirstResponder() else { return nil }

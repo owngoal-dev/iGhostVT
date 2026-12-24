@@ -13,6 +13,8 @@ import GhosttyTerminal
 final class TabFontSize {
     private let terminal: TerminalViewState
     private let attributes: TabAttributes
+    /// What the terminal view shows now; nil until there is one.
+    var currentFontSize: () -> Float? = { nil }
     private var requested: Float
     private weak var reportingSurface: TerminalSurface?
     /// In-flight requested sizes so delayed, coalesced surface reports aren't mistaken for user zooms.
@@ -53,7 +55,7 @@ final class TabFontSize {
     }
 
     private var currentSize: Float {
-        terminal.attachedPlatformView?.fontSize ?? requested
+        currentFontSize() ?? requested
     }
 
     func setOffset(_ offset: Int) {
@@ -71,7 +73,7 @@ final class TabFontSize {
 
     private func apply(_ size: Float) {
         requested = size
-        guard let current = terminal.attachedPlatformView?.fontSize, current != size else { return }
+        guard let current = currentFontSize(), current != size else { return }
         ask(size)
     }
 

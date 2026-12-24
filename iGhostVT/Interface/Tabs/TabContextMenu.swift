@@ -212,7 +212,7 @@ struct TabContextMenu: View {
     // Only snapshot while the surface is actively rendering; paused background tabs fall back to rendered text.
     private func surfaceImage() -> UIImage? {
         guard tab.terminal.isSurfaceVisible else { return nil }
-        return tab.terminal.attachedPlatformView?.snapshotImage()
+        return tab.terminalView?.picture()
     }
 
     private func renderedTextImage() -> UIImage? {

@@ -39,6 +39,10 @@ final class TabManager: ObservableObject {
     let didChange = PassthroughSubject<TabMotion?, Never>()
     /// SwiftUI animates what is written inside it.
     static var animate: (TabMotion, () -> Void) -> Void = { _, body in body() }
+    #if os(iOS)
+        /// SwiftUI takes the keyboard down before the last tab goes, or its accessory bar would stay behind.
+        static var willRemoveLastTabs: ([TerminalTab]) -> Void = { _ in }
+    #endif
 
     private var isChanging = false
     private var hasUnsentChange = false
@@ -464,9 +468,11 @@ final class TabManager: ObservableObject {
 
     private func remove(at index: Int) {
         let id = tabs[index].id
-        if tabs.count == 1 {
-            releaseKeyboard(of: [tabs[index]])
-        }
+        #if os(iOS)
+            if tabs.count == 1 {
+                Self.willRemoveLastTabs(tabs)
+            }
+        #endif
         change(.structure) {
             tabs.remove(at: index)
             if activeTabID == id {
@@ -544,20 +550,14 @@ final class TabManager: ObservableObject {
                 tab.close()
             }
         }
-        releaseKeyboard(of: tabs)
+        #if os(iOS)
+            Self.willRemoveLastTabs(tabs)
+        #endif
         change(.structure) {
             tabs.removeAll()
             activeTabID = nil
         }
         notifyTabsRemoved()
-    }
-
-    /// Resign first responder before removing the last tab so the keyboard and accessory bar dismiss together.
-    private func releaseKeyboard(of leaving: [TerminalTab]) {
-        for tab in leaving {
-            guard let view = tab.terminal.attachedPlatformView, view.isFirstResponder else { continue }
-            _ = view.resignFirstResponder()
-        }
     }
 
     var hasRunningPrograms: Bool {
