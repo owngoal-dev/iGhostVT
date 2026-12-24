@@ -269,19 +269,22 @@ private final class ConfigurationFileCell: UITableViewCell {
         code.textContainer.lineFragmentPadding = 0
         codeWidth.isActive = true
 
+        // Not a stack view: it keeps texts that take several lines to an equal share of its width. Left and right, not
+        // leading and trailing: the file reads the same way in every language.
         let scrollView = UIScrollView()
         scrollView.showsHorizontalScrollIndicator = false
-        let columns = UIStackView(arrangedSubviews: [numbers, code])
-        columns.alignment = .top
-        columns.spacing = DS.Padding.m
-        columns.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(columns)
+        for view in [numbers, code] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            scrollView.addSubview(view)
+        }
         let content = scrollView.contentLayoutGuide
         NSLayoutConstraint.activate([
-            columns.topAnchor.constraint(equalTo: content.topAnchor, constant: DS.Padding.m),
-            columns.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DS.Padding.m),
-            columns.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: DS.Padding.m),
-            columns.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DS.Padding.m),
+            code.topAnchor.constraint(equalTo: content.topAnchor, constant: DS.Padding.m),
+            code.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DS.Padding.m),
+            code.rightAnchor.constraint(equalTo: content.rightAnchor, constant: -DS.Padding.m),
+            code.leftAnchor.constraint(equalTo: numbers.rightAnchor, constant: DS.Padding.m),
+            numbers.topAnchor.constraint(equalTo: code.topAnchor),
+            numbers.leftAnchor.constraint(equalTo: content.leftAnchor, constant: DS.Padding.m),
             scrollView.frameLayoutGuide.heightAnchor.constraint(equalTo: content.heightAnchor),
         ])
         return scrollView
@@ -315,6 +318,7 @@ private final class ConfigurationFileCell: UITableViewCell {
             paragraph.minimumLineHeight = lineHeight
             paragraph.maximumLineHeight = lineHeight
             paragraph.alignment = alignment
+            paragraph.baseWritingDirection = .leftToRight
             return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
         }
         numbers.attributedText = NSAttributedString(
