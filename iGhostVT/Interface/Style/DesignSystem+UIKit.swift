@@ -14,9 +14,7 @@ extension DS {
         case .heroPrompt: 34
         default: UIFont.preferredFont(forTextStyle: role.style).pointSize
         }
-        return role.isMonospaced
-            ? .monospacedSystemFont(ofSize: size, weight: role.weight)
-            : .systemFont(ofSize: size, weight: role.weight)
+        return role.font(ofSize: size)
     }
 
     /// The one way anything in the interface moves. With Reduce Motion on it goes straight to where it ends.
@@ -53,23 +51,6 @@ private extension DS.TextRole {
         case .codeCaption: .caption2
         case .symbol: .title3
         case .heroSymbol, .heroPrompt, .heroTitle: .largeTitle
-        }
-    }
-
-    var weight: UIFont.Weight {
-        switch self {
-        case .heroTitle: .bold
-        case .title, .controlEmphasis, .labelEmphasis, .captionEmphasis: .semibold
-        case .control: .medium
-        case .heroSymbol: .light
-        default: .regular
-        }
-    }
-
-    var isMonospaced: Bool {
-        switch self {
-        case .heroPrompt, .code, .codeCaption: true
-        default: false
         }
     }
 }
