@@ -303,10 +303,12 @@ final class TerminalRootController: UIViewController {
         // has no picture.
         let picture = wasFront && spring != nil ? pane.terminal.picture() : nil
         let hadFocus = pane.terminal.isFirstResponder
+        var isFocusPassedOn = false
         if hadFocus {
             focus.restoreAfterTabSwitch(passesFocus: passesFocus)
+            isFocusPassedOn = !pane.terminal.isFirstResponder
             // Nobody took over: the keyboard and its bar go down together now, not in two parts with the view.
-            if pane.terminal.isFirstResponder {
+            if !isFocusPassedOn {
                 _ = pane.terminal.resignFirstResponder()
             }
         }
@@ -315,7 +317,11 @@ final class TerminalRootController: UIViewController {
         }
         panes[pane.tab.id] = nil
         pane.removeFromSuperview()
-        keyboard.remeasure()
+        // The next terminal's key bar is not in its window before this turn is over, and would be measured as gone. It
+        // tells when it is there.
+        if !isFocusPassedOn {
+            keyboard.remeasure()
+        }
         if hadFocus {
             checkKeyBar(of: pane.terminal)
         }
