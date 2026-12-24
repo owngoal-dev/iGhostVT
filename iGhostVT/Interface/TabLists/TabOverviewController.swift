@@ -370,6 +370,26 @@ extension TabOverviewController: UICollectionViewDelegateFlowLayout {
         menu(at: indexPath)
     }
 
+    /// iOS 15.
+    func collectionView(
+        _: UICollectionView,
+        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
+    ) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    /// iOS 15.
+    func collectionView(
+        _: UICollectionView,
+        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
+    ) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    private func menuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        (configuration.identifier as? UUID).flatMap { dataSource.indexPath(for: .tab($0)) }.flatMap(menuPreview(at:))
+    }
+
     private func menu(at indexPath: IndexPath) -> UIContextMenuConfiguration? {
         guard let tab = tab(at: indexPath) else { return nil }
         return UIContextMenuConfiguration(
