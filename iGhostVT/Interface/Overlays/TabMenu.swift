@@ -66,8 +66,13 @@ enum TabMenu {
     }
 
     private static func element(_ item: TabMenuItem) -> UIMenuElement {
-        let symbol = UIImage(systemName: item.symbol)
-        let image = item.isDestructive ? symbol?.withTintColor(.systemRed, renderingMode: .alwaysOriginal) : accented(symbol)
+        // A row with no symbol, a dropped file, has no image either.
+        var image = UIImage(systemName: item.symbol)
+        if item.isDestructive {
+            image = image?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+        } else if item.isEnabled {
+            image = accented(image)
+        }
         switch item.content {
         case let .submenu(title, items):
             let rows = items.map(element)
@@ -86,7 +91,7 @@ enum TabMenu {
         }
     }
 
-    /// Since iOS 26 this menu's icons take the accent color.
+    /// Since iOS 26 this menu's icons take the accent color. Not a disabled row's: a color of its own would not dim.
     private static func accented(_ image: UIImage?) -> UIImage? {
         guard #available(iOS 26.0, *) else { return image }
         return image?.withTintColor(InterfaceAccent.color, renderingMode: .alwaysOriginal)

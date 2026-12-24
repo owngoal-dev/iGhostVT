@@ -18,7 +18,7 @@ final class AlertCard: GlassPanelView {
             if claimsFirstResponder {
                 claimFirstResponder()
             } else if isFirstResponder {
-                resignFirstResponder()
+                _ = resignFirstResponder()
             }
         }
     }
