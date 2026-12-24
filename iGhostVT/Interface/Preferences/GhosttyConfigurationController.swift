@@ -71,8 +71,6 @@ private final class ConfigurationEditorCell: UITableViewCell, UITextViewDelegate
         selectionStyle = .none
         textView.text = GhosttyAppConfiguration
             .straighteningPunctuation(GhosttyAppConfiguration.customConfiguration)
-        textView.font = DS.font(.code)
-        textView.adjustsFontForContentSizeCategory = true
         textView.backgroundColor = .clear
         textView.isScrollEnabled = false
         textView.autocapitalizationType = .none
@@ -122,6 +120,14 @@ private final class ConfigurationEditorCell: UITableViewCell, UITextViewDelegate
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateConfiguration(using state: UICellConfigurationState) {
+        super.updateConfiguration(using: state)
+        let font = DS.font(.code)
+        if textView.font != font {
+            textView.font = font
+        }
     }
 
     /// In the cell's coordinates.
@@ -230,7 +236,7 @@ private final class ConfigurationFileCell: UITableViewCell {
         }
         let copy = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
-            UIPasteboard.general.string = contents
+            copyToPasteboard(contents)
             CopiedIndicator.present(in: window)
         })
         copy.setContentHuggingPriority(.required, for: .horizontal)

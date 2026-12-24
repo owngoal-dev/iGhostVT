@@ -296,10 +296,10 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(children: [
                 UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
-                    UIPasteboard.general.string = entry.text
+                    copyToPasteboard(entry.text)
                 },
                 UIAction(title: String(localized: "Copy Message"), image: UIImage(systemName: "text.quote")) { _ in
-                    UIPasteboard.general.string = entry.message
+                    copyToPasteboard(entry.message)
                 },
             ])
         }

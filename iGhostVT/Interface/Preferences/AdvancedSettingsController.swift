@@ -253,6 +253,7 @@ final class AdvancedSettingsController: SettingsPageController {
 /// An address that copies itself when tapped and can still be selected by hand.
 private final class AddressCell: UITableViewCell {
     private let copyAddress: () -> Void
+    private let text = UITextView()
 
     init(address: String, copy: @escaping () -> Void) {
         copyAddress = copy
@@ -263,10 +264,7 @@ private final class AddressCell: UITableViewCell {
         accessibilityHint = String(localized: "Copy Address")
         accessibilityTraits = .button
 
-        let text = UITextView()
         text.text = address
-        text.font = DS.font(.code)
-        text.adjustsFontForContentSizeCategory = true
         text.textColor = .secondaryLabel
         text.backgroundColor = .clear
         text.isEditable = false
@@ -299,6 +297,11 @@ private final class AddressCell: UITableViewCell {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateConfiguration(using state: UICellConfigurationState) {
+        super.updateConfiguration(using: state)
+        text.font = DS.font(.code)
     }
 
     /// The text view has taps of its own, for the selection.
