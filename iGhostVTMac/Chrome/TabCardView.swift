@@ -28,7 +28,7 @@ final class TabCardView: TabListItemView {
 
     /// The shadow falls outside the card, and everything in the card stays inside its corners.
     private let content = FlippedView()
-    private let header = PlateView(radius: 0, fill: .labelColor.withAlphaComponent(0.06))
+    private let header = PlateView(radius: 0, fill: .label(alpha: 0.06))
     private let border = PlateView(radius: radius)
     private let title = TabTitleLabel(.captionEmphasis)
     private let subtitle = TabSubtitleLabel()
@@ -46,6 +46,8 @@ final class TabCardView: TabListItemView {
         for view in [content, title, subtitle, lockBadge, closeButton, border] {
             addSubview(view)
         }
+        title.alignToLeadingEdge()
+        subtitle.alignToLeadingEdge()
         shadow = {
             let shadow = NSShadow()
             shadow.shadowColor = .black.withAlphaComponent(0.15)

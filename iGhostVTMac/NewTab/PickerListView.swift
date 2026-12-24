@@ -209,7 +209,11 @@ private final class PickerLineView: FlippedView {
             addSubview(title)
         }
         title.stringValue = item.title
-        let isChoice = if case .choice = item.kind { true } else { false }
+        let isChoice = if case .choice = item.kind {
+            true
+        } else {
+            false
+        }
         title.textColor = isChoice && !item.isQuiet ? .labelColor : .secondaryLabelColor
         if item.symbol != symbol?.symbol ?? "" {
             symbol?.removeFromSuperview()
@@ -243,6 +247,7 @@ private final class PickerLineView: FlippedView {
         }
         switch item.kind {
         case .header:
+            title.alignToLeadingEdge()
             let y = bounds.height - DS.Padding.xs - titleSize.height
             place(
                 title,
@@ -252,7 +257,8 @@ private final class PickerLineView: FlippedView {
                 height: titleSize.height,
             )
         case let .note(isAlone):
-            title.alignment = isAlone ? .center : .natural
+            title.alignToLeadingEdge()
+            if isAlone { title.alignment = .center }
             center(title, Self.padding, width: bounds.width - Self.padding * 2)
         case .choice:
             var leading = Self.padding

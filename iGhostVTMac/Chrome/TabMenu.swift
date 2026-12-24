@@ -69,6 +69,7 @@ final class ClosureMenuItem: NSMenuItem {
         fatalError("init(coder:) is not supported")
     }
 
+    @MainActor
     @objc private func picked() {
         perform()
     }

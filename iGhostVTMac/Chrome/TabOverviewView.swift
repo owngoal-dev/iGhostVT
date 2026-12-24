@@ -6,7 +6,8 @@
 import AppKit
 import Combine
 
-/// All tabs as cards, over the whole window. Nothing under it gets a click, and while it has the keyboard no key either.
+/// All tabs as cards, over the whole window. Nothing under it gets a click, and while it has the keyboard no key
+/// either.
 final class TabOverviewView: FlippedView {
     private static let barHeight: CGFloat = 34
 

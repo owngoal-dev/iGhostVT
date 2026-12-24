@@ -41,8 +41,8 @@ class WindowDragView: NSView {
 }
 
 extension NSWindow {
-    /// The window is not movable on its own, or a press in the title bar's band would never reach the tabs there. It has
-    /// to be for as long as this drag lasts, and AppKit may never report the button going up.
+    /// The window is not movable on its own, or a press in the title bar's band would never reach the tabs there. It
+    /// has to be for as long as this drag lasts, and AppKit may never report the button going up.
     func moveWithPointer(from press: NSEvent) {
         let staysPut = !isMovable
         isMovable = true

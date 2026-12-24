@@ -25,8 +25,6 @@ final class TabChipView: TabItemView {
 
     static let height: CGFloat = 25
     private static let closeSize: CGFloat = 15
-    /// How far a press may wander before it is the window that moves.
-    private static let windowDragDistance: CGFloat = 4
 
     weak var strip: TabChipsView?
 
@@ -45,11 +43,11 @@ final class TabChipView: TabItemView {
     private let title = TabTitleLabel(.label)
     private let selection = PlateView(fill: .selectionFill)
     private let liftedPlate = PlateView()
-    private var press: NSEvent?
     private var hold: Task<Void, Never>?
 
     override init(tabManager: TabManager, interface: WindowInterfaceState) {
         super.init(tabManager: tabManager, interface: interface)
+        title.alignToLeadingEdge()
         selection.isHidden = true
         liftedPlate.alphaValue = 0
         liftedPlate.isHidden = true
@@ -134,7 +132,8 @@ final class TabChipView: TabItemView {
     // MARK: - Pointer
 
     override func mouseDown(with event: NSEvent) {
-        press = event
+        super.mouseDown(with: event)
+        guard press != nil else { return }
         hold?.cancel()
         hold = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(TabDragRules.pickUpDelay * 1_000_000_000))
@@ -144,29 +143,28 @@ final class TabChipView: TabItemView {
     }
 
     private func heldStill() {
-        guard lift == nil, let press else { return }
+        guard let press else { return }
+        self.press = nil
         strip?.lift(self, heldBy: press)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press else { return }
         if lift != nil {
             strip?.carry(self, to: event)
-            return
+        } else {
+            super.mouseDragged(with: event)
         }
-        let start = press.locationInWindow, now = event.locationInWindow
-        guard hypot(now.x - start.x, now.y - start.y) >= Self.windowDragDistance else { return }
-        endPress()
+    }
+
+    override func pulled(from press: NSEvent) {
         window?.moveWithPointer(from: press)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard press != nil else { return }
-        endPress()
         if lift != nil {
             strip?.drop(self, with: event)
-        } else if holds(event) {
-            select()
+        } else {
+            super.mouseUp(with: event)
         }
     }
 
@@ -174,19 +172,14 @@ final class TabChipView: TabItemView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         guard newWindow == nil else { return }
-        endPress()
-        strip?.cancelCarry(of: self)
-    }
-
-    private func endPress() {
         press = nil
-        hold?.cancel()
-        hold = nil
+        strip?.cancelCarry(of: self)
     }
 }
 
 private extension NSColor {
     /// The theme's background with a little of the text color over it, opaque so the chips passed over do not show.
+    @MainActor
     static var liftedChipFill: NSColor {
         let background = AppTheme.shared.backgroundColor
         return NSColor(name: nil) { appearance in

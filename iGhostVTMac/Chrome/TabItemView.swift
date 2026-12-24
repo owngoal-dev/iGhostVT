@@ -6,7 +6,8 @@
 import AppKit
 import Combine
 
-/// One tab wherever tabs are listed: a single thing to click, to right-click and to read aloud, whatever is drawn in it.
+/// One tab wherever tabs are listed: a single thing to click, to right-click and to read aloud, whatever is drawn in
+/// it.
 class TabItemView: NSView {
     let tabManager: TabManager
     let interface: WindowInterfaceState
@@ -22,6 +23,11 @@ class TabItemView: NSView {
         }
     }
 
+    /// The left button went down here, and has neither come up nor moved off yet.
+    var press: NSEvent?
+
+    /// How far a press may wander and still be a click.
+    private static let clickSlop: CGFloat = 4
     private var lockObservation: AnyCancellable?
     private var isMiddlePressed = false
 
@@ -92,6 +98,33 @@ class TabItemView: NSView {
     override func menu(for _: NSEvent) -> NSMenu? {
         tab.map { TabMenu.menu(for: $0, in: tabManager, interface: interface) }
     }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else {
+            press = event
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press else { return }
+        let start = press.locationInWindow, now = event.locationInWindow
+        guard hypot(now.x - start.x, now.y - start.y) >= Self.clickSlop else { return }
+        self.press = nil
+        pulled(from: press)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard press != nil else { return }
+        press = nil
+        if holds(event) {
+            select()
+        }
+    }
+
+    /// The press turned into a drag.
+    func pulled(from _: NSEvent) {}
 
     /// Overridden to false where the middle button does nothing.
     var closesOnMiddleClick: Bool {

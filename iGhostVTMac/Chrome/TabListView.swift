@@ -259,37 +259,19 @@ class TabListView: FlippedView {
 
 /// A row or a card: a click selects its tab, and pulling it lifts it out of the list.
 class TabListItemView: TabItemView, NSDraggingSource {
-    private static let dragDistance: CGFloat = 4
-
     weak var list: TabListView?
-    private var press: NSEvent?
 
     /// The corners of what follows the pointer.
     var dragImageRadius: CGFloat {
         DS.Radius.m
     }
 
-    override func mouseDown(with event: NSEvent) {
-        press = event
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let press, let tab else { return }
-        let start = press.locationInWindow, now = event.locationInWindow
-        guard hypot(now.x - start.x, now.y - start.y) >= Self.dragDistance else { return }
-        self.press = nil
+    override func pulled(from press: NSEvent) {
+        guard let tab else { return }
         let item = NSDraggingItem(pasteboardWriter: TabPasteboardItem.item(for: tab))
         item.setDraggingFrame(bounds, contents: picture())
         list?.dragBegan(self)
         beginDraggingSession(with: [item], event: press, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard press != nil else { return }
-        press = nil
-        if holds(event) {
-            select()
-        }
     }
 
     /// On the theme's color, or the text would float over whatever it passes.

@@ -24,7 +24,7 @@ enum NewTabPopover {
         }
         // The press on the button already closed its popover; it should not come back with the release.
         guard !host.hasJustClosed(from: anchor) else { return }
-        RemoteSessionCatalog.askRemoteDevices()
+        NewTabDirectoryChoices.askRemoteDevices()
         host.show(from: anchor, edge: edge) { dismiss in
             NewTabPickerController(
                 tabManager: tabManager,

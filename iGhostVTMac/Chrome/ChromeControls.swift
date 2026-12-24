@@ -45,6 +45,15 @@ final class GlyphView: NSImageView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The whole picture. An image view goes by the part of a symbol that lines up with text, and cuts off the rest.
+    override var intrinsicContentSize: NSSize {
+        image?.size ?? .zero
+    }
+
+    override var alignmentRectInsets: NSEdgeInsets {
+        NSEdgeInsetsZero
+    }
+
     override func hitTest(_: NSPoint) -> NSView? {
         nil
     }
@@ -100,6 +109,10 @@ class PlainButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+
+    override var alignmentRectInsets: NSEdgeInsets {
+        NSEdgeInsetsZero
     }
 
     override var wantsUpdateLayer: Bool {
@@ -226,18 +239,37 @@ final class PlateView: NSView {
     }
 }
 
+extension NSColor {
+    /// The text color, much thinner. `withAlphaComponent` alone keeps the color of the appearance it was called under.
+    static func label(alpha: CGFloat) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var color = NSColor.labelColor
+            appearance.performAsCurrentDrawingAppearance {
+                color = NSColor.labelColor.usingColorSpace(.sRGB)?.withAlphaComponent(alpha) ?? color
+            }
+            return color
+        }
+    }
+}
+
+extension NSTextField {
+    /// Natural alignment goes by the language of the text itself; a name belongs at the leading edge in any language.
+    func alignToLeadingEdge() {
+        alignment = isRightToLeft ? .right : .left
+    }
+}
+
 extension NSView {
     var isRightToLeft: Bool {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
-    /// Places a subview by its distance from the leading edge, on whole pixels.
+    /// Places a subview by its distance from the leading edge, on whole pixels. The width of a label is that of its
+    /// text, as `intrinsicContentSize` has it; the cell's own margins go outside.
     func place(_ view: NSView, leading: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
         let x = isRightToLeft ? bounds.width - leading - width : leading
-        view.frame = backingAlignedRect(
-            NSRect(x: x, y: y, width: max(0, width), height: max(0, height)),
-            options: .alignAllEdgesNearest,
-        )
+        let rect = NSRect(x: x, y: y, width: max(0, width), height: max(0, height))
+        view.frame = view.frame(forAlignmentRect: backingAlignedRect(rect, options: .alignAllEdgesNearest))
     }
 
     /// Fades from what this view shows now to what it shows after the current change. It is one pass over the layer, so

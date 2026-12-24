@@ -140,11 +140,13 @@ private final class SidebarTabRow: TabListItemView {
     }
 
     private let selection = PlateView(radius: DS.Radius.m, fill: .selectionFill)
-    private let title = TabTitleLabel(.label)
+    private var title = TabTitleLabel(.label)
     private let subtitle = TabSubtitleLabel()
 
     override init(tabManager: TabManager, interface: WindowInterfaceState) {
         super.init(tabManager: tabManager, interface: interface)
+        title.alignToLeadingEdge()
+        subtitle.alignToLeadingEdge()
         selection.isHidden = true
         for view in [selection, title, subtitle, lockBadge, closeButton] {
             addSubview(view)
@@ -159,7 +161,12 @@ private final class SidebarTabRow: TabListItemView {
 
     override func activeStateDidChange() {
         selection.isHidden = !isActive
-        title.role = isActive ? .labelEmphasis : .label
+        // A label keeps the role it was made with.
+        title.removeFromSuperview()
+        title = TabTitleLabel(isActive ? .labelEmphasis : .label)
+        title.alignToLeadingEdge()
+        title.tab = tab
+        addSubview(title)
         needsLayout = true
     }
 
