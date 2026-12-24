@@ -77,13 +77,20 @@ final class SidebarDivider: NSView {
         return [sidebarHalf, NSRect(x: 0, y: bar, width: bounds.width, height: max(0, bounds.height - bar))]
     }
 
-    /// Everything but the left button is for what lies under the line: a row's menu, its middle click, scrolling.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, let event = NSApp.currentEvent, event.type == .leftMouseDown,
-              !event.modifierFlags.contains(.control)
-        else { return nil }
+        guard !isHidden, let event = NSApp.currentEvent, isMeant(by: event) else { return nil }
         let point = convert(point, from: superview)
         return grips.contains { $0.contains(point) } ? self : nil
+    }
+
+    /// Everything but the left button is for what lies under the line: a row's menu, its middle click, scrolling.
+    private func isMeant(by event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseDown: !event.modifierFlags.contains(.control)
+        // AppKit shows a view's cursor only where the view takes the hit.
+        case .leftMouseUp, .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate: true
+        default: false
+        }
     }
 
     override func resetCursorRects() {
