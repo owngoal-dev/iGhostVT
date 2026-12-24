@@ -170,8 +170,12 @@ final class TabChipView: UIView {
 
         let close = Self.closeSide
         let lock = badge.lock == nil ? CGSize.zero : badge.intrinsicContentSize
+        // Not `insetBy`: a strip that was never on screen has no size, and that would put the labels at infinity.
+        func inner(dx: CGFloat, dy: CGFloat) -> CGRect {
+            CGRect(x: dx, y: dy, width: max(0, bounds.width - dx * 2), height: max(0, bounds.height - dy * 2))
+        }
         if axis == .horizontal {
-            let inner = bounds.insetBy(dx: DS.Padding.m, dy: 0)
+            let inner = inner(dx: DS.Padding.m, dy: 0)
             var end = inner.maxX - close
             TabBars.place(
                 closeButton,
@@ -186,7 +190,7 @@ final class TabChipView: UIView {
             let width = max(0, end - DS.Padding.xs - inner.minX)
             TabBars.place(title, at: CGRect(x: inner.minX, y: 0, width: width, height: bounds.height), in: bounds)
         } else {
-            let inner = bounds.insetBy(dx: DS.Padding.s, dy: DS.Padding.xs)
+            let inner = inner(dx: DS.Padding.s, dy: DS.Padding.xs)
             let row = CGRect(x: inner.minX, y: inner.maxY - close, width: inner.width, height: close)
             TabBars.place(
                 closeButton,
