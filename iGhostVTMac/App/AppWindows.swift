@@ -75,10 +75,11 @@ enum AppWindows {
     /// Hidden now, closed a turn later: the tab that emptied the window may have been dragged out of it, and that drag
     /// is still running in one of its views.
     static func closeWindow(of tabManager: TabManager) {
-        guard let window = controller(of: tabManager)?.window else { return }
-        window.orderOut(nil)
+        guard let controller = controller(of: tabManager) else { return }
+        remove(controller)
+        controller.window?.orderOut(nil)
         DispatchQueue.main.async {
-            window.close()
+            controller.window?.close()
         }
     }
 

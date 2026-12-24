@@ -26,10 +26,13 @@ final class EmptyTabsView: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        let widest = center.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * DS.Padding.xl)
+        // Not while the view has no size yet.
+        widest.priority = .required - 1
         NSLayoutConstraint.activate([
             center.centerXAnchor.constraint(equalTo: centerXAnchor),
             center.centerYAnchor.constraint(equalTo: centerYAnchor),
-            center.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * DS.Padding.xl),
+            widest,
             credit.centerXAnchor.constraint(equalTo: centerXAnchor),
             credit.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -DS.Padding.xl),
         ])
