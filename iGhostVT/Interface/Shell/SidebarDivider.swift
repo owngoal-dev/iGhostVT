@@ -22,6 +22,9 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
 
     private let pan = UIPanGestureRecognizer()
     private weak var view: UIView?
+    /// Where the finger went down. The recognizer's own translation leaves out the 10 points it took to recognize the
+    /// drag, and is zero when a slow one begins.
+    private var start = CGPoint.zero
     private var startWidth: CGFloat = 0
 
     init(in view: UIView) {
@@ -42,16 +45,10 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func panned() {
-        guard let view else { return }
         switch pan.state {
         case .began:
             guard let sidebar = layout()?.sidebar else { return }
             startWidth = sidebar.width
-            // Recognizing the drag took 10 points, which the line must not make up for in one jump.
-            let travelled = pan.translation(in: view).x
-            if abs(travelled) >= 10 {
-                pan.setTranslation(CGPoint(x: travelled - copysign(10, travelled), y: 0), in: view)
-            }
             onDrag(width)
         case .changed:
             onDrag(width)
@@ -66,7 +63,7 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
     private var width: CGFloat {
         SidebarDividerRules.width(
             start: startWidth,
-            translation: pan.translation(in: view).x,
+            translation: pan.location(in: view).x - start.x,
             isRightToLeft: isRightToLeft,
         )
     }
@@ -79,6 +76,9 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
         let distance = isRightToLeft ? sidebar.minX - point.x : point.x - sidebar.maxX
         let isBesideTabStrip = layout.placement == .topStrip && point.y < layout.tabBar.maxY
         guard SidebarDividerRules.accepts(distance: distance, isBesideTabStrip: isBesideTabStrip) else { return false }
+        if pan.state == .possible, pan.numberOfTouches == 0 {
+            start = point
+        }
         guard distance > 0, let pane = pane() else { return true }
         // The room past the line is for a finger. A mouse hits the line itself, and selects text from the first column on.
         guard touch.type != .indirectPointer else { return false }
@@ -91,8 +91,7 @@ final class SidebarDivider: NSObject, UIGestureRecognizerDelegate {
 
     /// Up and down belongs to the list and to the terminal's scrollback, which begin as soon as this one fails.
     func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
-        let travelled = pan.translation(in: view)
-        return abs(travelled.x) > abs(travelled.y)
+        SidebarDividerRules.isAcross(from: start, to: pan.location(in: view))
     }
 
     /// Other drags wait, a row's swipe among them. Not taps or long presses: a finger at rest never fails a drag, and

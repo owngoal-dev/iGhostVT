@@ -378,9 +378,9 @@ extension SidebarListView: UITableViewDelegate {
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let tab = tab(at: indexPath) else { return nil }
+        guard !isAtDivider(point), let tab = tab(at: indexPath) else { return nil }
         return UIContextMenuConfiguration(
             identifier: tab.id as NSUUID,
             previewProvider: nil,
@@ -403,6 +403,12 @@ extension SidebarListView: UITableViewDelegate {
         menuPreview(for: configuration)
     }
 
+    /// A finger may rest there before it drags the line. Lifting the row, or its menu, would take the drag from it.
+    private func isAtDivider(_ point: CGPoint) -> Bool {
+        let distance = effectiveUserInterfaceLayoutDirection == .rightToLeft ? point.x : tableView.bounds.width - point.x
+        return SidebarDividerRules.accepts(distance: -distance, isBesideTabStrip: false)
+    }
+
     private func menuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
         guard let id = configuration.identifier as? UUID,
               let indexPath = dataSource.indexPath(for: id),
@@ -415,8 +421,13 @@ extension SidebarListView: UITableViewDelegate {
 // MARK: - Dragging tabs
 
 extension SidebarListView: UITableViewDragDelegate, UITableViewDropDelegate {
-    func tableView(_: UITableView, itemsForBeginning _: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-        tab(at: indexPath).map { [TabDragItem.item(for: $0, in: tabManager)] } ?? []
+    func tableView(
+        _: UITableView,
+        itemsForBeginning session: UIDragSession,
+        at indexPath: IndexPath,
+    ) -> [UIDragItem] {
+        guard !isAtDivider(session.location(in: tableView)) else { return [] }
+        return tab(at: indexPath).map { [TabDragItem.item(for: $0, in: tabManager)] } ?? []
     }
 
     func tableView(_: UITableView, dragPreviewParametersForRowAt indexPath: IndexPath) -> UIDragPreviewParameters? {
