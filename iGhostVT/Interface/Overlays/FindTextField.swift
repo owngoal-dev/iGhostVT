@@ -61,6 +61,12 @@ final class FindTextField: UITextField, UITextFieldDelegate {
         text = search?.query
     }
 
+    /// An alert gives the keyboard back to the field it took it from, hidden or not: the tab may have closed meanwhile,
+    /// and the next one may not be searching.
+    override var canBecomeFirstResponder: Bool {
+        search?.isPresented == true && super.canBecomeFirstResponder
+    }
+
     /// Takes the keyboard and selects the text.
     func takeFocus() {
         wantsFocus = true

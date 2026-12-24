@@ -18,23 +18,29 @@ struct AlertAction: Identifiable {
     let id = UUID()
     let title: String
     let kind: Kind
+    /// Closes a tab. On iOS it runs before the alert starts to go: UIKit then gives the keyboard back to whoever had it,
+    /// which must not be the terminal about to close.
+    let closesTab: Bool
     let handler: () -> Void
 
     init(
         _ title: String.LocalizationValue,
         kind: Kind = .normal,
+        closesTab: Bool = false,
         handler: @escaping () -> Void = {},
     ) {
-        self.init(verbatim: String(localized: title), kind: kind, handler: handler)
+        self.init(verbatim: String(localized: title), kind: kind, closesTab: closesTab, handler: handler)
     }
 
     init(
         verbatim title: String,
         kind: Kind = .normal,
+        closesTab: Bool = false,
         handler: @escaping () -> Void = {},
     ) {
         self.title = title
         self.kind = kind
+        self.closesTab = closesTab
         self.handler = handler
     }
 }

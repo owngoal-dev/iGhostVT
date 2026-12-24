@@ -54,10 +54,10 @@ final class FocusCoordinator {
         focusableTab?.focusTerminal()
     }
 
-    /// A switch of tabs keeps the software keyboard as it was, up or down.
-    func restoreAfterTabSwitch(keyboardWasVisible: Bool) {
+    /// A switch of tabs keeps the keyboard as it was: `passesFocus` is what `passesFocusOnTabSwitch` said before it.
+    func restoreAfterTabSwitch(passesFocus: Bool) {
         guard !isCovered() else { return }
-        if let tab = tabManager.activeTab, keyboardWasVisible || tab.isKeyboardLocked {
+        if let tab = tabManager.activeTab, passesFocus || tab.isKeyboardLocked {
             restore()
         }
         // A terminal behind would go on taking what a hardware keyboard types.
@@ -72,7 +72,7 @@ final class FocusCoordinator {
         if case .failed = status {
             restore()
         } else {
-            restoreAfterTabSwitch(keyboardWasVisible: isKeyboardUp())
+            restoreAfterTabSwitch(passesFocus: isKeyboardUp())
         }
     }
 
@@ -80,6 +80,39 @@ final class FocusCoordinator {
     func focusForKeyPress() -> UIResponder? {
         guard let tab = focusableTab, tab.focusTerminal() else { return nil }
         return tab.terminalView
+    }
+
+    // MARK: - The Keyboard as It Was
+
+    /// Whether focusing a terminal leaves the software keyboard as it is: up already, or not needed. From iOS 27 the keys
+    /// can be put away with the terminal still focused, and focusing one raises them again.
+    private var focusLeavesKeysAlone: Bool {
+        isKeyboardUp() || Self.hasHardwareKeyboard
+    }
+
+    /// A folded iPad folio counts as one too.
+    private static var hasHardwareKeyboard: Bool {
+        #if DEBUG
+            // A simulator types as one does, and does not report it.
+            if UserDefaults.standard.bool(forKey: "UITestHardwareKeyboard") {
+                return true
+            }
+        #endif
+        return GCKeyboard.coalesced != nil
+    }
+
+    /// Asked before a switch of tabs, whatever covers the terminals just then: whether the terminal coming forward gets
+    /// the keyboard. A hardware keyboard goes on from one terminal to the next, and its key bar stays up.
+    var passesFocusOnTabSwitch: Bool {
+        if interface.showsSwitcher {
+            return interface.keyboardVisibleBeforeSwitcher
+        }
+        return isOwedKeyboard ?? isKeyboardInUse
+    }
+
+    /// Closing a tab takes it from the list before its terminal leaves the window, so the window is asked.
+    var isKeyboardInUse: Bool {
+        isKeyboardUp() || interface.window?.firstResponderView is LockableTerminalView && focusLeavesKeysAlone
     }
 
     // MARK: - Interruptions
@@ -92,12 +125,11 @@ final class FocusCoordinator {
             isOwedKeyboard = false
             return
         }
-        // From iOS 27 the keys can be put away with the terminal still focused; focusing it again would raise them.
         guard #available(iOS 27.0, *) else {
             isOwedKeyboard = true
             return
         }
-        isOwedKeyboard = isKeyboardUp() || tab.isKeyboardLocked || GCKeyboard.coalesced != nil
+        isOwedKeyboard = focusLeavesKeysAlone || tab.isKeyboardLocked
     }
 
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
@@ -113,13 +145,6 @@ final class FocusCoordinator {
     /// The tab overview keeps its own note of the keyboard.
     func overviewDidClose() {
         isOwedKeyboard = nil
-        restoreAfterTabSwitch(keyboardWasVisible: interface.keyboardVisibleBeforeSwitcher)
-    }
-
-    /// The software keyboard as a switch of tabs should find it, whatever covers the terminals just now.
-    var keyboardBeforeTabSwitch: Bool {
-        interface.showsSwitcher
-            ? interface.keyboardVisibleBeforeSwitcher
-            : isOwedKeyboard ?? isKeyboardUp()
+        restoreAfterTabSwitch(passesFocus: interface.keyboardVisibleBeforeSwitcher)
     }
 }

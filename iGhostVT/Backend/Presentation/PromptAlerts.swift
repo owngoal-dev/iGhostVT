@@ -20,11 +20,11 @@ enum PromptAlerts {
                 message: "The terminal can keep running on “\(hostName)”.",
                 // Detach leads as Return's default; Cancel stays last as the unanswered-dismissal fallback.
                 actions: [
-                    AlertAction("Detach Session", kind: .highlighted) {
+                    AlertAction("Detach Session", kind: .highlighted, closesTab: true) {
                         tabManager.detach(tab)
                         finish()
                     },
-                    AlertAction("Terminate Session", kind: .filled) {
+                    AlertAction("Terminate Session", kind: .filled, closesTab: true) {
                         tabManager.close(tab, from: .confirmation)
                         finish()
                     },
@@ -42,7 +42,7 @@ enum PromptAlerts {
             message: message,
             actions: [
                 AlertAction("Cancel", handler: finish),
-                AlertAction("Close Tab", kind: .highlighted) {
+                AlertAction("Close Tab", kind: .highlighted, closesTab: true) {
                     tabManager.close(tab, from: .confirmation)
                     finish()
                 },

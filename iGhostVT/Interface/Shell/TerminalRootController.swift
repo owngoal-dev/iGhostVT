@@ -148,7 +148,7 @@ final class TerminalRootController: UIViewController {
         interface.focusActiveTerminal = { [weak self] in self?.focus.focusForKeyPress() }
         interface.willShowSwitcher = { [weak self] in
             guard let self else { return }
-            interface.keyboardVisibleBeforeSwitcher = keyboard.isUp
+            interface.keyboardVisibleBeforeSwitcher = focus.isKeyboardInUse
             tabManager.capturePreviews()
         }
         interface.didHideSwitcher = { [weak self] in self?.focus.overviewDidClose() }
@@ -229,7 +229,7 @@ final class TerminalRootController: UIViewController {
     /// A new tab is shown first, then given the keyboard, and only then is the old one hidden or removed: the keyboard
     /// passes from one terminal to the other without going down.
     private func tabsDidChange(_ motion: TabMotion?) {
-        let keyboardWasVisible = focus.keyboardBeforeTabSwitch
+        let passesFocus = focus.passesFocusOnTabSwitch
         let spring = motion.map { $0 == .structure ? DS.Spring.structure : .smooth }
         let mounted = tabManager.tabs.filter { panes[$0.id] == nil }.map(mountPane(for:))
         let previous = frontPane
@@ -241,10 +241,10 @@ final class TerminalRootController: UIViewController {
         }
         let open = Set(tabManager.tabs.map(\.id))
         for pane in panes.values.filter({ !open.contains($0.tab.id) }) {
-            removePane(pane, wasFront: pane === previous, keyboardWasVisible: keyboardWasVisible, spring)
+            removePane(pane, wasFront: pane === previous, passesFocus: passesFocus, spring)
         }
         if front !== previous {
-            focus.restoreAfterTabSwitch(keyboardWasVisible: keyboardWasVisible)
+            focus.restoreAfterTabSwitch(passesFocus: passesFocus)
             previous?.setFront(false)
         }
         showNoTabs(front == nil, spring)
@@ -296,17 +296,19 @@ final class TerminalRootController: UIViewController {
     private func removePane(
         _ pane: TerminalPaneView,
         wasFront: Bool,
-        keyboardWasVisible: Bool,
+        passesFocus: Bool,
         _ spring: DS.Spring?,
     ) {
         // Only a picture of it leaves, taken while it is still in the window. A terminal behind draws nothing, and
         // has no picture.
         let picture = wasFront && spring != nil ? pane.terminal.picture() : nil
         let hadFocus = pane.terminal.isFirstResponder
+        var isFocusPassedOn = false
         if hadFocus {
-            focus.restoreAfterTabSwitch(keyboardWasVisible: keyboardWasVisible)
+            focus.restoreAfterTabSwitch(passesFocus: passesFocus)
+            isFocusPassedOn = !pane.terminal.isFirstResponder
             // Nobody took over: the keyboard and its bar go down together now, not in two parts with the view.
-            if pane.terminal.isFirstResponder {
+            if !isFocusPassedOn {
                 _ = pane.terminal.resignFirstResponder()
             }
         }
@@ -315,7 +317,11 @@ final class TerminalRootController: UIViewController {
         }
         panes[pane.tab.id] = nil
         pane.removeFromSuperview()
-        keyboard.remeasure()
+        // The next terminal's key bar is not in its window before this turn is over, and would be measured as gone. It
+        // tells when it is there.
+        if !isFocusPassedOn {
+            keyboard.remeasure()
+        }
         if hadFocus {
             checkKeyBar(of: pane.terminal)
         }
