@@ -15,6 +15,9 @@ final class SystemAlert: UIAlertController {
     /// place. The cancel button's action unless set.
     var onDismissUnanswered: (() -> Void)?
 
+    /// Nobody asked for it: a program did, or the app by itself. No key answers it until it can have been read.
+    private(set) var isUnasked = false
+
     private var defaultAction: AlertAction?
     private var cancelAction: AlertAction?
     private var hasAnswered = false
@@ -24,8 +27,14 @@ final class SystemAlert: UIAlertController {
     /// prompt that took the moment between two alerts for a free window would take the second one down.
     private static var waiting: [SystemAlert: UIWindow] = [:]
 
-    convenience init(title: String.LocalizationValue, message: String.LocalizationValue, actions: [AlertAction]) {
+    convenience init(
+        title: String.LocalizationValue,
+        message: String.LocalizationValue,
+        isUnasked: Bool = false,
+        actions: [AlertAction],
+    ) {
         self.init(verbatim: String(localized: title), message: String(localized: message), actions: actions)
+        self.isUnasked = isUnasked
     }
 
     convenience init(verbatim title: String, message: String = "", actions: [AlertAction]) {
@@ -212,6 +221,8 @@ final class SystemAlert: UIAlertController {
 
     // MARK: - Keyboard
 
+    private var shownAt = TimeInterval.infinity
+
     /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.alertWillAppear`).
     private weak var interrupted: UIView?
 
@@ -227,6 +238,11 @@ final class SystemAlert: UIAlertController {
         becomeFirstResponder()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        shownAt = ProcessInfo.processInfo.systemUptime
+    }
+
     /// None, UIKit's own included: it repeats a command while its key is held, and one held since before the alert came
     /// up must not answer it.
     override var keyCommands: [UIKeyCommand]? {
@@ -236,8 +252,15 @@ final class SystemAlert: UIAlertController {
     /// Runs once for a key, as it goes down. No key goes on from here: UIKit would repeat what is typed, and the terminal
     /// would get the rest once the alert is gone.
     override func pressesBegan(_ presses: Set<UIPress>, with _: UIPressesEvent?) {
-        for key in presses.compactMap(\.key) {
+        for event in presses {
+            guard let key = event.key else { continue }
             let modifiers = key.modifierFlags.subtracting([.numericPad, .alphaShift])
+            guard modifiers.contains(.command) || AlertReading.isOver(
+                for: event.timestamp,
+                now: ProcessInfo.processInfo.systemUptime,
+                shownAt: shownAt,
+                isUnasked: isUnasked,
+            ) else { continue }
             switch key.keyCode {
             case .keyboardReturnOrEnter, .keypadEnter:
                 if modifiers.isEmpty { press(defaultAction) }

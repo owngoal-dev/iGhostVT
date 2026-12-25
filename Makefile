@@ -578,6 +578,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/AlertAction.swift" "$(ROOT_DIR)/iGhostVTMac/Overlays/SystemAlert.swift" \
 		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules/WindowOrder.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules/AlertReading.swift" \
 		$$(find "$(ROOT_DIR)/Tests/SystemAlerts" -name '*.swift' | sort) \
 		-o "$$harness_dir/system-alerts" && \
 	"$$harness_dir/system-alerts" && \

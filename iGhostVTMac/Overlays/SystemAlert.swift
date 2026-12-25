@@ -31,6 +31,8 @@ final class SystemAlert {
         didSet { showTexts() }
     }
 
+    /// Nobody asked for it: a program did, or the app by itself. No key answers it until it can have been read.
+    private let isUnasked: Bool
     private let alert = NSAlert()
     private let actions: [AlertAction]
     private var stage = Stage.ready
@@ -39,15 +41,27 @@ final class SystemAlert {
     private var completions: [() -> Void] = []
     private weak var host: NSWindow?
     private var windowChanges: Set<AnyCancellable> = []
+    private var shownAt = TimeInterval.infinity
     private var keyFilter: Any?
 
-    convenience init(title: String.LocalizationValue, message: String.LocalizationValue, actions: [AlertAction]) {
-        self.init(verbatim: String(localized: title), message: String(localized: message), actions: actions)
+    convenience init(
+        title: String.LocalizationValue,
+        message: String.LocalizationValue,
+        isUnasked: Bool = false,
+        actions: [AlertAction],
+    ) {
+        self.init(
+            verbatim: String(localized: title),
+            message: String(localized: message),
+            isUnasked: isUnasked,
+            actions: actions,
+        )
     }
 
-    init(verbatim title: String, message: String = "", actions: [AlertAction]) {
+    init(verbatim title: String, message: String = "", isUnasked: Bool = false, actions: [AlertAction]) {
         self.title = title
         self.message = message
+        self.isUnasked = isUnasked
         let defaultID = actions.defaultAction?.id
         // AppKit puts the first one on the right, or on top.
         self.actions = actions.filter { $0.id == defaultID }
@@ -155,13 +169,23 @@ final class SystemAlert {
         let panel = alert.window
         // Or the app could not be quit meanwhile.
         panel.preventsApplicationTerminationWhenModal = false
-        // A Return held down in the terminal would allow what nobody has read.
-        keyFilter = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak panel] event in
-            event.isARepeat && event.window === panel ? nil : event
+        // A Return typed or held down in the terminal would allow what nobody has read.
+        keyFilter = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
+            event.window === panel && (event.isARepeat || self?.canAnswer(event) == false) ? nil : event
         }
         alert.beginSheetModal(for: host) { [weak self] response in
             self?.sheetWillEnd(with: response)
         }
+        shownAt = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func canAnswer(_ key: NSEvent) -> Bool {
+        key.modifierFlags.contains(.command) || AlertReading.isOver(
+            for: key.timestamp,
+            now: ProcessInfo.processInfo.systemUptime,
+            shownAt: shownAt,
+            isUnasked: isUnasked,
+        )
     }
 
     // MARK: - Leaving

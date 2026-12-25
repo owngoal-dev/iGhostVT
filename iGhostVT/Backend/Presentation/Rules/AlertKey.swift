@@ -10,7 +10,7 @@
         enum Target {
             case alert
             /// The window of the alert or a page over it, before the answer. Also the alert, by someone who had yet to
-            /// see it.
+            /// read it.
             case windowBefore
             /// The window of the alert, which is on its way out.
             case windowAfter

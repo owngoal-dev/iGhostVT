@@ -58,6 +58,7 @@ enum PromptAlerts {
         SystemAlert(
             title: title(for: request.kind),
             message: message(for: request),
+            isUnasked: true,
             actions: [
                 AlertAction("Deny", role: .cancel) {
                     request.respond(allow: false)
