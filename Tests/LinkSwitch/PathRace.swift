@@ -1077,7 +1077,9 @@ func runPathRaceCases() {
             relay = RaceHost(relayAnswers ? .answers(after: 0) : .silent, namesProtocol: true)
             race(direct: direct.endpoint, relay: relay.endpoint)
             (link, answer, isLost, _) = raceHello()
-            _ = waitUntil(moveLimit) { direct.isThrough }
+            // Through at the host is not yet through at the link, which hears
+            // of no change before it is.
+            _ = waitUntil(moveLimit) { direct.firstOperations == [hello] }
             changed = networkChanged()
             guard !relay.firstOperations.isEmpty else { break }
             link.cancel()
