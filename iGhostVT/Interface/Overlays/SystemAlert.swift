@@ -223,7 +223,7 @@ final class SystemAlert: UIAlertController {
 
     private var shownAt = TimeInterval.infinity
 
-    /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.alertWillAppear`).
+    /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.willBeCovered`).
     private weak var interrupted: UIView?
 
     /// Where there is a focus system, as with a hardware keyboard on iOS 27, UIKit's own leaves the keyboard to whoever
