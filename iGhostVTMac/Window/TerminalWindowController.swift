@@ -103,7 +103,7 @@ final class TerminalWindowController: NSWindowController {
                 self?.agentDidChange(to: status)
             }.store(in: &subscriptions)
         let center = NotificationCenter.default
-        center.publisher(for: AlertViewController.didDisappear)
+        center.publisher(for: SystemAlert.didDisappear)
             // The next alert of a queue comes up in the same turn.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -178,7 +178,7 @@ final class TerminalWindowController: NSWindowController {
 
     private var isShowingModal: Bool {
         guard let window else { return true }
-        return interface.isSwitcherShowing || window.attachedSheet != nil || AlertViewController.isShowing(in: window)
+        return interface.isSwitcherShowing || window.attachedSheet != nil || SystemAlert.isShowing(in: window)
     }
 
     private func tab(for sender: Any?) -> TerminalTab? {
@@ -209,6 +209,11 @@ extension TerminalWindowController: NSWindowDelegate {
 
     func windowDidDeminiaturize(_: Notification) {
         noteActive()
+    }
+
+    /// Menu commands such as Paste reach the first responder of a window under an alert.
+    func windowWillBeginSheet(_: Notification) {
+        focus.update()
     }
 
     /// The window can be key again before its sheet is off it.

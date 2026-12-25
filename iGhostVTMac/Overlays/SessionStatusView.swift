@@ -37,9 +37,9 @@ final class SessionStatusView: NSView {
     private var changes: AnyCancellable?
     private var isUpdateScheduled = false
 
-    private let backdrop = AlertBackdropView()
+    private let backdrop = StatusBackdropView()
     private var isDimmed = false
-    private var card: AlertCard?
+    private var card: StatusCard?
     private var cardContent: TerminalStatusContent.Card?
     private var pill: StatusPillView?
     private var transfer: TransferPillView?
@@ -174,9 +174,8 @@ final class SessionStatusView: NSView {
 
     // MARK: - Parts
 
-    private func makeCard(_ content: TerminalStatusContent.Card) -> AlertCard {
-        let card = AlertCard(actions: content.actions, isOverEverything: false, claimsFirstResponder: isActive)
-        card.show(title: content.title, message: content.message)
+    private func makeCard(_ content: TerminalStatusContent.Card) -> StatusCard {
+        let card = StatusCard(content, claimsFirstResponder: isActive)
         addSubview(card)
         center(card)
         return card
@@ -209,4 +208,44 @@ final class SessionStatusView: NSView {
         ])
         return transfer
     }
+}
+
+/// Takes every click, scroll and drop meant for what it covers.
+private final class StatusBackdropView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+        ))
+        // A drag goes to the frontmost view registered for it, not the frontmost view: turned down here, it stays off
+        // the terminal.
+        registerForDraggedTypes(TerminalDrop.types)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The terminal underneath still follows the pointer and would show its own.
+    override func cursorUpdate(with _: NSEvent) {
+        NSCursor.arrow.set()
+    }
+
+    override func mouseMoved(with _: NSEvent) {
+        NSCursor.arrow.set()
+    }
+
+    override func mouseDown(with _: NSEvent) {}
+    override func mouseDragged(with _: NSEvent) {}
+    override func mouseUp(with _: NSEvent) {}
+    override func rightMouseDown(with _: NSEvent) {}
+    override func rightMouseUp(with _: NSEvent) {}
+    override func otherMouseDown(with _: NSEvent) {}
+    override func otherMouseUp(with _: NSEvent) {}
+    override func scrollWheel(with _: NSEvent) {}
 }

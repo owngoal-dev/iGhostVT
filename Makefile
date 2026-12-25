@@ -534,13 +534,10 @@ harness:
 		-o "$$harness_dir/window-buttons" && \
 	"$$harness_dir/window-buttons" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
-		"$(ROOT_DIR)"/iGhostVT/Backend/Presentation/{AlertAction,DesignTokens,TextRoleFont}.swift \
-		"$(ROOT_DIR)/iGhostVT/Backend/Theme/TextSize.swift" "$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
-		"$(ROOT_DIR)"/iGhostVTMac/Overlays/{AlertCard,AlertViewController,GlassPanelView,WrappingLabel}.swift \
-		"$(ROOT_DIR)"/iGhostVTMac/Style/{DesignSystem+AppKit,GlassView,StyledLabel}.swift \
-		$$(find "$(ROOT_DIR)/Tests/AlertKeys" -name '*.swift' | sort) \
-		-o "$$harness_dir/alert-keys" && \
-	"$$harness_dir/alert-keys" && \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/AlertAction.swift" "$(ROOT_DIR)/iGhostVTMac/Overlays/SystemAlert.swift" \
+		$$(find "$(ROOT_DIR)/Tests/SystemAlerts" -name '*.swift' | sort) \
+		-o "$$harness_dir/system-alerts" && \
+	"$$harness_dir/system-alerts" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
 		"$(ROOT_DIR)/iGhostVTMac/Terminal/BlankFrame.swift" \
 		$$(find "$(ROOT_DIR)/Tests/BlankFrame" -name '*.swift' | sort) \

@@ -43,7 +43,7 @@ final class FocusKeeper {
     private var focusableTab: TerminalTab? {
         guard let window = interface.window,
               !interface.isSwitcherShowing,
-              !AlertViewController.isShowing(in: window),
+              !SystemAlert.isShowing(in: window),
               window.attachedSheet == nil,
               let tab = tabManager.activeTab,
               !tab.isLocked,

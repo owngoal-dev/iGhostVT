@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import CoreImage
 import GhosttyKit
 import GhosttyTerminal
@@ -52,6 +53,13 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
             name: TerminalViewState.mouseShapeDidChange,
             object: nil,
         )
+        // Not under the view's own name: the library drops those whenever the view changes windows.
+        windowChanges = NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)
+            .sink { [weak self] notification in
+                if let self, notification.object as? NSWindow === window {
+                    pressedKeys = []
+                }
+            }
     }
 
     private func updateAccessibility() {
@@ -70,14 +78,24 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
         !isInteractionLocked && super.becomeFirstResponder()
     }
 
+    override func resignFirstResponder() -> Bool {
+        let resigns = super.resignFirstResponder()
+        if resigns {
+            pressedKeys = []
+        }
+        return resigns
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         isInteractionLocked ? nil : super.hitTest(point)
     }
 
     // MARK: - Keys
 
-    /// Without the release of a key the app took, or that was pressed in another tab.
+    /// Without the repeats and the release of a key that was pressed elsewhere: in another tab, in an alert.
+    /// The release of one still down goes to whoever has the keyboard then.
     private var pressedKeys: Set<UInt16> = []
+    private var windowChanges: AnyCancellable?
     private var isInKeyDown = false
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -101,6 +119,7 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
         {
             return
         }
+        guard !event.isARepeat || pressedKeys.contains(event.keyCode) else { return }
         pressedKeys.insert(event.keyCode)
         isInKeyDown = true
         defer { isInKeyDown = false }
@@ -253,8 +272,13 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
 
     private var dropOperation: NSDragOperation = []
 
+    /// AppKit keeps clicks from a window under a sheet, but not drops.
+    private var takesDrops: Bool {
+        !isInteractionLocked && window?.attachedSheet == nil
+    }
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        dropOperation = !isInteractionLocked && TerminalDrop.canTake(sender.draggingPasteboard) ? .copy : []
+        dropOperation = takesDrops && TerminalDrop.canTake(sender.draggingPasteboard) ? .copy : []
         return dropOperation
     }
 
@@ -263,7 +287,7 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard !isInteractionLocked else { return false }
+        guard takesDrops else { return false }
         return TerminalDrop.deliver(sender.draggingPasteboard, to: self)
     }
 

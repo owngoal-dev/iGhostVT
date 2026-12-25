@@ -57,14 +57,7 @@ class SetupPopover: PopoverPage {
         page.edgeInsets = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
         page.setHuggingPriority(.required, for: .vertical)
         page.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
-        // Not the page itself: an alert covers the popover, which can be taller than the page then.
-        view = NSView()
-        page.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(page)
-        NSLayoutConstraint.activate([
-            page.topAnchor.constraint(equalTo: view.topAnchor),
-            page.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-        ])
+        view = page
     }
 
     /// `content` as wide as the page.
