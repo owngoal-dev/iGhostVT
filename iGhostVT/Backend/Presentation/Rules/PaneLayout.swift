@@ -19,6 +19,13 @@ struct KeyboardCover: Equatable {
     }
 }
 
+/// Where the system has room for a bar along the top of a window, from the window's own edges.
+struct TopBarInsets: Equatable {
+    var top: CGFloat
+    var left: CGFloat
+    var right: CGFloat
+}
+
 /// Where everything in a terminal window goes, worked out from scratch each time.
 /// The one place that decides how much room the bottom of the window gives up.
 struct PaneLayout: Equatable {
@@ -40,6 +47,10 @@ struct PaneLayout: Equatable {
         var hasHomeIndicator: Bool
         /// How far iPadOS 26's window buttons reach below the top safe area.
         var windowControlsTop: CGFloat
+        /// What they, or a rounded corner, take of a bar's leading end.
+        var windowControlsLeading: CGFloat
+        /// For a bar as high as the top strip. Nil where the system cannot say.
+        var topBar: TopBarInsets?
     }
 
     enum TabPlacement: Equatable {
@@ -64,11 +75,19 @@ struct PaneLayout: Equatable {
     var sidebarListCover: CGFloat
     /// The bottom bar or the top strip, as `placement` says.
     var tabBar: CGRect
+    /// Where the sidebar's header starts, in one row with the top strip.
+    var sidebarTop: CGFloat
+    /// What the top strip, or the sidebar's header while that is open, leaves free at its leading end.
+    var leadingInset: CGFloat
     var findDock: CGRect
 
     static let bottomBarHeight: CGFloat = 52
     static let topStripHeight: CGFloat = 56
     static let findDockHeight: CGFloat = 44
+    /// What the top strip leaves free around its controls.
+    static let topStripMargin: CGFloat = 8
+    /// The least a status bar in a corner is taken to need: what Safari leaves it.
+    private static let cornerStatusBarWidth: CGFloat = 134
 
     /// The Home indicator's own height above the edge of the screen, plus the gap the bar leaves over it.
     private static let aboveHomeIndicator: CGFloat = 13 + 8
@@ -138,14 +157,28 @@ struct PaneLayout: Equatable {
             terminalArea = Self.area(in: column, top: input.safeTop + input.windowControlsTop, bottom: bottom)
             sidebarFooterLift = 0
             sidebarListCover = 0
+            sidebarTop = input.safeTop
+            leadingInset = 0
             return
         }
 
         placement = .topStrip
-        tabBar = CGRect(x: column.minX, y: input.safeTop, width: column.width, height: Self.topStripHeight)
-        terminalArea = Self.area(in: column, top: tabBar.maxY, bottom: clearBottom)
+        let beside = Self.besideStatusBar(input)
+        if let beside {
+            // By its controls, not by the margin around them.
+            let start = max(columnLeft, beside.left - Self.topStripMargin)
+            let end = min(columnRight, window.width - beside.right + Self.topStripMargin)
+            tabBar = CGRect(x: start, y: beside.top, width: max(0, end - start), height: Self.topStripHeight)
+            let leading = input.isRightToLeft ? beside.right : beside.left
+            leadingInset = sidebar == nil ? 0 : max(0, leading - Self.topStripMargin)
+        } else {
+            tabBar = CGRect(x: columnLeft, y: input.safeTop, width: column.width, height: Self.topStripHeight)
+            leadingInset = input.windowControlsLeading
+        }
+        sidebarTop = tabBar.minY
+        terminalArea = Self.area(in: column, top: max(input.safeTop, tabBar.maxY), bottom: clearBottom)
 
-        let restingGap: CGFloat = input.statusBarCrossesTop ? 16 : 8
+        let restingGap: CGFloat = input.statusBarCrossesTop && beside == nil ? 16 : 8
         bottomGap = overlap > 0 ? nil : restingGap
         sidebarBottomGap = input.keyboard.showsBarOnly ? nil : restingGap
         sidebarListCover = overlap
@@ -158,6 +191,20 @@ struct PaneLayout: Equatable {
             width: findWidth,
             height: Self.findDockHeight,
         )
+    }
+
+    /// An unfolded Duo's status bar keeps to one corner, and the rest of its row is free for the strip. Nil everywhere
+    /// else: the strip then goes under the safe area.
+    private static func besideStatusBar(_ input: Input) -> TopBarInsets? {
+        guard var bar = input.topBar, bar.left != bar.right, bar.top + topStripHeight <= input.safeTop else {
+            return nil
+        }
+        if bar.right > bar.left {
+            bar.right = max(bar.right, cornerStatusBarWidth)
+        } else {
+            bar.left = max(bar.left, cornerStatusBarWidth)
+        }
+        return bar.left + bar.right <= input.windowSize.width / 2 ? bar : nil
     }
 
     private static func area(in column: CGRect, top: CGFloat, bottom: CGFloat) -> CGRect {

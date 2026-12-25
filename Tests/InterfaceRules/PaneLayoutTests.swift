@@ -9,6 +9,7 @@ func paneLayoutTests() {
     fullScreenPadTests()
     smallPadWindowTests()
     unfoldedDuoTests()
+    besideStatusBarTests()
     foldedDuoTests()
     layoutInvariantTests()
     gridInsetTests()
@@ -41,6 +42,8 @@ private func window(
     statusBarCrossesTop: Bool = true,
     homeIndicator: Bool = false,
     controlsTop: CGFloat = 0,
+    controlsLeading: CGFloat = 0,
+    topBar: TopBarInsets? = nil,
 ) -> PaneLayout.Input {
     PaneLayout.Input(
         windowSize: CGSize(width: width, height: height),
@@ -56,6 +59,8 @@ private func window(
         statusBarCrossesTop: statusBarCrossesTop,
         hasHomeIndicator: homeIndicator,
         windowControlsTop: controlsTop,
+        windowControlsLeading: controlsLeading,
+        topBar: topBar,
     )
 }
 
@@ -194,26 +199,86 @@ private func smallPadWindowTests() {
     check(wide.bottomGap, 8, "8 below the last row")
 }
 
-/// With the vertical bar disabled the status bar is on top here too, and no side is given up to it.
+/// The numbers are the 27.1 simulator's, with the vertical bar disabled. Safari has its toolbar from 16 to 817 there,
+/// in one row with the status bar, and its controls around the same line at 48.
+private func duo(
+    _ keyboard: KeyboardCover = noKeyboard,
+    sidebar: CGFloat? = nil,
+    rightToLeft: Bool = false,
+    upright: Bool = false,
+    topBar: TopBarInsets? = TopBarInsets(top: 20, left: 16, right: 134),
+) -> PaneLayout {
+    PaneLayout(window(
+        upright ? 669 : 951, upright ? 951 : 669, top: 82, bottom: 34, regular: true, rightToLeft: rightToLeft,
+        sidebar: sidebar, keyboard: keyboard, homeIndicator: true, controlsLeading: 16, topBar: topBar,
+    ))
+}
+
 private func unfoldedDuoTests() {
     print("pane-layout: an unfolded Duo")
-    func duo(_ keyboard: KeyboardCover = noKeyboard, sidebar: CGFloat? = nil) -> PaneLayout {
-        PaneLayout(window(
-            951, 669, top: 82, bottom: 21, regular: true, sidebar: sidebar, keyboard: keyboard, homeIndicator: true,
-        ))
-    }
     let resting = duo()
     check(resting.placement, .topStrip, "the tabs go on top")
-    check(resting.tabBar, rect(0, 82, 951, 56), "under the status bar, from edge to edge")
-    check(resting.terminalArea, rect(0, 138, 951, 510), "the terminal has the whole width")
+    check(resting.tabBar, rect(8, 20, 817, 56), "in one row with the status bar: the controls from 16 to 817")
+    check(resting.tabBar.midY, 48, "around the same line as Safari's")
+    check(resting.leadingInset, 0, "with nothing more to clear")
+    check(resting.terminalArea, rect(0, 82, 951, 553), "the terminal has the whole width, under the status bar")
+    check(resting.bottomGap, 8, "8 below the last row, as on any phone on its side")
+
     let open = duo(sidebar: 300)
     check(open.sidebar, rect(0, 0, 300, 669), "the sidebar is as high as the window")
-    check(open.terminalArea, rect(300, 138, 651, 510), "the terminal has the rest")
-    check(duo(softKeyboard(300)).tabBar, resting.tabBar, "a keyboard leaves the tabs and buttons where they are")
-    check(duo(softKeyboard(300)).terminalArea.maxY, 669 - 21 - 300, "the terminal ends where it begins")
+    check(open.sidebarTop, 20, "its header is in that row too")
+    check(open.leadingInset, 8, "and starts clear of the corner")
+    check(open.tabBar, rect(300, 20, 525, 56), "the strip has the rest of the row")
+    check(open.terminalArea, rect(300, 82, 651, 553), "and the terminal the rest of the window")
 
-    let upright = PaneLayout(window(669, 951, top: 82, bottom: 21, regular: true, homeIndicator: true))
-    check(upright.placement, .topStrip, "held upright the strip is on top as well")
+    let typing = duo(softKeyboard(300))
+    check(typing.tabBar, resting.tabBar, "a keyboard leaves the tabs and buttons where they are")
+    check(typing.terminalArea, rect(0, 82, 951, 253), "the terminal ends where it begins")
+    check(duo(keyBar()).tabBar, resting.tabBar, "so does a key bar")
+
+    let upright = duo(upright: true)
+    check(upright.tabBar, rect(8, 20, 535, 56), "held upright it is the same row")
+    check(upright.terminalArea, rect(0, 82, 669, 835), "over the same width")
+
+    let mirrored = duo(sidebar: 300, rightToLeft: true)
+    check(mirrored.tabBar, rect(8, 20, 643, 56), "right to left the strip ends at the sidebar")
+    check(mirrored.leadingInset, 126, "whose header then clears the status bar")
+}
+
+private func besideStatusBarTests() {
+    print("pane-layout: beside the status bar")
+    let below = duo(topBar: nil)
+    check(below.tabBar, rect(0, 82, 951, 56), "where the system cannot say, the strip goes under the status bar")
+    check(below.leadingInset, 16, "clear of the corner")
+    check(below.terminalArea.minY, 138, "and the terminal under the strip")
+    check(below.bottomGap, 16, "with the room below it that goes with a status bar across the top")
+
+    let wider = duo(topBar: TopBarInsets(top: 20, left: 16, right: 180))
+    check(wider.tabBar, rect(8, 20, 771, 56), "more in the status bar: the strip gives way")
+    check(wider.terminalArea, duo().terminalArea, "and the terminal keeps its size")
+    let narrower = duo(topBar: TopBarInsets(top: 20, left: 16, right: 90))
+    check(narrower.tabBar, duo().tabBar, "less than Safari leaves it is not believed")
+    let left = duo(topBar: TopBarInsets(top: 20, left: 134, right: 16))
+    check(left.tabBar, rect(126, 20, 817, 56), "a status bar in the left corner is cleared on that side")
+
+    let across = duo(topBar: TopBarInsets(top: 20, left: 16, right: 500))
+    check(across.tabBar, below.tabBar, "one that takes half the row has it to itself")
+    let low = duo(topBar: TopBarInsets(top: 82, left: 16, right: 16))
+    check(low.tabBar, below.tabBar, "with room only under it, the strip goes under it")
+
+    // The answers these would get, were they asked: none has a status bar in a corner.
+    let sideways = window(
+        956, 440, left: 62, bottom: 21, right: 62, regular: true, statusBarCrossesTop: false, homeIndicator: true,
+    )
+    let pad = window(1180, 820, top: 24, bottom: 20, regular: true, sidebar: 300)
+    let phone = window(402, 874, top: 62, bottom: 34, regular: false, homeIndicator: true)
+    for (name, input) in [("a large phone on its side", sideways), ("an iPad", pad), ("a phone", phone)] {
+        for bar in [TopBarInsets(top: 0, left: 16, right: 16), TopBarInsets(top: 20, left: 16, right: 134)] {
+            var asked = input
+            asked.topBar = bar
+            check(PaneLayout(asked), PaneLayout(input), "\(name) stays as it is")
+        }
+    }
 }
 
 private func foldedDuoTests() {
