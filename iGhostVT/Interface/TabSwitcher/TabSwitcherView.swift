@@ -41,11 +41,25 @@ final class TabSwitcherPanel: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         onAppear?()
+        // No card takes the keyboard, and Escape would reach nothing.
+        becomeFirstResponder()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         onDisappear?()
+    }
+
+    override var canBecomeFirstResponder: Bool {
+        true
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(close))]
+    }
+
+    @objc private func close() {
+        onClose()
     }
 }
 
