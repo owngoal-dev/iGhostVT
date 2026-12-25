@@ -186,6 +186,13 @@
 			);
 			target = AA000000000000000000060A /* iGhostVTMac */;
 		};
+		AA0000000000000000000409 /* Exceptions for "Shared/Remote" folder in "GhostRemote" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				PairingExchange.swift,
+			);
+			target = AA0000000000000000000607 /* GhostRemote */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -264,6 +271,9 @@
 		};
 		AA000000000000000000050C /* Shared/Remote */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000000000409 /* Exceptions for "Shared/Remote" folder in "GhostRemote" target */,
+			);
 			path = Shared/Remote;
 			sourceTree = "<group>";
 		};
@@ -831,6 +841,8 @@
 				"$(SRCROOT)/Licenses/ghostty/notice.json",
 				"$(SRCROOT)/Licenses/zstd/LICENSE",
 				"$(SRCROOT)/Licenses/zstd/notice.json",
+				"$(SRCROOT)/Shared/P256/LICENSE",
+				"$(SRCROOT)/Shared/P256/notice.json",
 				"$(SRCROOT)/manifest.json",
 				"$(SRCROOT)/Configuration/Version.xcconfig",
 				"$(SRCROOT)/iGhostVT.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
@@ -843,7 +855,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
+			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\" --vendored \"$SRCROOT/Shared/P256\"\n";
 		};
 		AA0000000000000000000717 /* Collect Licenses */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1371,6 +1383,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "GHOST_REMOTE $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Shared/P256";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -1402,6 +1415,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "GHOST_REMOTE $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Shared/P256";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

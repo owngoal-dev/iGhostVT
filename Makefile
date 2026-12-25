@@ -46,6 +46,8 @@ endif
 XPC_SHIM_DIR        := $(ROOT_DIR)/Shared/XPCShim
 # The system's SPAKE2+, declared by this project (remote-access pairing).
 CORECRYPTO_SHIM_DIR := $(ROOT_DIR)/Shared/CoreCryptoShim
+# p256-m, which Ghost Remote runs the same exchange on.
+P256_DIR            := $(ROOT_DIR)/Shared/P256
 CONFIG_DIR          := $(ROOT_DIR)/Configuration
 VERSION_CONFIG      := $(CONFIG_DIR)/Version.xcconfig
 xcconfig_setting     = $(strip $(shell awk -F= '$$1 ~ /^[[:space:]]*$(1)[[:space:]]*$$/ { gsub(/[[:space:]]/, "", $$2); print $$2; exit }' "$(VERSION_CONFIG)"))
@@ -372,6 +374,23 @@ harness:
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PairedHosts" -name '*.swift' | sort) \
 		-o "$$harness_dir/paired-hosts" && \
 	"$$harness_dir/paired-hosts" && \
+	xcrun --sdk macosx clang -c -O2 "$(ROOT_DIR)/GhostRemote/P256Group.c" -o "$$harness_dir/P256Group.o" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -emit-library -static -emit-module -enable-testing \
+		-module-name GhostPairing -I "$(P256_DIR)" \
+		"$(ROOT_DIR)/GhostRemote/PairingExchange.swift" \
+		"$(ROOT_DIR)/GhostRemote/PairingSPAKE2Plus.swift" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange+Keys.swift" \
+		-emit-module-path "$$harness_dir/GhostPairing.swiftmodule" -o "$$harness_dir/libGhostPairing.a" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -emit-library -static -emit-module -enable-testing \
+		-module-name SystemPairing -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange.swift" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange+Keys.swift" \
+		-emit-module-path "$$harness_dir/SystemPairing.swiftmodule" -o "$$harness_dir/libSystemPairing.a" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$$harness_dir" -L "$$harness_dir" -I "$(P256_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		-lGhostPairing -lSystemPairing "$$harness_dir/P256Group.o" \
+		"$(ROOT_DIR)/Tests/PairingInterop/main.swift" \
+		-o "$$harness_dir/pairing-interop" && \
+	"$$harness_dir/pairing-interop" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemCRC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemFrame.swift" \
