@@ -12,6 +12,7 @@ enum AppEdition {
         static let identifierPrefix = "wiki.qaq.GhostRemote"
         static let bundlePrefix = "wiki.qaq.GhostRemote"
         static let actionPrefix = "ghostremote"
+        static let pathMarkLabel = "ghostremote relay-first v1"
     #else
         static let isRemoteOnly = false
         static let displayName = "iGhostVT"
@@ -23,5 +24,8 @@ enum AppEdition {
         static let bundlePrefix = "wiki.qaq.iGhostVT"
         /// For menu items the terminal adds.
         static let actionPrefix = "ighostvt"
+        /// What the stored marks of `RemotePathFile` are made from, here and in `ighostvt-cli`. Never change either app's:
+        /// the marks on a device would no longer be found.
+        static let pathMarkLabel = "ighostvt relay-first v1"
     #endif
 }
