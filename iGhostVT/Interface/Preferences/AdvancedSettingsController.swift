@@ -265,6 +265,7 @@ private final class AddressCell: UITableViewCell {
         accessibilityTraits = .button
 
         text.text = address
+        text.font = DS.font(.code)
         text.textColor = .secondaryLabel
         text.backgroundColor = .clear
         text.isEditable = false
@@ -299,9 +300,11 @@ private final class AddressCell: UITableViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func updateConfiguration(using state: UICellConfigurationState) {
-        super.updateConfiguration(using: state)
-        text.font = DS.font(.code)
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            text.font = DS.font(.code)
+        }
     }
 
     /// The text view has taps of its own, for the selection.

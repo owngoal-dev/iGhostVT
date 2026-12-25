@@ -34,7 +34,9 @@ final class FindTextField: UITextField, UITextFieldDelegate {
         enablesReturnKeyAutomatically = true
         clearButtonMode = .whileEditing
         focusEffect = nil
-        font = DS.font(.body)
+        // UIKit has to do the scaling: the clear button takes its size from it.
+        font = .preferredFont(forTextStyle: .body)
+        adjustsFontForContentSizeCategory = true
         placeholder = String(localized: "Find (field)")
         accessibilityLabel = String(localized: "Find (field)")
         setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -112,13 +114,6 @@ final class FindTextField: UITextField, UITextFieldDelegate {
     func textFieldShouldReturn(_: UITextField) -> Bool {
         search?.navigate(.older)
         return false
-    }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            font = DS.font(.body)
-        }
     }
 
     // MARK: - Keys

@@ -16,13 +16,13 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
 
     private let header = UIStackView()
     private let fileLabel = StyledLabel(.caption, color: .secondaryLabel)
-    private let countLabel = StyledLabel(.caption, color: .secondaryLabel.withAlphaComponent(0.7))
+    private let countLabel = StyledLabel(.caption, color: .secondaryLabel.faded(to: 0.7))
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let emptyView = UIStackView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let emptyIcon = UIImageView()
     private let emptyLabel = StyledLabel(.body, color: .secondaryLabel)
-    private let locationLabel = StyledLabel(.codeCaption, color: .secondaryLabel.withAlphaComponent(0.7))
+    private let locationLabel = StyledLabel(.codeCaption, color: .secondaryLabel.faded(to: 0.7))
     private let optionsItem = AccentBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: nil)
 
     init() {
@@ -356,7 +356,7 @@ private final class LogEntryCell: UITableViewCell {
         messageLabel.text = entry.message
         messageLabel.textColor = tint ?? (entry.level == .verbose ? .secondaryLabel : .label)
         detailsLabel.text = details.joined(separator: " · ")
-        detailsLabel.textColor = tint?.withAlphaComponent(0.8) ?? .secondaryLabel.withAlphaComponent(0.7)
+        detailsLabel.textColor = tint?.withAlphaComponent(0.8) ?? .secondaryLabel.faded(to: 0.7)
         backgroundColor = tint?.withAlphaComponent(0.06) ?? .clear
         accessibilityLabel = ([entry.message] + details).joined(separator: ", ")
     }
