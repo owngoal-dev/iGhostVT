@@ -265,7 +265,10 @@
                 remaining.remove(press)
                 interceptedPresses.insert(press)
                 let sender = UICommand(title: "", action: shortcut.action, propertyList: shortcut.propertyList)
-                UIApplication.shared.sendAction(shortcut.action, to: nil, from: sender, for: nil)
+                // Up from here, not from the first responder: with a hardware keyboard's focus system, keys come to a
+                // terminal that has let go of the keyboard as well, and then there may be none.
+                let target = target(forAction: shortcut.action, withSender: sender)
+                UIApplication.shared.sendAction(shortcut.action, to: target, from: sender, for: nil)
             }
             if !remaining.isEmpty {
                 super.pressesBegan(remaining, with: event)
