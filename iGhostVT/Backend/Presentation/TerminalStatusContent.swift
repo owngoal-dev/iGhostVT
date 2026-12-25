@@ -62,7 +62,7 @@ enum TerminalStatusContent: Equatable {
                     off. Turn it back on to open a terminal.
                     """,
                 ),
-                actions: [AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() }],
+                actions: [AlertAction("Turn On Helper", isDefault: true) { agent.activate() }],
             ))
         case .needsApproval:
             .card(Card(
@@ -76,7 +76,7 @@ enum TerminalStatusContent: Equatable {
                 ),
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Open Login Items", kind: .highlighted) { agent.openLoginItemsSettings() },
+                    AlertAction("Open Login Items", isDefault: true) { agent.openLoginItemsSettings() },
                 ],
             ))
         case .brokenInstallation:
@@ -90,7 +90,7 @@ enum TerminalStatusContent: Equatable {
                 ),
                 actions: [
                     AlertAction("Quit") { agent.quit() },
-                    AlertAction("Download", kind: .highlighted) { openInSystem(MacLaunchAgent.downloadPageURL) },
+                    AlertAction("Download", isDefault: true) { openInSystem(MacLaunchAgent.downloadPageURL) },
                 ],
             ))
         case let .failed(reason):
@@ -99,7 +99,7 @@ enum TerminalStatusContent: Equatable {
                 message: reason,
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() },
+                    AlertAction("Turn On Helper", isDefault: true) { agent.activate() },
                 ],
             ))
         }
@@ -124,7 +124,7 @@ enum TerminalStatusContent: Equatable {
                 message: reason,
                 actions: [
                     AlertAction("Close Tab", handler: onCloseTab),
-                    AlertAction("Retry", kind: .highlighted) { store.connect() },
+                    AlertAction("Retry", isDefault: true) { store.connect() },
                 ],
             ))
         case let .elsewhere(holder):
@@ -164,7 +164,7 @@ enum TerminalStatusContent: Equatable {
                 : String(localized: "Use Here moves it to this device."),
             actions: [
                 AlertAction("Close Tab", handler: onCloseTab),
-                AlertAction("Use Here", kind: .highlighted) { store.takeOver() },
+                AlertAction("Use Here", isDefault: true) { store.takeOver() },
             ],
         )
     }

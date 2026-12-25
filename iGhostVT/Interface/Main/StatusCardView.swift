@@ -1,41 +1,21 @@
 //
-//  AlertCardView.swift
+//  StatusCardView.swift
 //  iGhostVT
 //
 
 import SwiftUI
 import UIKit
 
-/// Shared dimmed backdrop for modal (`AlertViewController`) and inline (`SessionStatusOverlay`) alert cards.
-struct AlertBackdrop<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
-            content
-                .padding(DS.Padding.l)
-        }
-    }
-}
-
-/// Shared glass alert card shown inline by `SessionStatusOverlay` and modally by `AlertViewController`.
-struct AlertCardView: View {
+/// The glass card over a terminal that cannot be used (`SessionStatusOverlay`).
+struct StatusCardView: View {
     let title: String
     let message: String
     let actions: [AlertAction]
     /// Background tabs stay mounted; only the active one may claim first responder.
-    var claimsFirstResponder = true
-    var progress: AlertProgress?
+    let claimsFirstResponder: Bool
 
     var body: some View {
-        assert(actions.filter { $0.kind == .highlighted }.count <= 1, "an alert highlights one action at most")
-        return VStack(spacing: DS.Padding.l) {
+        VStack(spacing: DS.Padding.l) {
             Image("AlertIcon")
                 .resizable()
                 .scaledToFill()
@@ -55,23 +35,12 @@ struct AlertCardView: View {
                     .lineLimit(6)
             }
 
-            switch progress {
-            case .indeterminate:
-                ProgressView()
-            case let .fraction(value):
-                ProgressView(value: value)
-                    .animation(.easeOut(duration: 0.3), value: value)
-            case nil:
-                EmptyView()
-            }
-
-            if actions.count > 2 {
-                VStack(spacing: DS.Padding.s) {
-                    buttons
-                }
-            } else {
-                HStack(spacing: DS.Padding.s) {
-                    buttons
+            HStack(spacing: DS.Padding.s) {
+                ForEach(actions) { action in
+                    Button(action: action.handler) {
+                        Text(action.title)
+                    }
+                    .buttonStyle(StatusCardButtonStyle(isFilled: action.id == actions.defaultAction?.id))
                 }
             }
         }
@@ -83,7 +52,7 @@ struct AlertCardView: View {
         .accessibilityAddTraits(.isModal)
         .background {
             if claimsFirstResponder {
-                AlertFirstResponder {
+                StatusCardFirstResponder {
                     actions.defaultAction?.handler()
                 }
             }
@@ -91,20 +60,9 @@ struct AlertCardView: View {
     }
 }
 
-extension AlertCardView {
-    private var buttons: some View {
-        ForEach(actions) { action in
-            Button(action: action.handler) {
-                Text(action.title)
-            }
-            .buttonStyle(AlertButtonStyle(kind: actions.count == 1 ? .highlighted : action.kind))
-        }
-    }
-}
-
 /// Claims first responder asynchronously outside SwiftUI updates so the terminal drops its keyboard
 /// and Return invokes the card's default action.
-private struct AlertFirstResponder: UIViewRepresentable {
+private struct StatusCardFirstResponder: UIViewRepresentable {
     var onReturn: () -> Void
 
     func makeUIView(context _: Context) -> ClaimView {
@@ -249,12 +207,8 @@ private struct AlertFirstResponder: UIViewRepresentable {
     }
 }
 
-struct AlertButtonStyle: ButtonStyle {
-    let kind: AlertAction.Kind
-
-    private var isFilled: Bool {
-        kind != .normal
-    }
+private struct StatusCardButtonStyle: ButtonStyle {
+    let isFilled: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous)

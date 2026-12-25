@@ -102,8 +102,8 @@ final class HostUpdateFlow {
     private weak var window: PlatformWindow?
     private let unsupported: ((String?) -> Void)?
     private let finished: () -> Void
-    private var alert: AlertViewController?
-    private var content: AlertContent?
+    /// The one that follows the work, while it is up.
+    private var progress: SystemAlert?
     private var isCancelled = false
     private var keepsSessions = false
 
@@ -164,7 +164,7 @@ final class HostUpdateFlow {
     // MARK: - Steps
 
     private func start() async {
-        showProgress(String(localized: "Checking for Updates…"), progress: .indeterminate)
+        showProgress(String(localized: "Checking for Updates…"))
         let status = await follow(HostUpdateClient.ask(at: endpoint, check: true))
         guard !isCancelled else { return end() }
         guard let status else {
@@ -215,16 +215,14 @@ final class HostUpdateFlow {
         case (false, false):
             String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
         }
-        present(AlertViewController(
-            content: AlertContent(
-                title: isRemote
-                    ? String(localized: "Install iGhostVT \(version) on \(displayName)?")
-                    : String(localized: "Install iGhostVT \(version)?"),
-                message: message,
-            ),
+        present(SystemAlert(
+            verbatim: isRemote
+                ? String(localized: "Install iGhostVT \(version) on \(displayName)?")
+                : String(localized: "Install iGhostVT \(version)?"),
+            message: message,
             actions: [
-                AlertAction("Later") { self.end() },
-                AlertAction("Install", kind: .highlighted) {
+                AlertAction("Later", role: .cancel) { self.end() },
+                AlertAction("Install", isDefault: true) {
                     Task { await self.install(version) }
                 },
             ],
@@ -232,7 +230,7 @@ final class HostUpdateFlow {
     }
 
     private func install(_ version: String) async {
-        showProgress(String(localized: "Downloading iGhostVT \(version)"), progress: .fraction(0))
+        showProgress(String(localized: "Downloading iGhostVT \(version)"))
         var status = await follow(HostUpdateClient.ask(at: endpoint, install: true))
         guard !isCancelled else { return end() }
         // Past the swap the helper restarts, so the answer can be a lost
@@ -240,11 +238,7 @@ final class HostUpdateFlow {
         // download gets there between two asks. What the host runs now
         // decides.
         if (status?.state ?? .idle) == .idle {
-            showProgress(
-                String(localized: "Installing iGhostVT \(version)"),
-                progress: .indeterminate,
-                cancellable: false
-            )
+            showProgress(String(localized: "Installing iGhostVT \(version)"), cancellable: false)
             if let settled = await settledVersion(version) {
                 status = settled
             }
@@ -274,7 +268,7 @@ final class HostUpdateFlow {
             // The app relaunches the moment the Mac says the copy is in
             // place (`MacLaunchAgent.watchForInstalledUpdate`); this is
             // what shows until it does.
-            showProgress(String(localized: "Restarting iGhostVT…"), progress: .indeterminate, cancellable: false)
+            showProgress(String(localized: "Restarting iGhostVT…"), cancellable: false)
             // Should the relaunch not come, the alert says what to do.
             Task {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
@@ -285,12 +279,12 @@ final class HostUpdateFlow {
             }
             return
         }
-        present(AlertViewController(
+        present(SystemAlert(
             title: "iGhostVT \(version) Installed",
             message: keepsSessions
                 ? "\(displayName) is restarting iGhostVT."
                 : "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
-            actions: [AlertAction("Done", kind: .highlighted) { self.end() }],
+            actions: [AlertAction("Done", isDefault: true) { self.end() }],
         ))
     }
 
@@ -318,22 +312,18 @@ final class HostUpdateFlow {
     }
 
     private func show(_ status: HostUpdateStatus) {
-        guard let content else { return }
+        guard let progress else { return }
         let version = status.latestVersion ?? ""
         switch status.state {
         case .downloading:
-            let fraction = status.progress ?? 0
-            content.title = String(localized: "Downloading iGhostVT \(version)")
-            content.message = fraction.formatted(.percent.precision(.fractionLength(0)))
-            content.progress = .fraction(fraction)
+            progress.title = String(localized: "Downloading iGhostVT \(version)")
+            progress.message = (status.progress ?? 0).formatted(.percent.precision(.fractionLength(0)))
         case .verifying:
-            content.title = String(localized: "Checking the Signature")
-            content.message = String(localized: "iGhostVT \(version)")
-            content.progress = .indeterminate
+            progress.title = String(localized: "Checking the Signature")
+            progress.message = String(localized: "iGhostVT \(version)")
         case .installing:
-            content.title = String(localized: "Installing iGhostVT \(version)")
-            content.message = ""
-            content.progress = .indeterminate
+            progress.title = String(localized: "Installing iGhostVT \(version)")
+            progress.message = ""
         default:
             break
         }
@@ -341,31 +331,26 @@ final class HostUpdateFlow {
 
     // MARK: - Alerts
 
-    private func showProgress(_ title: String, progress: AlertProgress, cancellable: Bool = true) {
-        if let content {
-            content.title = title
-            content.message = ""
-            content.progress = progress
+    private func showProgress(_ title: String, cancellable: Bool = true) {
+        if let progress {
+            progress.title = title
+            progress.message = ""
             return
         }
-        let content = AlertContent(title: title, progress: progress)
-        let alert = AlertViewController(
-            content: content,
+        let alert = SystemAlert(
+            verbatim: title,
             // Cancel stops the Mac too: a check, or an install that has not
             // reached the swap. Past it there is nothing left to stop.
-            actions: cancellable ? [AlertAction("Cancel") { self.cancel() }] : [],
+            actions: cancellable ? [AlertAction("Cancel", role: .cancel) { self.cancel() }] : [],
         )
         alert.onDismissUnanswered = { [weak self] in self?.cancel() }
-        self.content = content
-        self.alert = alert
+        progress = alert
         present(alert)
     }
 
     private func closeProgress(then next: @escaping () -> Void) {
-        let alert = alert
-        self.alert = nil
-        content = nil
-        if let alert {
+        if let alert = progress {
+            progress = nil
             alert.close(then: next)
         } else {
             next()
@@ -379,9 +364,10 @@ final class HostUpdateFlow {
                 unsupported(message.isEmpty ? nil : message)
                 return
             }
-            self.present(AlertViewController(
-                content: AlertContent(title: title, message: message),
-                actions: [AlertAction("Done", kind: .highlighted) { self.end() }],
+            self.present(SystemAlert(
+                verbatim: title,
+                message: message,
+                actions: [AlertAction("Done", isDefault: true) { self.end() }],
             ))
         }
     }
@@ -398,7 +384,7 @@ final class HostUpdateFlow {
     /// takes it down — another alert, its window closing — and one that
     /// cannot be shown at all ends it at once, so the flow never stays
     /// marked as running.
-    private func present(_ alert: AlertViewController) {
+    private func present(_ alert: SystemAlert) {
         // A flow already over (cancelled, or a window that went away)
         // shows nothing more.
         guard !hasEnded else { return }
@@ -417,9 +403,8 @@ final class HostUpdateFlow {
     private func end() {
         guard !hasEnded else { return }
         hasEnded = true
-        if let alert {
-            self.alert = nil
-            content = nil
+        if let alert = progress {
+            progress = nil
             alert.close()
         }
         finished()

@@ -411,6 +411,11 @@ final class TerminalTab: ObservableObject, Identifiable {
         return !store.isIdleAtPrompt
     }
 
+    /// A remote tab that is not attached here closes without a question.
+    var detachesUnasked: Bool {
+        isRemote && (store.isHeldElsewhere || store.hasFailed)
+    }
+
     var isCoveredByStatusAlert: Bool {
         if !MacLaunchAgent.shared.isReady {
             return true

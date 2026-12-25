@@ -51,7 +51,7 @@ final class SessionStatusView: UIView {
 
     private var content = TerminalStatusContent.none
     private let backdrop = UIView()
-    private var card: AlertCard?
+    private var card: StatusCard?
     private var pill: StatusPillView?
     private var transfer: TransferPillView?
 
@@ -66,7 +66,7 @@ final class SessionStatusView: UIView {
         store = tab.store
         self.onCloseTab = onCloseTab
         super.init(frame: .zero)
-        backdrop.backgroundColor = AlertCard.backdropColor
+        backdrop.backgroundColor = .black.withAlphaComponent(0.25)
         backdrop.alpha = 0
         addSubview(backdrop, insets: .zero)
         addLayoutGuide(area)
@@ -183,9 +183,8 @@ final class SessionStatusView: UIView {
 
     // MARK: - Parts
 
-    private func makeCard(_ content: TerminalStatusContent.Card) -> AlertCard {
-        let card = AlertCard(actions: content.actions, claimsFirstResponder: isActive)
-        card.show(title: content.title, message: content.message)
+    private func makeCard(_ content: TerminalStatusContent.Card) -> StatusCard {
+        let card = StatusCard(content, claimsFirstResponder: isActive)
         card.setShown(false)
         addSubview(card)
         card.center(in: area)

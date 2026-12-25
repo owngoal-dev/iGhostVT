@@ -196,7 +196,7 @@ final class TerminalRootController: UIViewController {
                 }
                 .store(in: &cancellables)
         }
-        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+        NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.alertDidDisappear() }
             .store(in: &cancellables)
@@ -661,7 +661,7 @@ final class TerminalRootController: UIViewController {
         animated flag: Bool,
         completion: (() -> Void)? = nil,
     ) {
-        if viewControllerToPresent is AlertViewController {
+        if viewControllerToPresent is SystemAlert {
             focus.keyboardWillBeTaken()
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
@@ -669,7 +669,7 @@ final class TerminalRootController: UIViewController {
 
     /// A turn after the alert left, by when its button did what it does and another alert may be up.
     private func alertDidDisappear() {
-        guard let window = view.window, prompts?.isShowing != true, !AlertViewController.isShowing(in: window) else {
+        guard let window = view.window, prompts?.isShowing != true, !SystemAlert.isShowing(in: window) else {
             return
         }
         focus.keyboardMayReturn()

@@ -67,10 +67,10 @@ enum RelayImport {
                 waiting = nil
                 return
             }
-            guard !AlertViewController.isShowing(in: window) else {
+            guard !SystemAlert.isShowing(in: window) else {
                 if alertObserver == nil {
                     alertObserver = NotificationCenter.default.addObserver(
-                        forName: AlertViewController.didDisappear,
+                        forName: SystemAlert.didDisappear,
                         object: nil,
                         queue: .main,
                     ) { _ in
@@ -105,14 +105,14 @@ enum RelayImport {
     #endif
 
     /// The question for `request`. Every answer calls `finish`.
-    static func alert(for request: Request, finish: @escaping () -> Void) -> AlertViewController {
+    static func alert(for request: Request, finish: @escaping () -> Void) -> SystemAlert {
         let configuration: RelayConfiguration
         switch request {
         case let .unusable(message):
-            let alert = AlertViewController(
+            let alert = SystemAlert(
                 title: "Unable to Use This Relay",
                 message: "\(message)",
-                actions: [AlertAction("Done", kind: .highlighted, handler: finish)],
+                actions: [AlertAction("Done", isDefault: true, handler: finish)],
             )
             alert.onDismissUnanswered = finish
             return alert
@@ -122,16 +122,16 @@ enum RelayImport {
 
         let current = RelayConfigurationStore.current
         if current == configuration {
-            let alert = AlertViewController(
+            let alert = SystemAlert(
                 title: "Relay Already in Use",
                 message: "This device already uses “\(configuration.name)”.",
-                actions: [AlertAction("Done", kind: .highlighted, handler: finish)],
+                actions: [AlertAction("Done", isDefault: true, handler: finish)],
             )
             alert.onDismissUnanswered = finish
             return alert
         }
-        let cancel = AlertAction("Cancel", handler: finish)
-        let save = AlertAction("Use Relay", kind: .highlighted) {
+        let cancel = AlertAction("Cancel", role: .cancel, handler: finish)
+        let save = AlertAction("Use Relay", isDefault: true) {
             finish()
             do {
                 try RelayConfigurationStore.save(configuration)
@@ -142,19 +142,19 @@ enum RelayImport {
         // Same relay and key: only the address moved. A rotated key is a
         // new configuration even under the same relay id.
         if let current, current.relayID == configuration.relayID, current.key == configuration.key {
-            return AlertViewController(
+            return SystemAlert(
                 title: "Update the Relay “\(configuration.name)”?",
                 message: "Its address becomes \(configuration.endpointDescription).",
                 actions: [cancel, save],
             )
         } else if let current {
-            return AlertViewController(
+            return SystemAlert(
                 title: "Replace the Relay “\(current.name)”?",
                 message: "This device will use “\(configuration.name)” at \(configuration.endpointDescription) instead. Devices reach each other through it when they are not on the same network.",
                 actions: [cancel, save],
             )
         } else {
-            return AlertViewController(
+            return SystemAlert(
                 title: "Use the Relay “\(configuration.name)”?",
                 message: "Devices with remote access reach each other through \(configuration.endpointDescription) when they are not on the same network. Paired devices still need their pairing.",
                 actions: [cancel, save],

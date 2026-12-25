@@ -613,9 +613,10 @@ import SwiftUI
             tint: Color? = nil
         ) -> some View {
             Button {
-                AlertViewController(
-                    content: AlertContent(title: title, message: message),
-                    actions: [AlertAction("Done", kind: .highlighted) {}],
+                SystemAlert(
+                    verbatim: title,
+                    message: message,
+                    actions: [AlertAction("Done", isDefault: true) {}],
                 ).present(in: window)
             } label: {
                 HStack(spacing: 4) {

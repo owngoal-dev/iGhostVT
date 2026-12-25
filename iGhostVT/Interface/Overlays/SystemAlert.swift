@@ -1,0 +1,144 @@
+//
+//  SystemAlert.swift
+//  iGhostVT
+//
+
+import UIKit
+
+/// One system alert, over whatever its window shows. A window has one at a time.
+final class SystemAlert: UIAlertController {
+    /// Posted once it is off screen and what was answered has run.
+    static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
+
+    /// Runs if it goes without a button having been pressed: its page or its window closed, or another alert took its
+    /// place. The cancel button's action unless set.
+    var onDismissUnanswered: (() -> Void)?
+
+    private var hasAnswered = false
+    private var refusals = 0
+
+    /// Those on their way into a window that is still clearing what was there. Often nobody else holds them, and a
+    /// prompt that took the moment between two alerts for a free window would take the second one down.
+    private static var waiting: [SystemAlert: UIWindow] = [:]
+
+    convenience init(title: String.LocalizationValue, message: String.LocalizationValue, actions: [AlertAction]) {
+        self.init(verbatim: String(localized: title), message: String(localized: message), actions: actions)
+    }
+
+    convenience init(verbatim title: String, message: String = "", actions: [AlertAction]) {
+        self.init(title: title, message: message, preferredStyle: .alert)
+        onDismissUnanswered = actions.first { $0.role == .cancel }?.handler
+        for action in actions {
+            let button = UIAlertAction(title: action.title, style: action.role.style) { [weak self] _ in
+                guard self?.hasAnswered != true else { return }
+                self?.hasAnswered = true
+                action.handler()
+            }
+            addAction(button)
+            if action.id == actions.defaultAction?.id {
+                preferredAction = button
+            }
+        }
+    }
+
+    // MARK: - Showing
+
+    /// Counts one that is about to be shown, and one whose answer has yet to run.
+    static func isShowing(in window: UIWindow) -> Bool {
+        guard !waiting.values.contains(window) else { return true }
+        var controller = window.rootViewController?.presentedViewController
+        while let current = controller {
+            if current is SystemAlert {
+                return true
+            }
+            controller = current.presentedViewController
+        }
+        return false
+    }
+
+    /// Goes on the frontmost page once nothing there is moving: UIKit drops an alert presented meanwhile.
+    func present(in window: UIWindow?) {
+        // A try can be taken late. The next one would find this very alert in front, and dismiss it to make room.
+        guard !hasAnswered, presentingViewController == nil, let window, let root = window.rootViewController else {
+            Self.waiting[self] = nil
+            return
+        }
+        Self.waiting[self] = window
+        var presenter = root
+        while let presented = presenter.presentedViewController {
+            if presented.isBeingPresented || presented.isBeingDismissed, let coordinator = presented.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    self?.present(in: window)
+                }
+                return
+            }
+            guard !presented.isBeingDismissed else { break }
+            guard !(presented is SystemAlert) else {
+                presented.dismiss(animated: true) { [weak self] in
+                    self?.present(in: window)
+                }
+                return
+            }
+            presenter = presented
+        }
+        presenter.present(self, animated: true)
+        guard presentingViewController == nil else {
+            Self.waiting[self] = nil
+            return
+        }
+        // UIKit refuses without a word: a menu still closing, a window that has yet to come up.
+        refusals += 1
+        guard refusals < 20 else {
+            AppLog.warning(.app, "an alert was not presented: the window stayed busy")
+            Self.waiting[self] = nil
+            return leave()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.present(in: window)
+        }
+    }
+
+    /// Takes it down without running an action. `completion` runs once it is gone.
+    func close(then completion: (() -> Void)? = nil) {
+        hasAnswered = true
+        // UIKit drops a dismissal while it is still coming up.
+        if isBeingPresented || isBeingDismissed, let coordinator = transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.close(then: completion)
+            }
+        } else if presentingViewController != nil, !isBeingDismissed {
+            dismiss(animated: true, completion: completion)
+        } else {
+            Self.waiting[self] = nil
+            leave()
+            completion?()
+        }
+    }
+
+    // MARK: - Leaving
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        // UIKit runs the pressed button's action right after this.
+        DispatchQueue.main.async { self.leave() }
+    }
+
+    private func leave() {
+        if !hasAnswered {
+            hasAnswered = true
+            onDismissUnanswered?()
+        }
+        NotificationCenter.default.post(name: Self.didDisappear, object: self)
+    }
+}
+
+extension AlertAction.Role {
+    fileprivate var style: UIAlertAction.Style {
+        switch self {
+        case .normal: .default
+        case .cancel: .cancel
+        case .destructive: .destructive
+        }
+    }
+}

@@ -13,22 +13,21 @@ enum PromptAlerts {
         _ tab: TerminalTab,
         in tabManager: TabManager,
         finish: @escaping () -> Void,
-    ) -> AlertViewController {
+    ) -> SystemAlert {
         if let hostName = tab.remoteHostName {
-            return AlertViewController(
+            return SystemAlert(
                 title: "Close “\(tab.displayTitle)”?",
                 message: "The terminal can keep running on “\(hostName)”.",
-                // Detach leads as Return's default; Cancel stays last as the unanswered-dismissal fallback.
                 actions: [
-                    AlertAction("Detach Session", kind: .highlighted, closesTab: true) {
+                    AlertAction("Detach Session", isDefault: true) {
                         tabManager.detach(tab)
                         finish()
                     },
-                    AlertAction("Terminate Session", kind: .filled, closesTab: true) {
+                    AlertAction("Terminate Session", role: .destructive) {
                         tabManager.close(tab, from: .confirmation)
                         finish()
                     },
-                    AlertAction("Cancel", handler: finish),
+                    AlertAction("Cancel", role: .cancel, handler: finish),
                 ],
             )
         }
@@ -37,12 +36,12 @@ enum PromptAlerts {
         } else {
             "This closes the tab and stops everything running in it."
         }
-        return AlertViewController(
+        return SystemAlert(
             title: "Close “\(tab.displayTitle)”?",
             message: message,
             actions: [
-                AlertAction("Cancel", handler: finish),
-                AlertAction("Close Tab", kind: .highlighted, closesTab: true) {
+                AlertAction("Cancel", role: .cancel, handler: finish),
+                AlertAction("Close Tab", role: .destructive, isDefault: true) {
                     tabManager.close(tab, from: .confirmation)
                     finish()
                 },
@@ -54,16 +53,16 @@ enum PromptAlerts {
     static func clipboard(
         _ request: TerminalClipboardConfirmationRequest,
         finish: @escaping () -> Void,
-    ) -> AlertViewController {
-        AlertViewController(
+    ) -> SystemAlert {
+        SystemAlert(
             title: title(for: request.kind),
             message: message(for: request),
             actions: [
-                AlertAction("Deny") {
+                AlertAction("Deny", role: .cancel) {
                     request.respond(allow: false)
                     finish()
                 },
-                AlertAction("Allow", kind: .highlighted) {
+                AlertAction("Allow", isDefault: true) {
                     request.respond(allow: true)
                     finish()
                 },
@@ -101,8 +100,8 @@ enum PromptAlerts {
         return head.count > limit ? "“\(flattened)…”" : "“\(flattened)”"
     }
 
-    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> AlertViewController {
-        let alert = AlertViewController(
+    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> SystemAlert {
+        let alert = SystemAlert(
             title: "Move iGhostVT to Applications?",
             message: """
             iGhostVT works from your Applications folder, so your \
@@ -114,28 +113,24 @@ enum PromptAlerts {
                     finish()
                     agent.quit()
                 },
-                AlertAction("Move", kind: .highlighted) {
+                AlertAction("Move", isDefault: true) {
                     finish()
                     agent.moveToApplications()
                 },
             ],
         )
-        // Window close dismisses without an answer; clear the slot instead of running Quit.
+        // Quit is no way to cancel: neither Escape nor closing the window presses it.
         alert.onDismissUnanswered = finish
-        #if os(macOS)
-            // Nor on Escape.
-            alert.cancelAction = nil
-        #endif
         return alert
     }
 
-    static func updated(finish: @escaping () -> Void) -> AlertViewController {
-        AlertViewController(
+    static func updated(finish: @escaping () -> Void) -> SystemAlert {
+        SystemAlert(
             title: "iGhostVT Was Updated",
             message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
             actions: [
-                AlertAction("Later", handler: finish),
-                AlertAction("Quit", kind: .highlighted) {
+                AlertAction("Later", role: .cancel, handler: finish),
+                AlertAction("Quit", isDefault: true) {
                     finish()
                     AppTermination.terminate()
                 },

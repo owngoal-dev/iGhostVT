@@ -180,3 +180,13 @@ private final class TransferCancelButton: UIButton {
         bounds.insetBy(dx: -DS.Padding.m, dy: -DS.Padding.m).contains(point)
     }
 }
+
+private extension UIProgressView {
+    /// Figures can arrive in bursts, seconds apart over a slow link: glide between them rather than jump.
+    func glide(to value: Double, animated: Bool) {
+        guard animated else { return setProgress(Float(value), animated: false) }
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            self.setProgress(Float(value), animated: true)
+        }
+    }
+}

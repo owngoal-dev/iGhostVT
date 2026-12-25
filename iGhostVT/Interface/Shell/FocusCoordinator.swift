@@ -46,7 +46,7 @@ final class FocusCoordinator {
     /// An alert is up, or the next one is about to be.
     private var hasOpenQuestion: Bool {
         tabManager.closeRequest != nil || !tabManager.clipboardRequests.isEmpty
-            || interface.window.map(AlertViewController.isShowing(in:)) == true
+            || interface.window.map(SystemAlert.isShowing(in:)) == true
     }
 
     /// Gives the active terminal the keyboard. On iOS this raises the software keyboard.

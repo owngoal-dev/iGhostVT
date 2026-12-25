@@ -1,14 +1,13 @@
 //
-//  AlertCard.swift
+//  StatusCard.swift
 //  iGhostVT
 //
 
 import UIKit
 
-/// The glass card of an alert (`AlertViewController`) and of a terminal that cannot be used (`SessionStatusView`).
+/// The glass card over a terminal that cannot be used (`SessionStatusView`).
 /// While it is up it is the first responder: the terminal gives up its keyboard and Return presses the default button.
-final class AlertCard: GlassPanelView {
-    static let backdropColor = UIColor.black.withAlphaComponent(0.25)
+final class StatusCard: GlassPanelView {
     private static let width: CGFloat = 350
 
     /// Cards of tabs behind stay in place; only the one in front may take the keyboard.
@@ -26,14 +25,8 @@ final class AlertCard: GlassPanelView {
     private let defaultAction: AlertAction?
     private var isHandlingReturn = false
 
-    private let titleLabel = StyledLabel(.title)
-    private let messageLabel = StyledLabel(.detail)
-    private let spinner = UIActivityIndicatorView(style: .medium)
-    private let progressBar = UIProgressView(progressViewStyle: .default)
-
-    init(actions: [AlertAction], claimsFirstResponder: Bool = true) {
-        assert(actions.filter { $0.kind == .highlighted }.count <= 1, "an alert highlights one action at most")
-        defaultAction = actions.defaultAction
+    init(_ content: TerminalStatusContent.Card, claimsFirstResponder: Bool) {
+        defaultAction = content.actions.defaultAction
         self.claimsFirstResponder = claimsFirstResponder
 
         let icon = UIImageView(image: UIImage(named: "AlertIcon"))
@@ -42,13 +35,18 @@ final class AlertCard: GlassPanelView {
         icon.layer.cornerRadius = DS.Radius.m
         icon.layer.cornerCurve = .continuous
 
+        let titleLabel = StyledLabel(.title)
+        titleLabel.text = content.title
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 0
         titleLabel.accessibilityTraits.insert(.header)
+        let messageLabel = StyledLabel(.detail)
+        messageLabel.text = content.message
+        messageLabel.isHidden = content.message.isEmpty
         messageLabel.textAlignment = .center
         messageLabel.numberOfLines = 6
 
-        let text = UIStackView(arrangedSubviews: [icon, titleLabel, messageLabel, spinner, progressBar])
+        let text = UIStackView(arrangedSubviews: [icon, titleLabel, messageLabel])
         text.axis = .vertical
         text.alignment = .center
         text.spacing = DS.Padding.l
@@ -57,18 +55,15 @@ final class AlertCard: GlassPanelView {
         let scroll = UIScrollView()
         scroll.addSubview(text, insets: .zero)
 
-        let rows = UIStackView(arrangedSubviews: [scroll])
+        let buttons = UIStackView(arrangedSubviews: content.actions.map { [defaultAction] action in
+            StatusCardButton(action, isFilled: action.id == defaultAction?.id)
+        })
+        buttons.distribution = .fillEqually
+        buttons.spacing = DS.Padding.s
+
+        let rows = UIStackView(arrangedSubviews: [scroll, buttons])
         rows.axis = .vertical
         rows.spacing = DS.Padding.l
-        if !actions.isEmpty {
-            let buttons = UIStackView(arrangedSubviews: actions.map { action in
-                AlertButton(action, isFilled: actions.count == 1 || action.kind != .normal)
-            })
-            buttons.axis = actions.count > 2 ? .vertical : .horizontal
-            buttons.distribution = actions.count > 2 ? .fill : .fillEqually
-            buttons.spacing = DS.Padding.s
-            rows.addArrangedSubview(buttons)
-        }
 
         let padding = DS.Padding.l
         super.init(
@@ -89,7 +84,6 @@ final class AlertCard: GlassPanelView {
             icon.heightAnchor.constraint(equalToConstant: 64),
             titleLabel.widthAnchor.constraint(equalTo: text.widthAnchor),
             messageLabel.widthAnchor.constraint(equalTo: text.widthAnchor),
-            progressBar.widthAnchor.constraint(equalTo: text.widthAnchor),
             text.widthAnchor.constraint(equalTo: scroll.widthAnchor),
             wholeText,
         ])
@@ -98,28 +92,9 @@ final class AlertCard: GlassPanelView {
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(alertDidDisappear),
-            name: AlertViewController.didDisappear,
+            name: SystemAlert.didDisappear,
             object: nil,
         )
-    }
-
-    func show(title: String, message: String, progress: AlertProgress? = nil) {
-        titleLabel.text = title
-        messageLabel.text = message
-        messageLabel.isHidden = message.isEmpty
-        spinner.isHidden = progress != .indeterminate
-        if progress == .indeterminate {
-            spinner.startAnimating()
-        } else {
-            spinner.stopAnimating()
-        }
-        if case let .fraction(value) = progress {
-            let isShown = !progressBar.isHidden && window != nil
-            progressBar.isHidden = false
-            progressBar.glide(to: value, animated: isShown)
-        } else {
-            progressBar.isHidden = true
-        }
     }
 
     // MARK: - First responder
@@ -216,7 +191,7 @@ final class AlertCard: GlassPanelView {
     }
 }
 
-private final class AlertButton: UIButton {
+private final class StatusCardButton: UIButton {
     private let caption: StyledLabel
     private let isFilled: Bool
 
@@ -269,15 +244,5 @@ private final class AlertButton: UIButton {
         caption.textColor = isFilled ? .white : tintColor
         backgroundColor = isFilled ? tintColor : .clear
         layer.borderColor = tintColor.resolvedColor(with: traitCollection).cgColor
-    }
-}
-
-extension UIProgressView {
-    /// Figures can arrive in bursts, seconds apart over a slow link: glide between them rather than jump.
-    func glide(to value: Double, animated: Bool) {
-        guard animated else { return setProgress(Float(value), animated: false) }
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.setProgress(Float(value), animated: true)
-        }
     }
 }

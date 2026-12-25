@@ -12,7 +12,7 @@ final class SettingsController: UINavigationController {
     private let onDismiss: () -> Void
     private var subscriptions: Set<AnyCancellable> = []
     private var relayRequest: RelayImport.Request?
-    private var relayQuestion: AlertViewController?
+    private var relayQuestion: SystemAlert?
 
     init(onDismiss: @escaping () -> Void) {
         self.onDismiss = onDismiss
@@ -50,7 +50,7 @@ final class SettingsController: UINavigationController {
                 }
             }
             .store(in: &subscriptions)
-        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+        NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             // A turn later, once whoever showed the alert has let go of it.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.askAboutRelay() }
@@ -77,7 +77,7 @@ final class SettingsController: UINavigationController {
     /// Waits for an alert that came up meanwhile instead of taking its place.
     private func askAboutRelay() {
         guard let request = relayRequest, relayQuestion == nil, let window = viewIfLoaded?.window,
-              !AlertViewController.isShowing(in: window)
+              !SystemAlert.isShowing(in: window)
         else { return }
         let question = RelayImport.alert(for: request) { [weak self] in
             self?.relayQuestion = nil

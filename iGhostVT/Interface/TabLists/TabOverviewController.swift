@@ -296,12 +296,12 @@ final class TabOverviewController: UIViewController {
             tabManager.closeAll()
             return
         }
-        AlertViewController(
+        SystemAlert(
             title: "Close All Tabs?",
             message: "This closes all tabs and stops everything running in them.",
             actions: [
-                AlertAction("Cancel"),
-                AlertAction("Close All", kind: .highlighted) { [tabManager] in
+                AlertAction("Cancel", role: .cancel),
+                AlertAction("Close All", role: .destructive, isDefault: true) { [tabManager] in
                     tabManager.closeAll()
                 },
             ],

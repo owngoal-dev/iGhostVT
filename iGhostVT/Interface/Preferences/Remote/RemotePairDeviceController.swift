@@ -136,9 +136,10 @@ final class RemotePairDeviceController: SetupStepController, UITextFieldDelegate
         // The page may have been left meanwhile, and its window has other things on it.
         guard let window = view.window else { return }
         field.resignFirstResponder()
-        AlertViewController(
-            content: AlertContent(title: String(localized: "Unable to Pair"), message: message),
-            actions: [AlertAction("Done", kind: .highlighted) { [weak self] in
+        SystemAlert(
+            verbatim: String(localized: "Unable to Pair"),
+            message: message,
+            actions: [AlertAction("Done", isDefault: true) { [weak self] in
                 self?.field.becomeFirstResponder()
             }]
         ).present(in: window)
