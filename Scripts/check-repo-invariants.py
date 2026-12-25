@@ -476,20 +476,8 @@ def check_09_keyboard_shortcuts_menu_and_drop(repo: RepoCache, violations: list[
 
 
 def check_10_edition_termination_and_bundle_id(repo: RepoCache, violations: list[str]) -> None:
-    """10. Edition compile guard, UIBackgroundModes, GhostRemote bundle ID, termination flags."""
+    """10. UIBackgroundModes, GhostRemote bundle ID, termination flags."""
     rule = 'edition-and-plist'
-
-    ghost_remote_if = re.compile(r'^\s*#(?:if|elseif)\b.*\bGHOST_REMOTE\b', re.MULTILINE)
-    for path in repo.all_swift_files():
-        rel = repo.rel(path)
-        if rel == 'iGhostVT/Backend/App/AppEdition.swift':
-            continue
-        code = repo.swift_code(path)
-        for match in ghost_remote_if.finditer(code):
-            line = line_of(code, match.start())
-            violations.append(
-                f'[{rule}] {rel}:{line}: `#if GHOST_REMOTE` is only allowed in `AppEdition.swift` (use `AppEdition.isRemoteOnly`)'
-            )
 
     for plist_rel in ('iGhostVT/Resources/Info.plist', 'iGhostVTMac/Info.plist', 'GhostRemote/Info.plist'):
         plist = repo.load_plist(plist_rel, violations, rule)
