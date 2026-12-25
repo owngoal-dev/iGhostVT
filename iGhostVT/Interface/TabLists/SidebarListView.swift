@@ -179,7 +179,7 @@ final class SidebarListView: UIView {
     private func showTheme() {
         let background = AppTheme.shared.backgroundColor
         backgroundColor = background
-        // Rows scroll away behind New Tab.
+        // A row that comes or goes does not show through New Tab.
         newTabBar.backgroundColor = background
         hairline.backgroundColor = AppTheme.shared.hairlineColor
     }
@@ -229,7 +229,6 @@ final class SidebarListView: UIView {
             tableView.contentInset.bottom = layout.listBottomInset
         }
         tableView.verticalScrollIndicatorInsets.bottom = layout.listBottomInset
-            + layoutInput.newTabHeight + SidebarLayout.listPadding
         // Has it ask for the height again, unless that would upset the gap open for a dragged tab.
         if dropSession == nil, tableView.rectForFooter(inSection: 0).height != layout.listFooterHeight {
             UIView.performWithoutAnimation { tableView.performBatchUpdates(nil) }
@@ -257,7 +256,7 @@ final class SidebarListView: UIView {
         return SidebarLayout(input)
     }
 
-    /// New Tab follows the last row, and stays at the bottom of the list once the rows no longer fit.
+    /// New Tab follows the last row.
     private func placeNewTab() {
         let layout = layout
         newTabBar.frame = CGRect(
@@ -310,7 +309,7 @@ final class SidebarListView: UIView {
         let shown = dataSource.snapshot().itemIdentifiers
         guard shown != tabManager.tabs.map(\.id) else { return }
         UIView.updateTabList(motion) { self.showTabs(animated: $0) }
-        // A new row can land under New Tab, or past the end of the screen.
+        // A new row can land past the end of the screen.
         if let active = tabManager.activeTabID, !shown.contains(active),
            let indexPath = dataSource.indexPath(for: active), window != nil
         {

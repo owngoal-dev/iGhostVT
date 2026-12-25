@@ -63,6 +63,7 @@ struct SidebarLayout: Equatable {
     var listBottomInset: CGFloat
     /// The list's content under its last row, all of what is left to see and never less than New Tab needs.
     var listFooterHeight: CGFloat
+    /// Right after the last row, wherever that is: anywhere else it would cover some.
     var newTabTop: CGFloat
     var settingsCenter: CGFloat
 
@@ -82,6 +83,6 @@ struct SidebarLayout: Equatable {
             uncoveredBottom - listTop - Self.listHeaderHeight - input.rowsHeight,
         )
         let rowsEnd = listTop + Self.listHeaderHeight + input.rowsHeight - input.scrolled
-        newTabTop = min(rowsEnd + Self.rowSpacing / 2, max(listTop, uncoveredBottom - newTabRoom))
+        newTabTop = rowsEnd + Self.rowSpacing / 2
     }
 }
