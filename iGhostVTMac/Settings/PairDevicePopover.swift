@@ -16,6 +16,7 @@ final class PairDevicePopover: SetupPopover {
     private let spinner = NSProgressIndicator()
     private var isPairing = false
     private var isPaired = false
+    private weak var failure: SystemAlert?
 
     init(_ host: DiscoveredRemoteHost) {
         self.host = host
@@ -59,6 +60,11 @@ final class PairDevicePopover: SetupPopover {
         }
     }
 
+    override func popoverDidClose(_ notification: Notification) {
+        super.popoverDidClose(notification)
+        failure?.close()
+    }
+
     private func pair(_ code: String) {
         guard !isPairing else { return }
         isPairing = true
@@ -84,20 +90,18 @@ final class PairDevicePopover: SetupPopover {
     /// The field takes the keyboard back once the alert is answered, for the next try.
     private func showFailure(_ message: String, fallback: NSWindow?) {
         field.clear()
-        let alert = AlertViewController(
-            content: AlertContent(title: String(localized: "Unable to Pair"), message: message),
-            actions: [AlertAction("Done", kind: .highlighted) { [weak self] in
+        let alert = SystemAlert(
+            verbatim: String(localized: "Unable to Pair"),
+            message: message,
+            actions: [AlertAction("Done", isDefault: true) { [weak self] in
                 guard let self else { return }
-                fit()
                 field.isEnabled = true
                 view.window?.makeFirstResponder(field)
             }],
         )
-        if view.window?.isVisible == true {
-            alert.present(over: self)
-        } else {
-            alert.present(in: fallback)
-        }
+        failure = alert
+        // On the popover itself: a sheet on the window it hangs from closes it.
+        alert.present(in: view.window?.isVisible == true ? view.window : fallback)
     }
 }
 

@@ -108,9 +108,10 @@ final class UpdatePhaseView: NSStackView {
 
     private func explain() {
         guard let explanation = look.explanation else { return }
-        AlertViewController(
-            content: AlertContent(title: explanation.title, message: explanation.message),
-            actions: [AlertAction("Done", kind: .highlighted)],
+        SystemAlert(
+            verbatim: explanation.title,
+            message: explanation.message,
+            actions: [AlertAction("Done", isDefault: true)],
         ).present(in: window)
     }
 

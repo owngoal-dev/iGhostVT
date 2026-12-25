@@ -184,3 +184,18 @@ private final class PillButton: NSButton {
         handler()
     }
 }
+
+private extension NSProgressIndicator {
+    /// Figures can arrive in bursts, seconds apart over a slow link: glide between them rather than jump.
+    func glide(to value: Double, animated: Bool) {
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            doubleValue = value
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().doubleValue = value
+        }
+    }
+}

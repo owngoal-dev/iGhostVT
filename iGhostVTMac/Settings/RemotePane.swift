@@ -13,7 +13,7 @@ final class RemotePane: NSViewController {
     private var update: () -> Void = {}
     /// What is in the field; empty means the name set on the device.
     private var name = RemoteDeviceIdentity.chosenName ?? ""
-    private var relayAlert: AlertViewController?
+    private var relayAlert: SystemAlert?
     private var changes: AnyCancellable?
     private var relayRequests: AnyCancellable?
 
@@ -54,7 +54,7 @@ final class RemotePane: NSViewController {
         directory.start()
         relayRequests = RelayImport.pending.receive(on: DispatchQueue.main)
             .map { _ in () }
-            .merge(with: NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+            .merge(with: NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
                 .receive(on: DispatchQueue.main)
                 .map { _ in () })
             .sink { [weak self] in self?.askAboutRelay() }
@@ -70,7 +70,7 @@ final class RemotePane: NSViewController {
     /// Once nothing else is being asked in the window. Every answer, and none, clears the request.
     private func askAboutRelay() {
         guard relayAlert == nil, let request = RelayImport.pending.value,
-              let window = view.window, !AlertViewController.isShowing(in: window)
+              let window = view.window, !SystemAlert.isShowing(in: window)
         else { return }
         let alert = RelayImport.alert(for: request) { [weak self] in
             self?.relayAlert = nil
