@@ -22,6 +22,7 @@ from pathlib import Path
 from repo_sources import (
     SKIP_DIRS,
     RepoCache,
+    blank_inactive,
     find_matching_delimiter,
     is_macos_only_condition,
     line_of,
@@ -46,7 +47,7 @@ PRODUCTION_SWIFT_ROOTS = (
 
 
 # ---------------------------------------------------------------------------
-# Invariant checks (1..13)
+# Invariant checks (1..15)
 # ---------------------------------------------------------------------------
 
 
@@ -1049,6 +1050,70 @@ def check_14_ablation_failure_mode_guards(repo: RepoCache, violations: list[str]
             )
 
 
+def _ghost_remote_sources(repo: RepoCache, pbx: str) -> list[Path]:
+    """The Swift files of the GhostRemote target: its synchronized folders without their exceptions."""
+    target = next(
+        body
+        for _, body in _iter_pbx_entries(_extract_pbx_section(pbx, 'PBXNativeTarget'))
+        if re.search(r'\bname = GhostRemote;', body)
+    )
+    groups = re.search(r'fileSystemSynchronizedGroups = \((.*?)\);', target, re.DOTALL)
+    folders = re.findall(r'/\* (.+?) \*/', groups.group(1))
+    left_out = {
+        f'{folder}/{name}'
+        for folder, names in re.findall(
+            r'/\* Exceptions for "([^"]+)" folder in "GhostRemote" target \*/ = \{.*?membershipExceptions = \((.*?)\);',
+            pbx,
+            re.DOTALL,
+        )
+        for name in re.findall(r'^\s*"?(.+?)"?,$', names, re.MULTILINE)
+    }
+    return [path for path in repo.swift_files(*folders) if repo.rel(path) not in left_out]
+
+
+def check_15_ghost_remote_texts(repo: RepoCache, violations: list[str]) -> None:
+    """15. Ghost Remote does not name iGhostVT, and the texts it words itself are translated."""
+    rule = 'ghost-remote-texts'
+
+    # 15a. No string in the GhostRemote target's sources names iGhostVT.
+    conditions = {'GHOST_REMOTE': True, 'os(iOS)': True, 'os(macOS)': False, 'targetEnvironment(macCatalyst)': False}
+    for path in _ghost_remote_sources(repo, repo.raw(repo.root / 'iGhostVT.xcodeproj/project.pbxproj')):
+        code = blank_inactive(repo.swift_code(path), conditions).splitlines()
+        text = blank_inactive(repo.swift_no_comments(path), conditions)
+        for number, (line, bare) in enumerate(zip(text.splitlines(), code), 1):
+            if line.count('iGhostVT') > bare.count('iGhostVT'):
+                violations.append(
+                    f'[{rule}] {repo.rel(path)}:{number}: Ghost Remote would show the name iGhostVT '
+                    '(word the text for both apps, or add it to both `EditionText.swift`)'
+                )
+
+    # 15b. The shared catalog names iGhostVT in a key or not at all: Scripts/trim-ghost-remote.py goes by the keys.
+    shared_rel = 'iGhostVT/Resources/Localizable.xcstrings'
+    shared = json.loads(repo.raw(repo.root / shared_rel))['strings']
+    for key, entry in shared.items():
+        if 'iGhostVT' not in key and 'iGhostVT' in json.dumps(entry.get('localizations', {})):
+            violations.append(f'[{rule}] {shared_rel}: a translation names iGhostVT, but its key does not: "{key}"')
+
+    # 15c. Every text of GhostRemote/EditionText.swift is in its catalog, in every language of the shared one.
+    own_rel = 'GhostRemote/EditionText.xcstrings'
+    own = json.loads(repo.raw(repo.root / own_rel))['strings']
+    argument = re.compile(r'\\\((?:[^()]|\([^()]*\))*\)|%(?:\d+\$)?(?:@|lld)')
+    code = repo.swift_no_comments(repo.root / 'GhostRemote/EditionText.swift')
+    used = {
+        argument.sub('%@', key)
+        for key in re.findall(r'localized: "((?:[^"\\]|\\\((?:[^()]|\([^()]*\))*\)|\\.)*)", table: table', code)
+    }
+    translated = {argument.sub('%@', key) for key in own}
+    for key in sorted(used - translated):
+        violations.append(f'[{rule}] {own_rel}: has no entry for "{key}"')
+    for key in sorted(translated - used):
+        violations.append(f'[{rule}] {own_rel}: "{key}" is not in `GhostRemote/EditionText.swift`')
+    languages = {language for entry in shared.values() for language in entry.get('localizations', {})}
+    for key, entry in own.items():
+        for language in sorted(languages - set(entry.get('localizations', {}))):
+            violations.append(f'[{rule}] {own_rel}: "{key}" is not translated into {language}')
+
+
 CHECKS = (
     check_01_no_project_generators,
     check_02_remote_spm_and_build_settings,
@@ -1064,6 +1129,7 @@ CHECKS = (
     check_12_zstd_licenses_web_and_release_workflows,
     check_13_relay_remote_and_mcp_invariants,
     check_14_ablation_failure_mode_guards,
+    check_15_ghost_remote_texts,
 )
 
 

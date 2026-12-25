@@ -74,6 +74,7 @@ ACCESSIBILITY_CHECK := $(ROOT_DIR)/Scripts/check-accessibility.py
 STALE_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-stale-strings.py
 FORMAT_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-format-strings.py
 REPO_INVARIANTS_CHECK := $(ROOT_DIR)/Scripts/check-repo-invariants.py
+GHOST_REMOTE_CHECK  := $(ROOT_DIR)/Scripts/check-ghost-remote.py
 FLOOR_AUDIT         := $(ROOT_DIR)/Scripts/audit-ios-floor.sh
 # The oldest iOS the package claims: the lowest IPHONEOS_DEPLOYMENT_TARGET in
 # the project, which is the app's and the daemon's (the widget's is higher and
@@ -711,6 +712,7 @@ ipa: ios-sdk-check
 		-destination "$(DEVICE_DESTINATION)" \
 		build
 	"$(FLOOR_AUDIT)" "$(IOS_DEPLOYMENT_FLOOR)" "$(GHOST_REMOTE_APP)"
+	"$(GHOST_REMOTE_CHECK)" "$(GHOST_REMOTE_APP)"
 	@staging="$$(mktemp -d)"; trap 'rm -rf "$$staging"' EXIT; \
 	mkdir -p "$$staging/Payload" "$$(dirname "$(IPA_OUTPUT)")"; \
 	ditto "$(GHOST_REMOTE_APP)" "$$staging/Payload/GhostRemote.app"; \
