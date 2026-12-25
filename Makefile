@@ -554,6 +554,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabGrouping.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/App/LaunchRequest.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/Welcome.swift" \
 		"$(ROOT_DIR)/Tests/LaunchAgentResume/StandIns.swift" \
 		"$(ROOT_DIR)/Tests/LaunchAgentResume/main.swift" \
 		-o "$$harness_dir/launch-agent-resume" && \

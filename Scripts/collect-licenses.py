@@ -6,7 +6,7 @@ list is made of what this build actually links, not a hand-kept copy that
 drifts:
 
   1. the app itself — the repository's LICENSE, versioned from
-     Configuration/Version.xcconfig;
+     Configuration/Version.xcconfig, under the name given with --name;
   2. the vendored notices under Licenses/ — one folder per component whose
      license the package scan cannot reach, each holding a LICENSE and a
      notice.json (name, url, and where its version comes from). Ghostty is
@@ -96,10 +96,10 @@ def xcconfig_setting(path, key):
     fail(f"{key} is missing from {path}")
 
 
-def app_entry(project):
+def app_entry(project, name):
     manifest = json.load(open(os.path.join(project, "manifest.json"), encoding="utf-8"))
     return entry(
-        "iGhostVT",
+        name,
         xcconfig_setting(os.path.join(project, "Configuration", "Version.xcconfig"), "MARKETING_VERSION"),
         manifest.get("homepage", ""),
         read(os.path.join(project, "LICENSE")),
@@ -193,11 +193,12 @@ def main():
     parser.add_argument("--project", required=True, help="the repository root (SRCROOT)")
     parser.add_argument("--build-dir", required=True, help="Xcode's BUILD_DIR, used to find SourcePackages")
     parser.add_argument("--output", required=True, help="where to write Licenses.json")
+    parser.add_argument("--name", default="iGhostVT", help="what the app being built is called")
     parser.add_argument("--vendored", action="append", default=[], help="a vendored notice only this target ships")
     arguments = parser.parse_args()
 
     checkouts = os.path.join(find_source_packages(arguments.build_dir), "checkouts")
-    entries = [app_entry(arguments.project)]
+    entries = [app_entry(arguments.project, arguments.name)]
     entries += vendored_entries(arguments.project, checkouts, arguments.vendored)
     entries += package_entries(arguments.project, checkouts)
 

@@ -55,7 +55,7 @@ final class TerminalRootController: UIViewController {
             interface: interface,
             isKeyboardUp: { [keyboard] in keyboard.isUp },
             isCovered: { [weak interface] in
-                interface.map { $0.showsSettingsSheet || $0.isSwitcherShowing } ?? true
+                interface.map { $0.showsSettingsSheet || $0.isSwitcherShowing || $0.isWelcoming } ?? true
             },
         )
         super.init(nibName: nil, bundle: nil)
@@ -218,6 +218,7 @@ final class TerminalRootController: UIViewController {
         keyboard.remeasure()
         view.setNeedsLayout()
         if notification == UIScene.didActivateNotification {
+            showWelcome()
             focus.keyboardMayReturn()
         }
     }
@@ -608,6 +609,32 @@ final class TerminalRootController: UIViewController {
         self.divider = divider
     }
 
+    // MARK: - Welcome
+
+    /// Over the terminals left from before, which come back below it. UIKit drops a presentation while the window is
+    /// busy, and an alert that came first is answered first, so this tries again until it is taken.
+    private func showWelcome() {
+        guard interface.isWelcoming, interface.welcome == nil,
+              view.window?.windowScene?.activationState == .foregroundActive
+        else { return }
+        if presentedViewController == nil {
+            let welcome = WelcomeController { [weak self] in self?.welcomeDidClose() }
+            present(welcome, animated: true)
+            if welcome.presentingViewController != nil {
+                interface.welcome = welcome
+                return
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.showWelcome() }
+    }
+
+    private func welcomeDidClose() {
+        interface.welcome = nil
+        // Asked for meanwhile, by a file that was opened for example.
+        settingsRequested(interface.showsSettingsSheet)
+        focus.keyboardMayReturn()
+    }
+
     // MARK: - Settings and Alerts
 
     /// How long a presentation waits for a menu or another page to be out of the way.
@@ -615,7 +642,7 @@ final class TerminalRootController: UIViewController {
 
     private func settingsRequested(_ isShown: Bool) {
         if isShown {
-            guard settings == nil else { return }
+            guard settings == nil, !interface.isWelcoming else { return }
             focus.keyboardWillBeTaken()
             let controller = SettingsController { [weak self] in self?.settingsDidClose() }
             settings = controller

@@ -676,6 +676,8 @@ check(RuntimeEnvironment.isExecutable("/bin/sh"), "an existing shell is seen as 
 check(!RuntimeEnvironment.isExecutable("/bin/nope-not-here"), "a missing shell is not")
 check(!RuntimeEnvironment.isExecutable("/etc"), "a directory is not executable")
 
+runShellRuleTests()
+
 print("shell launch planning")
 if let plan = ShellLaunch.plan(requestedShell: nil) {
     check(plan.command.first?.hasPrefix("/") == true, "the default plan execs an absolute path")

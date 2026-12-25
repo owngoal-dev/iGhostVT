@@ -180,7 +180,10 @@ final class TabManager: ObservableObject {
         guard let unasked = owedFreshTabIsUnasked else { return }
         owedFreshTabIsUnasked = nil
         if unasked {
-            LaunchRequest.afterwards { [weak self] in self?.openFreshTab() }
+            LaunchRequest.afterwards { [weak self] in
+                // Its shell is the one chosen there.
+                Welcome.afterwards { self?.openFreshTab() }
+            }
         } else {
             openFreshTab()
         }

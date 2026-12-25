@@ -229,6 +229,9 @@ final class PeerSession {
             xpc_array_append_value(array, xpc_string_create(path))
         }
         xpc_dictionary_set_value(reply, iGhostVTWireKey.shells, array)
+        if let automatic = ShellLaunch.automaticShellPath {
+            xpc_dictionary_set_string(reply, iGhostVTWireKey.automaticShell, automatic)
+        }
         return .success
     }
 

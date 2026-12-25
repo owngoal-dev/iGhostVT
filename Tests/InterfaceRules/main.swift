@@ -20,6 +20,7 @@ windowLayoutTests()
 alertKeyTests()
 alertReadingTests()
 windowOrderTests()
+shellChoicesTests()
 
 if failures.isEmpty {
     print("interface-rules: all passed")

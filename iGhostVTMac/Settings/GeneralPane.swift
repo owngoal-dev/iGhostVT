@@ -166,10 +166,10 @@ private final class ShellPicker {
     }
 
     func load() {
-        XPCDaemonTransport.listShells { [weak self] paths in
-            guard let paths else { return }
+        XPCDaemonTransport.listShells { [weak self] shells in
+            guard let shells else { return }
             Task { @MainActor in
-                self?.available = paths
+                self?.available = shells.paths
                 self?.update()
             }
         }

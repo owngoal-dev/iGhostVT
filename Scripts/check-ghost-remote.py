@@ -86,7 +86,7 @@ def main(argv):
     problems = []
     for path in sorted(path for path in app.rglob("*") if path.is_file()):
         relative = path.relative_to(app)
-        # The licenses begin with the project's own.
+        # The licenses begin with the project's own, and the address of its source.
         if relative.name == "Licenses.json" or "_CodeSignature" in relative.parts:
             continue
         for text in strings(path):
