@@ -20,6 +20,7 @@ final class TabCardCell: UICollectionViewCell {
     var onClose: (() -> Void)?
 
     private let card = UIView()
+    private let header = UIStackView()
     private let names = TabCardName(.captionEmphasis, spacing: 1)
     private let lockBadge = TabLockBadgeView()
     private lazy var closeButton = TabListCloseButton { [weak self] in self?.onClose?() }
@@ -47,7 +48,7 @@ final class TabCardCell: UICollectionViewCell {
 
         names.onActivate = { [weak self] in self?.onSelect?() }
         names.isAccessibilityElement = true
-        let header = UIStackView(arrangedSubviews: [names, lockBadge, closeButton])
+        [names, lockBadge, closeButton].forEach(header.addArrangedSubview)
         header.alignment = .center
         header.spacing = DS.Padding.xs
         header.setCustomSpacing(DS.Padding.m, after: names)
@@ -104,6 +105,8 @@ final class TabCardCell: UICollectionViewCell {
 
     func showTheme() {
         card.backgroundColor = AppTheme.shared.backgroundColor
+        header.followThemeLook(traitCollection)
+        preview.showTheme()
         showBorder()
     }
 
@@ -126,7 +129,7 @@ final class TabCardCell: UICollectionViewCell {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
-            showBorder()
+            showTheme()
         }
     }
 
@@ -195,10 +198,15 @@ private final class TabCardPreview: UIView {
         style.baseWritingDirection = .leftToRight
         text.attributedText = NSAttributedString(string: screen, attributes: [
             .font: UIFont.monospacedSystemFont(ofSize: 7, weight: .regular),
-            .foregroundColor: UIColor.label,
+            .foregroundColor: AppTheme.shared.foregroundColor,
             .paragraphStyle: style,
         ])
         setNeedsLayout()
+    }
+
+    func showTheme() {
+        guard text.attributedText != nil else { return }
+        text.textColor = AppTheme.shared.foregroundColor
     }
 
     override func layoutSubviews() {

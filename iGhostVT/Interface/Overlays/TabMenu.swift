@@ -92,8 +92,11 @@ enum TabMenu {
     }
 
     /// Since iOS 26 this menu's icons take the accent color. Not a disabled row's: a color of its own would not dim.
+    /// It is the accent of the theme shown, whether the menu is light or dark: one from a bar looks as the bar does.
     private static func accented(_ image: UIImage?) -> UIImage? {
         guard #available(iOS 26.0, *) else { return image }
-        return image?.withTintColor(InterfaceAccent.color, renderingMode: .alwaysOriginal)
+        let accent = InterfaceAccent.current
+        let color = AppearancePreference.isDark ? accent.dark.color : accent.light.color
+        return image?.withTintColor(color, renderingMode: .alwaysOriginal)
     }
 }

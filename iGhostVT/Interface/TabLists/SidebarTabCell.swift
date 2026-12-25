@@ -77,7 +77,19 @@ final class SidebarTabCell: UITableViewCell {
     func show(_ tab: TerminalTab, isActive: Bool) {
         names.tab = tab
         self.isActive = isActive
+        showTheme()
         lockObservation = tab.attributes.$lock.sink { [weak self] in self?.showLock($0) }
+    }
+
+    func showTheme() {
+        plate.followThemeLook(traitCollection)
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            showTheme()
+        }
     }
 
     private func showLock(_ lock: TabLock?) {

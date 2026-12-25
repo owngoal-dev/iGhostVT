@@ -11,6 +11,11 @@ class WelcomePageController: UIViewController {
     private static let columnWidth: CGFloat = 480
 
     let column = UIStackView()
+    /// Below the navigation bar.
+    private(set) lazy var columnTop = column.topAnchor.constraint(
+        equalTo: scrollView.contentLayoutGuide.topAnchor,
+        constant: DS.Padding.s
+    )
     private let scrollView = UIScrollView()
     private let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let buttonTitle: String
@@ -41,7 +46,7 @@ class WelcomePageController: UIViewController {
         NSLayoutConstraint.activate(
             center(column) + [
                 content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-                column.topAnchor.constraint(equalTo: content.topAnchor, constant: DS.Padding.s),
+                columnTop,
                 column.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DS.Padding.xl),
             ]
         )
