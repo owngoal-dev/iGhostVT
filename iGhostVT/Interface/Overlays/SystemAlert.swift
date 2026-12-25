@@ -135,24 +135,31 @@ final class SystemAlert: UIAlertController {
         becomeFirstResponder()
     }
 
-    /// UIKit's own has none for Return where there is a focus system.
+    /// None, UIKit's own included: it repeats a command while its key is held, and one held since before the alert came
+    /// up must not answer it.
     override var keyCommands: [UIKeyCommand]? {
-        let commands = [
-            UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(pressDefault)),
-            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(pressCancel)),
-            UIKeyCommand(input: ".", modifierFlags: .command, action: #selector(pressCancel)),
-        ]
-        commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
-        return commands
+        nil
     }
 
-    @objc private func pressDefault() {
-        press(defaultAction)
+    /// Runs once for a key, as it goes down. No key goes on from here: UIKit would repeat what is typed, and the terminal
+    /// would get the rest once the alert is gone.
+    override func pressesBegan(_ presses: Set<UIPress>, with _: UIPressesEvent?) {
+        for key in presses.compactMap(\.key) {
+            let modifiers = key.modifierFlags.subtracting([.numericPad, .alphaShift])
+            switch key.keyCode {
+            case .keyboardReturnOrEnter, .keypadEnter:
+                if modifiers.isEmpty { press(defaultAction) }
+            case .keyboardEscape:
+                if modifiers.isEmpty { press(cancelAction) }
+            default:
+                if modifiers == .command, key.charactersIgnoringModifiers == "." { press(cancelAction) }
+            }
+        }
     }
 
-    @objc private func pressCancel() {
-        press(cancelAction)
-    }
+    override func pressesChanged(_: Set<UIPress>, with _: UIPressesEvent?) {}
+    override func pressesEnded(_: Set<UIPress>, with _: UIPressesEvent?) {}
+    override func pressesCancelled(_: Set<UIPress>, with _: UIPressesEvent?) {}
 
     private func press(_ action: AlertAction?) {
         guard let action, !hasAnswered, !isBeingDismissed else { return }
