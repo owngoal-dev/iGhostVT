@@ -523,6 +523,24 @@ harness:
 		"$(ROOT_DIR)/Tests/WindowPrompts/main.swift" \
 		-o "$$harness_dir/window-prompts" && \
 	"$$harness_dir/window-prompts" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir" -L "$$harness_dir" -lGhosttyTerminal \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabManager.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabManager+LaunchAgent.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/DaemonSessionDirectory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/SessionLaunch.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabDrop.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabGrouping.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/LaunchRequest.swift" \
+		"$(ROOT_DIR)/Tests/LaunchAgentResume/StandIns.swift" \
+		"$(ROOT_DIR)/Tests/LaunchAgentResume/main.swift" \
+		-o "$$harness_dir/launch-agent-resume" && \
+	"$$harness_dir/launch-agent-resume" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Remote/RemoteSessionCatalog.swift" \
+		"$(ROOT_DIR)/Tests/RemoteSessionCatalog/main.swift" \
+		-o "$$harness_dir/remote-session-catalog" && \
+	"$$harness_dir/remote-session-catalog" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		$$(find "$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules" "$(ROOT_DIR)/Tests/InterfaceRules" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/DesignTokens.swift" "$(ROOT_DIR)/iGhostVTMac/Window/WindowLayout.swift" \

@@ -94,14 +94,11 @@ final class TerminalWindowController: NSWindowController {
         tabManager.didChange.sink { [weak self] _ in
             self?.followActiveTab()
         }.store(in: &subscriptions)
-        MacLaunchAgent.shared.$status
-            .removeDuplicates()
-            .dropFirst()
-            // Sent ahead of the change, which everything below reads.
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] status in
-                self?.agentDidChange(to: status)
-            }.store(in: &subscriptions)
+        tabManager.followLaunchAgent(isSceneActive: { [weak self] in
+            self?.isActive == true
+        }, then: { [weak self] in
+            self?.focus.update()
+        }).store(in: &subscriptions)
         let center = NotificationCenter.default
         center.publisher(for: SystemAlert.didDisappear)
             // The next alert of a queue comes up in the same turn.
@@ -135,23 +132,6 @@ final class TerminalWindowController: NSWindowController {
     }
 
     // MARK: - The helper, and coming to the front
-
-    private func agentDidChange(to status: MacLaunchAgent.Status) {
-        switch status {
-        case .enabled:
-            if isActive {
-                tabManager.noteSceneActive()
-            }
-            tabManager.retryFailedTabs()
-            tabManager.resumeLeftovers()
-            HostSessionWatcher.shared.check()
-        case .rebinding:
-            break
-        default:
-            tabManager.openOwedFreshTab()
-        }
-        focus.update()
-    }
 
     private var isActive: Bool {
         NSApp.isActive && window?.isVisible == true
