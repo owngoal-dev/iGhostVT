@@ -30,6 +30,9 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     /// Captures unconsumed hardware typing when no focus-system item is focused so the first
     /// keystroke on an unfocused tab focuses and reaches the terminal instead of being dropped.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if !targetEnvironment(macCatalyst)
+            heldClose.keyWentDown()
+        #endif
         guard presses.allSatisfy(Self.isTypingPress),
               !isShowingModal,
               UIFocusSystem.focusSystem(for: self)?.focusedItem == nil,
@@ -215,8 +218,16 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         AppWindows.openWindow()
     }
 
-    func closeTab(_: Any?) {
+    #if !targetEnvironment(macCatalyst)
+        private var heldClose = HeldCommand()
+    #endif
+
+    func closeTab(_ sender: Any?) {
         #if !targetEnvironment(macCatalyst)
+            // A terminal sends its own, once for a key, and keeps the key to itself.
+            if sender is UIKeyCommand, heldClose.isRepeat(at: ProcessInfo.processInfo.systemUptime) {
+                return
+            }
             if let topPage {
                 return close(topPage)
             }
