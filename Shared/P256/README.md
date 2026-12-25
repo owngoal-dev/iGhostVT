@@ -8,7 +8,7 @@ system's corecrypto (`Shared/CoreCryptoShim`); the two are byte-compatible.
 
 | File | Origin |
 | --- | --- |
-| `p256-m.c`, `p256-m.h`, `LICENSE` | [mpg/p256-m](https://github.com/mpg/p256-m) at `44af59e0cff5d3b1d653bc333814077ef830e1bd` (Apache-2.0), **unmodified**. The same code ships in Mbed TLS as its P-256 driver. |
+| `p256-m.c`, `p256-m.h`, `LICENSE` (its `apache-2.0.txt`) | [mpg/p256-m](https://github.com/mpg/p256-m) at `44af59e0cff5d3b1d653bc333814077ef830e1bd` (Apache-2.0), **unmodified**. The same code ships in Mbed TLS as its P-256 driver. |
 | `p256_group.h`, `module.modulemap` | This project: the `CP256` module Swift imports. |
 | `../../GhostRemote/P256Group.c` | This project: the group operations, compiled together with `p256-m.c` as one translation unit. |
 

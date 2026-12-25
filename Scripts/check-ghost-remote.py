@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 # What Ghost Remote and iGhostVT say to each other, to a relay and to the
-# system's file types. These must stay the same in both apps.
+# system's file types, and what a stored key is made from. These must stay as
+# they are in both apps.
 SHARED = {
     "_ighostvt._tcp",
     "EXPORTER-ighostvt-device-proof",
@@ -32,6 +33,7 @@ SHARED = {
     "ighostvt-pair-v1",
     "ighostvt-pairing",
     "ighostvt-pairing-v1",
+    "ighostvt relay-first v1",
     "ighostvt-relay",
     "ighostvt-relay-v1",
     "wiki.qaq.ighostvt remote pairing v1",

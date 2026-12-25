@@ -112,7 +112,7 @@ enum RemotePathFile {
     }
 
     private static func key(for host: PairedRemoteHost, on network: String) -> String {
-        let message = Data("\(AppEdition.actionPrefix) relay-first v1\u{0}\(host.id)\u{0}\(network)".utf8)
+        let message = Data("ighostvt relay-first v1\u{0}\(host.id)\u{0}\(network)".utf8)
         let code = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: host.deviceKey))
         return Data(code).prefix(16).base64EncodedString()
     }

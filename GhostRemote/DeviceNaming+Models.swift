@@ -11,7 +11,7 @@ extension DeviceNaming {
         return model.flatMap { marketingNames[$0] }
     }
 
-    /// Every iPhone and iPad that runs iOS 15 or later, through the models on sale in November 2026.
+    /// Every iPhone, iPad and iPod touch that runs iOS 15 or later, through the models on sale in November 2026.
     private static let marketingNames: [String: String] = [
         // iPhone
         "iPhone8,1": "iPhone 6s",
@@ -151,5 +151,7 @@ extension DeviceNaming {
         "iPad17,4": "iPad Pro 13-inch (M5)",
         "iPad19,1": "iPad mini (A20 Pro)",
         "iPad19,2": "iPad mini (A20 Pro)",
+        // iPod touch
+        "iPod9,1": "iPod touch (7th generation)",
     ]
 }
