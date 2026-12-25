@@ -64,12 +64,19 @@ enum AppMenus {
                 command(#selector(AppCommandResponder.newWindow(_:))),
             ].compactMap(\.self),
         )
+        let closeTab = command(#selector(AppCommandResponder.closeTab(_:)))
+        #if !targetEnvironment(macCatalyst)
+            // Held, it would go on from the page it closes to the tab behind.
+            if #available(iOS 26.0, *) {
+                closeTab.repeatBehavior = .nonRepeatable
+            }
+        #endif
         let closeGroup = UIMenu(
             title: "",
             identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).file.close"),
             options: .displayInline,
             children: [
-                command(#selector(AppCommandResponder.closeTab(_:))),
+                closeTab,
                 command(#selector(AppCommandResponder.closeWindow(_:))),
             ],
         )
