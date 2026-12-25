@@ -8,8 +8,8 @@ import UIKit
 /// The first page: the app's icon and name, and what it does.
 final class WelcomeFeaturesController: WelcomePageController {
     private static let iconSize: CGFloat = 64
-    /// A page lower than this, but at least so wide, has the icon beside the title: an iPhone or a small iPad on its side.
-    private static let lowHeight: CGFloat = 660
+    /// At least so wide, a page that is lower than the sheet asks for has the icon beside the title: an iPhone or a small
+    /// iPad on its side.
     private static let wideWidth: CGFloat = 500
     /// The icon and the title.
     private let heading = UIStackView()
@@ -29,7 +29,7 @@ final class WelcomeFeaturesController: WelcomePageController {
         icon.layer.cornerCurve = .continuous
         icon.widthAnchor.constraint(equalToConstant: Self.iconSize).isActive = true
         icon.heightAnchor.constraint(equalToConstant: Self.iconSize).isActive = true
-        let title = WelcomeTitleView(EditionText.welcome)
+        let title = WelcomeTitleLabel()
         let subtitle = StyledLabel(.body, color: .secondaryLabel)
         subtitle.text = EditionText.welcomeSubtitle
         subtitle.numberOfLines = 0
@@ -54,7 +54,7 @@ final class WelcomeFeaturesController: WelcomePageController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        let isLow = view.bounds.height < Self.lowHeight && view.bounds.width >= Self.wideWidth
+        let isLow = view.bounds.height < WelcomeController.sheetSize.height && view.bounds.width >= Self.wideWidth
         arrangeHeading(isBeside: isLow && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
     }
 
@@ -76,42 +76,13 @@ final class WelcomeFeaturesController: WelcomePageController {
     }
 }
 
-/// The app's name in the accent color, with a terminal's cursor blinking after it.
-private final class WelcomeTitleView: UIView {
-    private let text: String
-    private let label = StyledLabel(.heroTitle)
-    /// The same text all clear but for the cursor, which so stays in its place at any size and in any language.
-    private let cursor = StyledLabel(.heroTitle)
-
-    init(_ text: String) {
-        self.text = text
-        super.init(frame: .zero)
-        for label in [label, cursor] {
-            label.numberOfLines = 0
-            label.translatesAutoresizingMaskIntoConstraints = false
-            label.isAccessibilityElement = false
-            addSubview(label)
-            NSLayoutConstraint.activate([
-                label.topAnchor.constraint(equalTo: topAnchor),
-                label.leadingAnchor.constraint(equalTo: leadingAnchor),
-                label.bottomAnchor.constraint(equalTo: bottomAnchor),
-                label.trailingAnchor.constraint(equalTo: trailingAnchor),
-            ])
-        }
-        isAccessibilityElement = true
-        accessibilityLabel = text.replacingOccurrences(of: "\n", with: " ")
-        accessibilityTraits = .header
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(blink),
-            name: UIAccessibility.reduceMotionStatusDidChangeNotification,
-            object: nil
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+/// The title of the first page, with the app's name in the accent color.
+private final class WelcomeTitleLabel: StyledLabel {
+    init() {
+        super.init(.heroTitle)
+        numberOfLines = 0
+        accessibilityTraits.insert(.header)
+        show()
     }
 
     override func tintColorDidChange() {
@@ -119,68 +90,10 @@ private final class WelcomeTitleView: UIView {
         show()
     }
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil {
-            show()
-            blink()
-        }
-    }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            show()
-        }
-    }
-
     private func show() {
-        let words = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.label])
-        let name = (text as NSString).range(of: AppEdition.displayName)
-        words.addAttribute(.foregroundColor, value: tintColor ?? .label, range: name)
-        words.append(block(isShown: false))
-        let mark = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.clear])
-        mark.append(block(isShown: true))
-        // The name is in Latin letters in Arabic too, and has a line of its own there.
-        let style = NSMutableParagraphStyle()
-        style.baseWritingDirection = effectiveUserInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
-        for text in [words, mark] {
-            text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
-        }
-        label.attributedText = words
-        cursor.attributedText = mark
-    }
-
-    /// The cursor, or its place: as high as a capital and a little below the line, half as wide as the text is large.
-    private func block(isShown: Bool) -> NSAttributedString {
-        let font = DS.font(.heroTitle)
-        let block = NSTextAttachment()
-        block.image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { context in
-            guard isShown else { return }
-            UIColor.black.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-        }.withRenderingMode(isShown ? .alwaysTemplate : .alwaysOriginal)
-        let below = -font.descender / 2
-        block.bounds = CGRect(x: 0, y: -below, width: font.pointSize / 2, height: font.capHeight + 2 * below)
-        // The space does not break, so that the cursor is never alone on a line.
-        let end = NSMutableAttributedString(string: "\u{202F}")
-        end.append(NSAttributedString(attachment: block))
-        let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.secondaryLabel, .font: font]
-        end.addAttributes(attributes, range: NSRange(location: 0, length: end.length))
-        return end
-    }
-
-    @objc private func blink() {
-        cursor.layer.removeAnimation(forKey: "blink")
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let blink = CAKeyframeAnimation(keyPath: "opacity")
-        blink.values = [1, 0]
-        blink.keyTimes = [0, 0.5, 1]
-        blink.calculationMode = .discrete
-        blink.duration = 1.2
-        blink.repeatCount = .infinity
-        // It would be gone after a visit to another app.
-        blink.isRemovedOnCompletion = false
-        cursor.layer.add(blink, forKey: "blink")
+        let title = NSMutableAttributedString(string: EditionText.welcome)
+        let name = (title.string as NSString).range(of: AppEdition.displayName)
+        title.addAttribute(.foregroundColor, value: tintColor ?? .label, range: name)
+        attributedText = title
     }
 }

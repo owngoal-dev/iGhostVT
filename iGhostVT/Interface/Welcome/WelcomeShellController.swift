@@ -21,9 +21,7 @@ final class WelcomeShellController: WelcomePageController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        message.text = String(localized: """
-        New terminals on this device start with it. You can change it later in Settings, under Advanced.
-        """)
+        message.text = String(localized: "You can change it later in Settings.")
         addHeading(String(localized: "Choose a Shell"), message: message)
         column.addArrangedSubview(slot)
         slot.addSubview(spinner)
@@ -48,11 +46,9 @@ final class WelcomeShellController: WelcomePageController {
         }
     }
 
-    /// In place of the message, which is about the choice that is missing here.
+    /// In place of the message: there is no choice to change.
     private func showUnknown() {
-        message.text = String(localized: """
-        The shells on this device could not be read. You can choose one later in Settings, under Advanced.
-        """)
+        message.text = String(localized: "The shells could not be read. You can choose one later in Settings.")
         guard spinner.isAnimating else { return }
         spinner.stopAnimating()
         message.alpha = 0
@@ -81,11 +77,7 @@ final class WelcomeShellController: WelcomePageController {
 
     private func list(_ choices: ShellChoices) -> UIView {
         for path in choices.paths {
-            var details = [path]
-            if ShellChoices.isBasic(path) {
-                details.append(String(localized: "A basic shell. Its prompt may show codes such as \\h:\\w."))
-            }
-            rows[path] = WelcomeCardRow(title: ShellChoices.name(of: path), details: details, mark: "checkmark") { [weak self] in
+            rows[path] = WelcomeCardRow(title: ShellChoices.name(of: path), detail: path, mark: "checkmark") { [weak self] in
                 self?.choose(path)
             }
         }
@@ -95,7 +87,7 @@ final class WelcomeShellController: WelcomePageController {
         list.spacing = DS.Padding.m
         if choices.hasOnlyBasicShells {
             let note = StyledLabel(.detail, color: .secondaryLabel)
-            note.text = String(localized: "zsh and bash are easier to work in. You can install either with your package manager.")
+            note.text = String(localized: "Install zsh or bash with your package manager.")
             note.numberOfLines = 0
             list.addArrangedSubview(note)
         }

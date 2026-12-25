@@ -5,7 +5,7 @@
 
 import UIKit
 
-/// The last page: the license, and what nobody answers for.
+/// The last page: the disclaimer of the license, and the way to all licenses.
 final class WelcomeNoticeController: WelcomePageController {
     init(onProceed: @escaping () -> Void) {
         super.init(button: String(localized: "Get Started"), onProceed: onProceed)
@@ -13,12 +13,13 @@ final class WelcomeNoticeController: WelcomePageController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        addHeading(String(localized: "License and Disclaimer"))
-        let items = EditionText.welcomeNotices.map(WelcomeItemView.init)
-        items.forEach(column.addArrangedSubview)
-        if let last = items.last {
-            column.setCustomSpacing(DS.Padding.xl, after: last)
-        }
+        let disclaimer = StyledLabel(.detail, color: .secondaryLabel)
+        disclaimer.text = LicenseCatalog.disclaimer
+        // In English whatever the language of the app: from the left, and read out as English.
+        disclaimer.semanticContentAttribute = .forceLeftToRight
+        disclaimer.textAlignment = .left
+        disclaimer.accessibilityLanguage = "en"
+        addHeading(String(localized: "License and Disclaimer"), message: disclaimer)
         column.addArrangedSubview(WelcomeCardView(links()))
     }
 

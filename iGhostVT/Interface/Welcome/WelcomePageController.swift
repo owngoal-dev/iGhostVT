@@ -98,15 +98,12 @@ class WelcomePageController: UIViewController {
 
     // MARK: - Heading
 
-    func addHeading(_ title: String, message: UILabel? = nil) {
+    func addHeading(_ title: String, message: UILabel) {
         let heading = StyledLabel(.heroTitle)
         heading.text = title
         heading.numberOfLines = 0
         heading.accessibilityTraits.insert(.header)
         column.addArrangedSubview(heading)
-        guard let message else {
-            return column.setCustomSpacing(DS.Padding.xl, after: heading)
-        }
         column.setCustomSpacing(DS.Padding.s, after: heading)
         message.numberOfLines = 0
         column.addArrangedSubview(message)

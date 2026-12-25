@@ -42,7 +42,7 @@ final class WelcomeCardRow: UIControl {
     /// `mark`: the symbol at the end of the row.
     init(
         title: String,
-        details: [String] = [],
+        detail: String? = nil,
         mark symbol: String,
         markColor: UIColor? = nil,
         onPress: @escaping () -> Void
@@ -50,20 +50,17 @@ final class WelcomeCardRow: UIControl {
         super.init(frame: .zero)
         let titleLabel = StyledLabel(.body)
         titleLabel.text = title
-        let labels = [titleLabel] + details.map { detail in
-            let label = StyledLabel(.detail, color: .secondaryLabel)
-            // The codes of a prompt, “\h:\w”, stay on one line.
-            let text = detail.replacingOccurrences(of: ":\\", with: ":\u{2060}\\")
-            // A path reads from the left in Arabic too, its first slash included.
-            label.text = text.hasPrefix("/") ? "\u{200E}" + text : text
-            return label
-        }
-        for label in labels {
-            label.numberOfLines = 0
-        }
-        let texts = UIStackView(arrangedSubviews: labels)
+        titleLabel.numberOfLines = 0
+        let texts = UIStackView(arrangedSubviews: [titleLabel])
         texts.axis = .vertical
         texts.spacing = 2
+        if let detail {
+            let detailLabel = StyledLabel(.detail, color: .secondaryLabel)
+            // A path reads from the left in Arabic too, its first slash included.
+            detailLabel.text = "\u{200E}" + detail
+            detailLabel.numberOfLines = 0
+            texts.addArrangedSubview(detailLabel)
+        }
         mark.image = UIImage(systemName: symbol)
         mark.tintColor = markColor
         mark.preferredSymbolConfiguration = DS.symbolConfiguration(.controlEmphasis)
@@ -91,7 +88,7 @@ final class WelcomeCardRow: UIControl {
             rule.heightAnchor.constraint(equalToConstant: 0.5),
         ])
         isAccessibilityElement = true
-        accessibilityLabel = ([title] + details).joined(separator: ", ")
+        accessibilityLabel = [title, detail].compactMap(\.self).joined(separator: ", ")
         accessibilityTraits = .button
         addAction(UIAction { _ in onPress() }, for: .touchUpInside)
     }

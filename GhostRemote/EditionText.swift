@@ -134,26 +134,6 @@ enum EditionText {
         ]
     }
 
-    static var welcomeNotices: [WelcomeItem] {
-        [
-            WelcomeItem(
-                symbol: "chevron.left.forwardslash.chevron.right",
-                title: String(localized: "Open Source"),
-                detail: String(localized: "Ghost Remote is open source under the MIT License.", table: table)
-            ),
-            WelcomeItem(
-                symbol: "shield.slash",
-                title: String(localized: "No Warranty"),
-                detail: String(localized: "Ghost Remote is provided as is, without warranty of any kind, to the extent the law allows.", table: table)
-            ),
-            WelcomeItem(
-                symbol: "laptopcomputer",
-                title: String(localized: "Your Own Devices", table: table),
-                detail: String(localized: "Connect only to devices you own or are allowed to use. Commands run there and can change or delete files.", table: table)
-            ),
-        ]
-    }
-
     static var privacyPolicy: String {
         String(localized: "Privacy Policy", table: table)
     }
