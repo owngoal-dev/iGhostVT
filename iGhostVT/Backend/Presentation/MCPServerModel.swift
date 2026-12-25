@@ -104,6 +104,7 @@ final class MCPServerModel: ObservableObject {
         let alert = SystemAlert(
             title: "“\(name)” Would Like to Use Your Terminals",
             message: "It could run commands and read what your terminals show. Allow it only if \(name) shows the code \(request.spacedCode).",
+            isUnasked: true,
             actions: [
                 AlertAction("Don’t Allow", role: .cancel) { [weak self] in self?.answer(request.id, allow: false) },
                 AlertAction("Allow", isDefault: true) { [weak self] in self?.answer(request.id, allow: true) },

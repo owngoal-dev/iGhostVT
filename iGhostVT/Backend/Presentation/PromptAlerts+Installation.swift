@@ -15,6 +15,7 @@ extension PromptAlerts {
             terminals keep running after you close this window. It can \
             move itself there and reopen.
             """,
+            isUnasked: true,
             actions: [
                 AlertAction("Quit") {
                     finish()
@@ -35,6 +36,7 @@ extension PromptAlerts {
         SystemAlert(
             title: "iGhostVT Was Updated",
             message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
+            isUnasked: true,
             actions: [
                 AlertAction("Later", role: .cancel, handler: finish),
                 AlertAction("Quit", isDefault: true) {

@@ -66,13 +66,13 @@ enum Key: UInt16 {
 }
 
 @MainActor
-func press(_ key: Key, in window: NSWindow, held: Bool = false) {
+func press(_ key: Key, in window: NSWindow, held: Bool = false, _ modifiers: NSEvent.ModifierFlags = []) {
     let target = window.attachedSheet ?? window
     for type in [NSEvent.EventType.keyDown, .keyUp] where !(held && type == .keyUp) {
         Front.send(NSEvent.keyEvent(
             with: type,
             location: .zero,
-            modifierFlags: [],
+            modifierFlags: modifiers,
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: target.windowNumber,
             context: nil,
@@ -151,8 +151,42 @@ func keys() {
     check(answers == ["Deny"], "Escape denies")
     check(!Front.isListening, "nobody listens in on the keys after it")
 
+    print("system-alerts: the clipboard is asked for while somebody types")
+    let unasked = SystemAlert(title: "Clipboard", message: "What it is about.", isUnasked: true, actions: [
+        action("Deny", role: .cancel), action("Allow", isDefault: true),
+    ])
+    answers = []
+    unasked.present(in: window)
+    window.attachedSheet?.alphaValue = 0.004
+    let end = Date(timeIntervalSinceNow: AlertReading.time - 0.1)
+    while Date() < end {
+        press(.returnKey, in: window)
+        press(.escape, in: window)
+        wait(0.05) { false }
+    }
+    check(answers.isEmpty && window.attachedSheet != nil, "no key answers before it can have been read")
+    wait(0.2) { false }
+    press(.returnKey, in: window)
+    wait { isGone(from: window) }
+    check(answers == ["Allow"], "a new Return does after that")
+    let clicked = SystemAlert(title: "Clipboard", message: "What it is about.", isUnasked: true, actions: [
+        action("Deny", role: .cancel), action("Allow", isDefault: true),
+    ])
+    answers = []
+    clicked.present(in: window)
+    window.attachedSheet?.alphaValue = 0.004
+    buttons(in: window).first { $0.title == "Deny" }?.performClick(nil)
+    wait { isGone(from: window) }
+    check(answers == ["Deny"], "a click does at once")
+
     print("system-alerts: closing a tab")
     let cancel = action("Cancel", role: .cancel)
+    answers = []
+    alert("Close", cancel, action("Close Tab", role: .destructive, isDefault: true)).present(in: window)
+    window.attachedSheet?.alphaValue = 0.004
+    press(.returnKey, in: window)
+    wait { isGone(from: window) }
+    check(answers == ["Close Tab"], "Return right after the command closes it")
     show(alert("Close", cancel, action("Close Tab", role: .destructive, isDefault: true)), in: window)
     check(buttons(in: window).allSatisfy { !$0.hasDestructiveAction }, "the default button is an ordinary one")
     press(.returnKey, in: window)

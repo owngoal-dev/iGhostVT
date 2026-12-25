@@ -18,6 +18,8 @@ tabDragRulesTests()
 overviewGridTests()
 windowLayoutTests()
 alertKeyTests()
+alertReadingTests()
+windowOrderTests()
 shellChoicesTests()
 
 if failures.isEmpty {

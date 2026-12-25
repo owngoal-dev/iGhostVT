@@ -9,21 +9,28 @@
     enum AlertKey: Equatable {
         enum Target {
             case alert
-            /// The alert has yet to get the keyboard, or is on its way out.
-            case windowBelow
+            /// The window of the alert or a page over it, before the answer. Also the alert, by someone who had yet to
+            /// read it.
+            case windowBefore
+            /// The window of the alert, which is on its way out.
+            case windowAfter
             case otherWindow
         }
 
         case passes
         case isDropped
+        /// For whoever has the keyboard once the alert is gone.
+        case isHeld
         case pressesDefault
 
         init(keyCode: Int, modifiers: KeyChord.Modifiers, isRepeat: Bool, target: Target) {
             let isReturn = [36, 76].contains(keyCode)
             self = switch target {
             case .otherWindow: .passes
-            case .windowBelow: .isDropped
-            case .alert where isRepeat: .isDropped
+            case _ where isRepeat: .isDropped
+            // Kept until the answer, a Return would run a command minutes later. Command-Q still quits.
+            case .windowBefore: modifiers.contains(.command) ? .passes : .isDropped
+            case .windowAfter: .isHeld
             case .alert: isReturn && modifiers.isEmpty ? .pressesDefault : .passes
             }
         }

@@ -10,6 +10,7 @@ import Foundation
     final class CatalystEventMonitor {
         enum EventType: UInt64 {
             case keyDown = 10
+            case keyUp = 11
             case otherMouseDown = 25
             case otherMouseUp = 26
         }
