@@ -19,12 +19,11 @@ import SwiftUI
             let modifiers: KeyChord.Modifiers
         }
 
-        private static var monitor: AnyObject?
+        private static var monitor: CatalystEventMonitor?
         private static var onPress: ((Press) -> Bool)?
         private static var onLeave: (() -> Void)?
         private static weak var window: NSObject?
         private static var startedInWindow = false
-        private static let keyDown = 10
         static let namedKeys: [Int: String] = [
             126: "up", 125: "down", 123: "left", 124: "right",
             36: "return", 76: "return", 48: "tab", 49: "space", 51: "delete",
@@ -39,30 +38,14 @@ import SwiftUI
             self.onLeave = onLeave
             window = keyWindow
             startedInWindow = window != nil
-            let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
-            guard monitor == nil,
-                  let eventClass = NSClassFromString("NSEvent"),
-                  let method = class_getClassMethod(eventClass, selector)
-            else { return }
-            typealias Handler = @convention(block) (NSObject) -> NSObject?
-            typealias AddMonitor = @convention(c) (AnyClass, Selector, UInt64, Handler) -> AnyObject?
-            let block: Handler = { event in
-                MainActor.assumeIsolated { take(event) } ? nil : event
-            }
-            monitor = unsafeBitCast(method_getImplementation(method), to: AddMonitor.self)(
-                eventClass,
-                selector,
-                1 << keyDown,
-                block,
-            )
+            guard monitor == nil else { return }
+            monitor = CatalystEventMonitor(.keyDown) { !take($0) }
         }
 
         static func stop() {
             onPress = nil
             onLeave = nil
-            guard let monitor, let eventClass = NSClassFromString("NSEvent") as? NSObject.Type else { return }
-            _ = eventClass.perform(NSSelectorFromString("removeMonitor:"), with: monitor)
-            self.monitor = nil
+            monitor = nil
         }
 
         private static var keyWindow: NSObject? {

@@ -34,6 +34,10 @@ final class SystemAlert: UIAlertController {
         onDismissUnanswered = cancelAction?.handler
         for action in actions {
             let button = UIAlertAction(title: action.title, style: action.role.style) { [weak self] _ in
+                #if targetEnvironment(macCatalyst)
+                    // A Return answers while the alert is still coming up, and it stays for a click until it is there.
+                    guard self?.hasAnswered != true else { return }
+                #endif
                 self?.hasAnswered = true
                 action.handler()
             }
@@ -87,6 +91,9 @@ final class SystemAlert: UIAlertController {
         presenter.present(self, animated: true)
         guard presentingViewController == nil else {
             Self.waiting[self] = nil
+            #if targetEnvironment(macCatalyst)
+                watchKeys(in: window)
+            #endif
             return
         }
         // UIKit refuses without a word: a menu still closing, a window that has yet to come up.
@@ -171,6 +178,37 @@ final class SystemAlert: UIAlertController {
         close(then: action.handler)
     }
 
+    #if targetEnvironment(macCatalyst)
+        private var keyMonitor: CatalystEventMonitor?
+
+        /// AppKit shows this one as a sheet of its own and takes its keys: none of the above hears of them.
+        private func watchKeys(in window: UIWindow) {
+            guard let scene = window.windowScene, let host = CatalystWindowChrome.hostWindow(for: scene) else { return }
+            keyMonitor = CatalystEventMonitor(.keyDown) { [weak self, weak host] event in
+                guard let self, let host else { return true }
+                let key = AlertKey(
+                    keyCode: event.value(forKey: "keyCode") as? Int ?? 0,
+                    modifiers: KeyChord.Modifiers(rawValue: event.value(forKey: "modifierFlags") as? Int ?? 0)
+                        .intersection(.all),
+                    isRepeat: event.value(forKey: "isARepeat") as? Bool ?? false,
+                    target: target(of: event, in: host)
+                )
+                if key == .pressesDefault {
+                    press(defaultAction)
+                }
+                return key == .passes
+            }
+        }
+
+        private func target(of event: NSObject, in host: NSObject) -> AlertKey.Target {
+            guard let window = event.value(forKey: "window") as? NSObject else { return .otherWindow }
+            if window.value(forKey: "sheetParent") as? NSObject === host {
+                return hasAnswered ? .windowBelow : .alert
+            }
+            return window === host ? .windowBelow : .otherWindow
+        }
+    #endif
+
     /// Unless the answer gave it to somebody, or another alert is up.
     private func returnKeyboard() {
         guard let interrupted, let window = interrupted.window, window.firstResponderView == nil,
@@ -189,6 +227,9 @@ final class SystemAlert: UIAlertController {
     }
 
     private func leave() {
+        #if targetEnvironment(macCatalyst)
+            keyMonitor = nil
+        #endif
         if !hasAnswered {
             hasAnswered = true
             onDismissUnanswered?()

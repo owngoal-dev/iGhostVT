@@ -134,6 +134,7 @@
 				Backend/Presentation/MCPServerModel.swift,
 				"Backend/Presentation/PromptAlerts+Installation.swift",
 				"Backend/Presentation/TerminalStatusContent+Helper.swift",
+				"Backend/Session/TabManager+LaunchAgent.swift",
 				Backend/Shortcuts/iGhostVTShortcuts.swift,
 				Backend/Shortcuts/SessionIntents.swift,
 				"Backend/Shortcuts/ShortcutBridge+Requests.swift",
