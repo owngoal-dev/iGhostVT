@@ -202,6 +202,18 @@ final class SystemAlert: UIAlertController {
                         window.setValue(false, forKey: "preventsApplicationTerminationWhenModal")
                     }
                     DispatchQueue.main.async { keys.didShow(sheet) }
+                    DispatchQueue.main.async {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.orderAgain(sheet, in: host) }
+                    }
+                }
+                .store(in: &windowChanges)
+            center.publisher(for: Notification.Name("NSWindowDidEndSheetNotification"))
+                // After an answer UIKit dismisses this one at once.
+                .delay(for: 1, scheduler: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    // Any other end of the sheet it does not hear of, and every key would go on waiting, Command-Q too.
+                    guard let self, keys?.isSheetGone == true, !isLeaving else { return }
+                    dismiss(animated: false)
                 }
                 .store(in: &windowChanges)
             center.publisher(for: UIScene.didDisconnectNotification, object: scene)
@@ -211,6 +223,20 @@ final class SystemAlert: UIAlertController {
                 )
                 .sink { [weak self] _ in self?.leaveUnanswered() }
                 .store(in: &windowChanges)
+        }
+
+        /// On macOS 26 a sheet that AppKit took for shown has been missing from the screen. Right above its own window it
+        /// passes no other one, and the keyboard stays where it is.
+        private func orderAgain(_ sheet: NSObject, in host: NSObject) {
+            guard !isLeaving, let below = sheet.value(forKey: "sheetParent") as? NSObject,
+                  let number = below.value(forKey: "windowNumber") as? Int,
+                  // Not while the app is hidden, or the window in the Dock or on another desktop. A page over it is no
+                  // help: AppKit calls every sheet unseen.
+                  let occlusionState = host.value(forKey: "occlusionState") as? UInt, occlusionState & 1 << 1 != 0
+            else { return }
+            typealias OrderWindow = @convention(c) (NSObject, Selector, Int, Int) -> Void
+            let selector = NSSelectorFromString("orderWindow:relativeTo:")
+            unsafeBitCast(sheet.method(for: selector), to: OrderWindow.self)(sheet, selector, 1, number)
         }
 
         private func leaveUnanswered() {
