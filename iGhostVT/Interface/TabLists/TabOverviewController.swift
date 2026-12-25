@@ -52,6 +52,14 @@ final class TabOverviewController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    #if !targetEnvironment(macCatalyst)
+        /// As in the window under it. A full-screen page has its own say, and the status bar would turn on its way.
+        @available(iOS 27.1, *)
+        override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+            .disabled
+        }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         buildCollection()
