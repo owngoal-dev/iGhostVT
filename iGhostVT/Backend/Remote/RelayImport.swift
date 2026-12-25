@@ -93,7 +93,8 @@ enum RelayImport {
             let interface = window.interface
             guard !interface.showsSettingsSheet else { return }
             interface.closeSwitcher()
-            guard window.rootViewController?.presentedViewController == nil else {
+            // The welcome is up for longer than this waits. Settings, asked for now, open once it has left.
+            guard interface.isWelcoming || window.rootViewController?.presentedViewController == nil else {
                 guard attempt < 20 else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     MainActor.assumeIsolated { showSettings(in: window, attempt: attempt + 1) }

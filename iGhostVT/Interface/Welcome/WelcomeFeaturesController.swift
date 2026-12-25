@@ -12,7 +12,7 @@ final class WelcomeFeaturesController: WelcomePageController {
     private var arriving: [UIView] = []
 
     init(onProceed: @escaping () -> Void) {
-        super.init(topMargin: 2 * DS.Padding.xl, button: String(localized: "Next"), onProceed: onProceed)
+        super.init(button: String(localized: "Next"), onProceed: onProceed)
     }
 
     override func viewDidLoad() {
@@ -49,8 +49,6 @@ final class WelcomeFeaturesController: WelcomePageController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // There is nothing on the bar here, and the icon goes where it would be.
-        navigationController?.setNavigationBarHidden(true, animated: animated && arriving.isEmpty)
         for (index, view) in arriving.enumerated() {
             DS.animate(.smooth, after: 0.2 + 0.07 * Double(index)) {
                 view.alpha = 1
@@ -58,11 +56,6 @@ final class WelcomeFeaturesController: WelcomePageController {
             }
         }
         arriving = []
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        navigationController?.setNavigationBarHidden(false, animated: animated)
     }
 }
 
@@ -117,19 +110,47 @@ private final class WelcomeTitleView: UIView {
         }
     }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            show()
+        }
+    }
+
     private func show() {
-        // The space does not break, so that the cursor is never alone on a line.
-        let block = "\u{202F}█"
-        let all = text + block
-        let name = (all as NSString).range(of: AppEdition.displayName)
-        let end = NSRange(location: (text as NSString).length, length: (block as NSString).length)
-        let words = NSMutableAttributedString(string: all, attributes: [.foregroundColor: UIColor.label])
+        let words = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.label])
+        let name = (text as NSString).range(of: AppEdition.displayName)
         words.addAttribute(.foregroundColor, value: tintColor ?? .label, range: name)
-        words.addAttribute(.foregroundColor, value: UIColor.clear, range: end)
+        words.append(block(isShown: false))
+        let mark = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.clear])
+        mark.append(block(isShown: true))
+        // The name is in Latin letters in Arabic too, and has a line of its own there.
+        let style = NSMutableParagraphStyle()
+        style.baseWritingDirection = effectiveUserInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+        for text in [words, mark] {
+            text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+        }
         label.attributedText = words
-        let mark = NSMutableAttributedString(string: all, attributes: [.foregroundColor: UIColor.clear])
-        mark.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: end)
         cursor.attributedText = mark
+    }
+
+    /// The cursor, or its place: as high as a capital and a little below the line, half as wide as the text is large.
+    private func block(isShown: Bool) -> NSAttributedString {
+        let font = DS.font(.heroTitle)
+        let block = NSTextAttachment()
+        block.image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { context in
+            guard isShown else { return }
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }.withRenderingMode(isShown ? .alwaysTemplate : .alwaysOriginal)
+        let below = -font.descender / 2
+        block.bounds = CGRect(x: 0, y: -below, width: font.pointSize / 2, height: font.capHeight + 2 * below)
+        // The space does not break, so that the cursor is never alone on a line.
+        let end = NSMutableAttributedString(string: "\u{202F}")
+        end.append(NSAttributedString(attachment: block))
+        let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.secondaryLabel, .font: font]
+        end.addAttributes(attributes, range: NSRange(location: 0, length: end.length))
+        return end
     }
 
     @objc private func blink() {

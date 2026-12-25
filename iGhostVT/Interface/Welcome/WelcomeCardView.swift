@@ -52,7 +52,8 @@ final class WelcomeCardRow: UIControl {
         titleLabel.text = title
         let labels = [titleLabel] + details.map { detail in
             let label = StyledLabel(.detail, color: .secondaryLabel)
-            label.text = detail
+            // A path reads from the left in Arabic too, its first slash included.
+            label.text = detail.hasPrefix("/") ? "\u{200E}" + detail : detail
             return label
         }
         for label in labels {

@@ -11,14 +11,12 @@ class WelcomePageController: UIViewController {
     private static let columnWidth: CGFloat = 480
 
     let column = UIStackView()
-    private let topMargin: CGFloat
     private let scrollView = UIScrollView()
     private let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let buttonTitle: String
     private let onProceed: () -> Void
 
-    init(topMargin: CGFloat = DS.Padding.s, button title: String, onProceed: @escaping () -> Void) {
-        self.topMargin = topMargin
+    init(button title: String, onProceed: @escaping () -> Void) {
         buttonTitle = title
         self.onProceed = onProceed
         super.init(nibName: nil, bundle: nil)
@@ -43,7 +41,7 @@ class WelcomePageController: UIViewController {
         NSLayoutConstraint.activate(
             center(column) + [
                 content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-                column.topAnchor.constraint(equalTo: content.topAnchor, constant: topMargin),
+                column.topAnchor.constraint(equalTo: content.topAnchor, constant: DS.Padding.s),
                 column.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DS.Padding.xl),
             ]
         )
@@ -72,11 +70,13 @@ class WelcomePageController: UIViewController {
     private func center(_ view: UIView) -> [NSLayoutConstraint] {
         view.translatesAutoresizingMaskIntoConstraints = false
         let safeArea = self.view.safeAreaLayoutGuide
-        let fill = view.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -2 * DS.Padding.xl)
+        // Text would rather be on one line than give way to this, so what it may not exceed is set apart.
+        let fill = view.widthAnchor.constraint(equalToConstant: Self.columnWidth)
         fill.priority = .defaultHigh
         return [
             fill,
             view.widthAnchor.constraint(lessThanOrEqualToConstant: Self.columnWidth),
+            view.widthAnchor.constraint(lessThanOrEqualTo: safeArea.widthAnchor, constant: -2 * DS.Padding.xl),
             view.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
         ]
     }

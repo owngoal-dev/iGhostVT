@@ -26,7 +26,7 @@ final class WelcomeController: UINavigationController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// A navigation controller adds the height of its bar, which only the later pages show, and the sheet would follow.
+    /// A navigation controller would add the height of its bar.
     override var preferredContentSize: CGSize {
         get { Self.sheetSize }
         set {}
