@@ -14,9 +14,15 @@ extension XPCDaemonTransport {
         var title: String?
     }
 
+    struct ShellList: Equatable, Sendable {
+        let paths: [String]
+        /// What starts while no default shell is set; nil from a helper that does not say.
+        let automatic: String?
+    }
+
     static func listShells(
         timeout: TimeInterval = 6,
-        completion: @escaping @Sendable ([String]?) -> Void,
+        completion: @escaping @Sendable (ShellList?) -> Void,
     ) {
         DaemonEndpoint.local.request(
             .listShells,
@@ -91,7 +97,7 @@ extension XPCDaemonTransport {
         return rows
     }
 
-    private static func shells(in reply: xpc_object_t) -> [String]? {
+    static func shells(in reply: xpc_object_t) -> ShellList? {
         guard XPCWire.replyCode(of: reply) == .success,
               let array = xpc_dictionary_get_value(reply, iGhostVTWireKey.shells),
               xpc_get_type(array) == iGhostVTXPC.typeArray,
@@ -108,7 +114,8 @@ extension XPCDaemonTransport {
             guard path.hasPrefix("/") else { return nil }
             paths.append(path)
         }
-        return paths
+        let automatic = XPCWire.string(iGhostVTWireKey.automaticShell, in: reply)
+        return ShellList(paths: paths, automatic: automatic.flatMap { $0.hasPrefix("/") ? $0 : nil })
     }
 
     /// Synchronously kills local sessions (skipping remote-held ones) and waits for them to exit before `applicationWillTerminate` returns.

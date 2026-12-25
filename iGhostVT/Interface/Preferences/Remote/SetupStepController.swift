@@ -142,7 +142,7 @@ private final class SetupStepView: UIView {
             center.topAnchor.constraint(equalTo: topAnchor),
         ]
         if let (title, action) = step.button {
-            let button = makeButton(title, action: action)
+            let button = TextSizedButton.proceed(title, action: action)
             constraints += place(button) + [
                 center.bottomAnchor.constraint(equalTo: button.topAnchor, constant: -DS.Padding.s),
                 button.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -DS.Padding.l),
@@ -170,18 +170,5 @@ private final class SetupStepView: UIView {
             view.widthAnchor.constraint(lessThanOrEqualToConstant: Self.columnWidth - 2 * DS.Padding.xl),
             view.centerXAnchor.constraint(equalTo: area.centerXAnchor),
         ]
-    }
-
-    private func makeButton(_ title: String, action: @escaping () -> Void) -> UIButton {
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = title
-        configuration.buttonSize = .large
-        configuration.cornerStyle = .capsule
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var attributes = attributes
-            attributes.font = DS.font(.controlEmphasis)
-            return attributes
-        }
-        return TextSizedButton(configuration: configuration, primaryAction: UIAction { _ in action() })
     }
 }

@@ -25,7 +25,12 @@ extension DS {
 
     /// The one way anything in the interface moves. With Reduce Motion on it goes straight to where it ends.
     @MainActor
-    static func animate(_ spring: Spring, _ changes: @escaping () -> Void, completion: (() -> Void)? = nil) {
+    static func animate(
+        _ spring: Spring,
+        after delay: TimeInterval = 0,
+        _ changes: @escaping () -> Void,
+        completion: (() -> Void)? = nil
+    ) {
         guard !UIAccessibility.isReduceMotionEnabled else {
             UIView.performWithoutAnimation(changes)
             completion?()
@@ -42,7 +47,7 @@ extension DS {
         if let completion {
             animator.addCompletion { _ in completion() }
         }
-        animator.startAnimation()
+        animator.startAnimation(afterDelay: delay)
     }
 }
 

@@ -184,6 +184,8 @@ enum iGhostVTWireKey {
     static let sessionID = "sid"
     static let sessions = "sessions"
     static let shells = "shells"
+    /// Beside `shells`: the one that starts when none is asked for. Helpers up to 1.7.5-470 do not say.
+    static let automaticShell = "automatic-shell"
     static let data = "data"
     /// Groups chunks of one multi-message paste so a backlog refusal drops all trailing chunks with the same id.
     static let paste = "paste"

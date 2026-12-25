@@ -55,4 +55,10 @@ enum LicenseCatalog {
         else { return [] }
         return entries
     }()
+
+    /// What the app's own license, the first one, disclaims: word for word, without the line breaks of the file.
+    static var disclaimer: String? {
+        guard let text = entries.first?.text, let start = text.range(of: "THE SOFTWARE IS PROVIDED")?.lowerBound else { return nil }
+        return text[start...].split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
 }

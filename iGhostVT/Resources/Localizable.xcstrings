@@ -2636,6 +2636,90 @@
         }
       }
     },
+    "A real terminal for iPhone and iPad." : {
+      "comment" : "Under the title of the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طرفية حقيقية لأجهزة iPhone وiPad."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein echtes Terminal für iPhone und iPad."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A real terminal for iPhone and iPad."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un terminal de verdad para iPhone y iPad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un vrai terminal pour iPhone et iPad."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un vero terminale per iPhone e iPad."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneとiPadのための本物のターミナル。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone과 iPad를 위한 진짜 터미널입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um terminal de verdade para iPhone e iPad."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настоящий терминал для iPhone и iPad."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal thực thụ cho iPhone và iPad."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 和 iPad 上的真正终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 和 iPad 上的真正終端機。"
+          }
+        }
+      }
+    },
     "A shortcut that is off hands its key to the program running in the terminal. Escape always reaches the terminal." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5122,6 +5206,89 @@
         }
       }
     },
+    "Automatic starts your login shell, or zsh or bash if that is sh. Custom paths must not include the bootstrap root, which can change when the environment is recreated." : {
+      "comment" : "Under the default shell; iGhostVT only",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشغّل «تلقائي» صدفة تسجيل الدخول، أو zsh أو bash إذا كانت sh. ويجب ألا تتضمن المسارات المخصصة جذر البيئة، فقد يتغير عند إعادة إنشائها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Automatisch“ startet Ihre Login-Shell oder, falls diese sh ist, zsh oder bash. Benutzerdefinierte Pfade dürfen nicht das Bootstrap-Stammverzeichnis enthalten, das sich ändern kann, wenn die Umgebung neu erstellt wird."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic starts your login shell, or zsh or bash if that is sh. Custom paths must not include the bootstrap root, which can change when the environment is recreated."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático inicia tu shell de inicio de sesión, o zsh o bash si ese es sh. Las rutas personalizadas no deben incluir la raíz del entorno de arranque, que puede cambiar al recrear el entorno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique lance votre shell de connexion, ou zsh ou bash si celui-ci est sh. Les chemins personnalisés ne doivent pas inclure la racine de l’environnement d’amorçage, qui peut changer lorsque l’environnement est recréé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatico avvia la tua shell di login, oppure zsh o bash se questa è sh. I percorsi personalizzati non devono includere la radice dell’ambiente bootstrap, che può cambiare quando l’ambiente viene ricreato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動」ではログインシェルを起動します。ログインシェルがshの場合は、zshまたはbashを起動します。カスタムパスには、環境の再作成時に変わる可能性があるブートストラップルートを含めないでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동은 로그인 셸을 시작하며, 로그인 셸이 sh이면 zsh 또는 bash를 시작합니다. 사용자 지정 경로에는 환경을 다시 만들 때 변경될 수 있는 부트스트랩 루트를 포함하지 마십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático inicia seu shell de login, ou zsh ou bash se ele for sh. Caminhos personalizados não devem incluir a raiz do bootstrap, que pode mudar quando o ambiente for recriado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Автоматически» запускает оболочку входа, а если это sh — zsh или bash. Пользовательские пути не должны включать корень загрузочного окружения, который может измениться при пересоздании среды."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động khởi chạy shell đăng nhập của bạn, hoặc zsh hay bash nếu đó là sh. Đường dẫn tùy chỉnh không được chứa thư mục gốc của môi trường, vì thư mục đó có thể thay đổi khi môi trường được tạo lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“自动”会启动登录 shell；若登录 shell 为 sh，则启动 zsh 或 bash。自定路径不得包含环境根目录，因为重新创建环境时该目录可能发生变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動」會啟動登入 shell；若登入 shell 為 sh，則啟動 zsh 或 bash。自訂路徑不得包含環境根目錄，因為重新建立環境時該目錄可能會變更。"
+          }
+        }
+      }
+    },
     "Background Activities" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6616,85 +6783,86 @@
         }
       }
     },
-    "Choose Automatic to use the default login shell. Custom paths must not include the bootstrap root, which can change when the environment is recreated." : {
-      "comment" : "Under the default shell; iGhostVT only",
+    "Choose a Shell" : {
+      "comment" : "Title of the welcome's second page; iGhostVT only",
+      "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اختر «تلقائي» لاستخدام صدفة تسجيل الدخول الافتراضية. ويجب ألا تتضمن المسارات المخصصة جذر البيئة، فقد يتغير عند إعادة إنشائها."
+            "value" : "اختر صدفة"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wählen Sie „Automatisch“, um Ihre Standard-Login-Shell zu verwenden. Benutzerdefinierte Pfade dürfen nicht das Bootstrap-Stammverzeichnis enthalten, das sich ändern kann, wenn die Umgebung neu erstellt wird."
+            "value" : "Shell auswählen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Automatic to use the default login shell. Custom paths must not include the bootstrap root, which can change when the environment is recreated."
+            "value" : "Choose a Shell"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige Automático para usar el shell de inicio de sesión predeterminado. Las rutas personalizadas no deben incluir la raíz del entorno de arranque, que puede cambiar al recrear el entorno."
+            "value" : "Elige un shell"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisissez Automatique pour utiliser le shell de connexion par défaut. Les chemins personnalisés ne doivent pas inclure la racine de l’environnement d’amorçage, qui peut changer lorsque l’environnement est recréé."
+            "value" : "Choisir un shell"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scegli Automatico per usare la shell di login predefinita. I percorsi personalizzati non devono includere la radice dell’ambiente bootstrap, che può cambiare quando l’ambiente viene ricreato."
+            "value" : "Scegli una shell"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「自動」を選ぶと、デフォルトのログインシェルを使用します。カスタムパスには、環境の再作成時に変わる可能性があるブートストラップルートを含めないでください。"
+            "value" : "シェルを選択"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "자동을 선택하면 기본 로그인 셸을 사용합니다. 사용자 지정 경로에는 환경을 다시 만들 때 변경될 수 있는 부트스트랩 루트를 포함하지 마십시오."
+            "value" : "셸 선택"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolha Automático para usar o shell de login padrão. Caminhos personalizados não devem incluir a raiz do bootstrap, que pode mudar quando o ambiente for recriado."
+            "value" : "Escolha um shell"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите «Автоматически», чтобы использовать оболочку входа по умолчанию. Пользовательские пути не должны включать корень загрузочного окружения, который может измениться при пересоздании среды."
+            "value" : "Выберите оболочку"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn Tự động để dùng shell đăng nhập mặc định. Đường dẫn tùy chỉnh không được chứa thư mục gốc của môi trường, vì thư mục đó có thể thay đổi khi môi trường được tạo lại."
+            "value" : "Chọn shell"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择“自动”以使用默认登录 shell。自定路径不得包含环境根目录，因为重新创建环境时该目录可能发生变化。"
+            "value" : "选择 Shell"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇「自動」以使用預設登入 shell。自訂路徑不得包含環境根目錄，因為重新建立環境時該目錄可能會變更。"
+            "value" : "選擇 Shell"
           }
         }
       }
@@ -12667,6 +12835,90 @@
         }
       }
     },
+    "Drawn on the GPU, with Ghostty's catalog of themes." : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض عبر وحدة GPU، مع مجموعة سمات Ghostty."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf der GPU gezeichnet, mit dem Theme-Katalog von Ghostty."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drawn on the GPU, with Ghostty's catalog of themes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se dibuja en la GPU, con el catálogo de temas de Ghostty."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rendu par le GPU, avec le catalogue de thèmes de Ghostty."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disegnato dalla GPU, con il catalogo di temi di Ghostty."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPUで描画し、Ghosttyのテーマカタログを利用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU로 그리며 Ghostty 테마 카탈로그를 제공합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desenhado na GPU, com o catálogo de temas do Ghostty."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отрисовка на GPU и каталог тем Ghostty."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiển thị bằng GPU, kèm danh mục chủ đề của Ghostty."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 GPU 绘制，并提供 Ghostty 主题库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 GPU 繪製，並提供 Ghostty 主題庫。"
+          }
+        }
+      }
+    },
     "Dropped Files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13575,6 +13827,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "錯誤"
+          }
+        }
+      }
+    },
+    "Esc, Ctrl and the arrows sit above the keyboard. Add your own in Settings." : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توجد مفاتيح Esc وCtrl والأسهم فوق لوحة المفاتيح. أضف مفاتيحك في «الإعدادات»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl und die Pfeile liegen über der Tastatur. Eigene Tasten fügst du in den Einstellungen hinzu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl and the arrows sit above the keyboard. Add your own in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl y las flechas están sobre el teclado. Añade las tuyas en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl et les flèches sont au-dessus du clavier. Ajoutez les vôtres dans les Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl e le frecce sono sopra la tastiera. Aggiungi i tuoi tasti in Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc、Ctrl、矢印キーをキーボードの上に表示します。設定で独自のキーを追加できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl, 화살표 키가 키보드 위에 있습니다. 설정에서 원하는 키를 추가할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl e as setas ficam acima do teclado. Adicione as suas nos Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl и стрелки находятся над клавиатурой. Свои клавиши можно добавить в настройках."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc, Ctrl và các phím mũi tên nằm phía trên bàn phím. Thêm phím của bạn trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键盘上方提供 Esc、Ctrl 和方向键，也可在“设置”中添加自己的按键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵盤上方提供 Esc、Ctrl 和方向鍵，也可在「設定」中加入自己的按鍵。"
           }
         }
       }
@@ -15658,6 +15994,90 @@
         }
       }
     },
+    "Get Started" : {
+      "comment" : "The button of the welcome's last page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البدء"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loslegen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Started"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commencer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はじめる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작하기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始使用"
+          }
+        }
+      }
+    },
     "Get Terminal Directory" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16151,6 +16571,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ghostty 設定檔"
+          }
+        }
+      }
+    },
+    "Ghostty's Engine" : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محرك Ghostty"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Engine von Ghostty"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty's Engine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El motor de Ghostty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur de Ghostty"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il motore di Ghostty"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghosttyのエンジン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 엔진"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O motor do Ghostty"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Движок Ghostty"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Công cụ của Ghostty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 引擎"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 引擎"
           }
         }
       }
@@ -19059,6 +19563,90 @@
         }
       }
     },
+    "Install zsh or bash with your package manager." : {
+      "comment" : "On “Choose a Shell” when there is only sh; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ثبّت zsh أو bash عبر مدير الحزم."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installiere zsh oder bash mit deinem Paketmanager."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install zsh or bash with your package manager."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instala zsh o bash con tu gestor de paquetes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installez zsh ou bash avec votre gestionnaire de paquets."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installa zsh o bash con il gestore di pacchetti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zshまたはbashはパッケージマネージャでインストールできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 관리자로 zsh 또는 bash를 설치하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale o zsh ou o bash com o gerenciador de pacotes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установите zsh или bash через менеджер пакетов."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy cài zsh hoặc bash bằng trình quản lý gói."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可通过包管理器安装 zsh 或 bash。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可透過套件管理器安裝 zsh 或 bash。"
+          }
+        }
+      }
+    },
     "Installing iGhostVT %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20961,6 +21549,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等級"
+          }
+        }
+      }
+    },
+    "License and Disclaimer" : {
+      "comment" : "Title of the welcome's last page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الترخيص وإخلاء المسؤولية"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lizenz und Haftungsausschluss"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "License and Disclaimer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia y exención de responsabilidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licence et avertissement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenza ed esclusione di responsabilità"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンスと免責事項"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이선스 및 면책 조항"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licença e isenção de responsabilidade"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лицензия и отказ от ответственности"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giấy phép và miễn trừ trách nhiệm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "许可证与免责声明"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授權條款與免責聲明"
           }
         }
       }
@@ -24282,6 +24954,90 @@
         }
       }
     },
+    "Next" : {
+      "comment" : "Moves on to the next page of the welcome",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التالي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siguiente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivant"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avanti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次へ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avançar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Далее"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步"
+          }
+        }
+      }
+    },
     "Nickname" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26854,6 +27610,90 @@
         }
       }
     },
+    "Open terminals on the devices you pair, encrypted end to end." : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح طرفيات على الأجهزة التي تقرنها، بتشفير تام بين الطرفين."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Terminals auf gekoppelten Geräten, Ende-zu-Ende-verschlüsselt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open terminals on the devices you pair, encrypted end to end."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre terminales en los dispositivos que enlaces, con cifrado de extremo a extremo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez des terminaux sur les appareils jumelés, avec un chiffrement de bout en bout."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri terminali sui dispositivi che abbini, con crittografia end-to-end."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリングしたデバイスでターミナルを開けます。通信はエンドツーエンドで暗号化されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페어링한 기기에서 터미널을 엽니다. 연결은 종단 간 암호화됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra terminais nos dispositivos que você emparelhar, com criptografia de ponta a ponta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывайте терминалы на сопряженных устройствах со сквозным шифрованием."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở terminal trên các thiết bị đã ghép đôi, với mã hóa đầu cuối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在已配对的设备上打开终端，连接采用端到端加密。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在已配對的裝置上開啟終端機，連線採用端對端加密。"
+          }
+        }
+      }
+    },
     "Opens iGhostVT and shows a terminal session, in a new tab if no tab is showing it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28915,6 +29755,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程式"
+          }
+        }
+      }
+    },
+    "Programs keep running after you quit the app, and their tabs reopen next time." : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تستمر البرامج في العمل بعد إنهاء التطبيق، وتُفتح علامات تبويبها مجددًا في المرة التالية."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programme laufen weiter, nachdem du die App beendet hast, und ihre Tabs öffnen sich beim nächsten Mal wieder."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs keep running after you quit the app, and their tabs reopen next time."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los programas siguen en ejecución después de salir de la app, y sus pestañas se vuelven a abrir la próxima vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les programmes continuent après la fermeture de l’app, et leurs onglets se rouvrent la fois suivante."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I programmi restano in esecuzione dopo che esci dall’app e le loro schede si riaprono la volta successiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを終了してもプログラムは動き続け、次に開くとタブが元に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱을 종료해도 프로그램이 계속 실행되며, 다음에 열면 탭이 다시 열립니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os programas continuam em execução depois que você sai do app, e suas abas reabrem na próxima vez."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Программы продолжают работать после выхода из приложения, а их вкладки откроются в следующий раз."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương trình vẫn chạy sau khi bạn thoát ứng dụng, và các tab sẽ mở lại vào lần sau."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 App 后程序仍会继续运行，下次打开时标签页会自动恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束 App 後程式仍會繼續執行，下次開啟時標籤頁會自動恢復。"
           }
         }
       }
@@ -33484,6 +34408,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作階段"
+          }
+        }
+      }
+    },
+    "Sessions That Stay" : {
+      "comment" : "On the welcome; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جلسات تبقى"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitzungen, die bleiben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions That Stay"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesiones que continúan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des sessions qui restent"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessioni che restano"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "続くセッション"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유지되는 세션"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessões que continuam"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сеансы не прерываются"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên luôn được giữ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话不中断"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作階段不中斷"
           }
         }
       }
@@ -39138,6 +40146,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "shell 已結束。"
+          }
+        }
+      }
+    },
+    "The shells could not be read. You can choose one later in Settings." : {
+      "comment" : "On “Choose a Shell” when the helper does not answer; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذرت قراءة الأصداف. يمكنك اختيار واحدة لاحقًا في «الإعدادات»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Shells konnten nicht gelesen werden. Du kannst später in den Einstellungen eine auswählen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shells could not be read. You can choose one later in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer los shells. Puedes elegir uno más tarde en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les shells n’ont pas pu être lus. Vous pourrez en choisir un plus tard dans les Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile leggere le shell. Puoi sceglierne una più tardi in Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルを読み込めませんでした。後から設定で選択できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸 목록을 읽을 수 없습니다. 나중에 설정에서 선택할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler os shells. Você pode escolher um depois nos Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось получить список оболочек. Позже ее можно выбрать в настройках."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc danh sách shell. Bạn có thể chọn sau trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 shell 列表，之后可在“设置”中选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取 shell 列表，之後可在「設定」中選擇。"
           }
         }
       }
@@ -45940,6 +47032,90 @@
         }
       }
     },
+    "Welcome to iGhostVT" : {
+      "comment" : "The line break goes before the name where the language allows it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مرحبًا بك في\niGhostVT"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Willkommen bei\niGhostVT"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welcome to\niGhostVT"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te damos la bienvenida a\niGhostVT"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bienvenue dans\niGhostVT"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ti diamo il benvenuto in\niGhostVT"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ようこそ\niGhostVT へ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환영합니다\niGhostVT"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boas-vindas ao\niGhostVT"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добро пожаловать в\niGhostVT"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chào mừng bạn đến với\niGhostVT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用\niGhostVT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎使用\niGhostVT"
+          }
+        }
+      }
+    },
     "What is on the screen in ${applicationName}" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46435,6 +47611,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "來自 %1$@ 的代碼不正確（第 %2$lld 次，共 %3$lld 次）"
+          }
+        }
+      }
+    },
+    "You can change it later in Settings." : {
+      "comment" : "Under “Choose a Shell”, on one line; iGhostVT only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكنك تغييرها لاحقًا في «الإعدادات»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Später in den Einstellungen änderbar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can change it later in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes cambiarlo más tarde en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifiable plus tard dans les Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi cambiarla più tardi in Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後から設定で変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에 설정에서 바꿀 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você pode mudar depois nos Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позже ее можно сменить в настройках."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn có thể đổi sau trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后可在“设置”中更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之後可在「設定」中更改。"
           }
         }
       }

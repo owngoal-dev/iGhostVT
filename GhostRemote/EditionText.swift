@@ -97,4 +97,44 @@ enum EditionText {
             ? String(localized: "\(device) is restarting remote access.", table: table)
             : String(localized: "\(device) is restarting remote access. Its terminals ended; open new ones once it is back.", table: table)
     }
+
+    // MARK: - Welcome
+
+    /// Ends in the name, where a language allows it, and has it on a line of its own.
+    static var welcome: String {
+        String(localized: "Welcome to Ghost Remote", table: table)
+    }
+
+    static var welcomeSubtitle: String {
+        String(localized: "Your computer's shell, nearby.", table: table)
+    }
+
+    static var welcomeFeatures: [WelcomeItem] {
+        [
+            WelcomeItem(
+                symbol: "laptopcomputer.and.iphone",
+                title: String(localized: "Pair Once", table: table),
+                detail: String(localized: "Enter a six-digit code to connect to your computer on the same local network.", table: table)
+            ),
+            WelcomeItem(
+                symbol: "terminal",
+                title: String(localized: "Work Keeps Running", table: table),
+                detail: String(localized: "Commands run on the computer and go on after you close the app.", table: table)
+            ),
+            WelcomeItem(
+                symbol: "keyboard",
+                title: String(localized: "Made for iPhone and iPad", table: table),
+                detail: String(localized: "Tabs, extra keys above the keyboard, and multiple windows on iPad.", table: table)
+            ),
+            WelcomeItem(
+                symbol: "lock.shield",
+                title: String(localized: "Private", table: table),
+                detail: String(localized: "No account, no ads, no analytics. Connections are encrypted end to end.", table: table)
+            ),
+        ]
+    }
+
+    static var privacyPolicy: String {
+        String(localized: "Privacy Policy", table: table)
+    }
 }

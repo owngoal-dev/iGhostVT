@@ -58,6 +58,14 @@ final class WindowInterfaceState: ObservableObject {
     weak var window: UIWindow?
     weak var tabManager: TabManager?
 
+    /// While it is on screen.
+    weak var welcome: UIViewController?
+
+    /// From the launch until the welcome has left this window. The keyboard and Settings wait for that.
+    var isWelcoming: Bool {
+        welcome != nil || Welcome.belongs(to: window)
+    }
+
     @MainActor
     func showRemoteAccess() {
         SettingsRequest.remoteAccess.send(true)

@@ -106,10 +106,10 @@ final class AdvancedSettingsController: SettingsPageController {
     #if !GHOST_REMOTE
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            XPCDaemonTransport.listShells { [weak self] paths in
-                guard let paths else { return }
+            XPCDaemonTransport.listShells { [weak self] shells in
+                guard let shells else { return }
                 Task { @MainActor in
-                    self?.availableShells = paths
+                    self?.availableShells = shells.paths
                     self?.refresh()
                 }
             }
@@ -194,9 +194,9 @@ final class AdvancedSettingsController: SettingsPageController {
                 id: "shell",
                 header: String(localized: "Default Shell"),
                 footer: String(localized: """
-                Choose Automatic to use the default login shell. Custom paths \
-                must not include the bootstrap root, which can change when the \
-                environment is recreated.
+                Automatic starts your login shell, or zsh or bash if that is sh. \
+                Custom paths must not include the bootstrap root, which can \
+                change when the environment is recreated.
                 """),
                 cells: isCustom ? [shell, shellPath] : [shell]
             )
