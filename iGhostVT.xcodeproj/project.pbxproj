@@ -189,6 +189,7 @@
 		AA0000000000000000000409 /* Exceptions for "Shared/Remote" folder in "GhostRemote" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				"DeviceNaming+MobileGestalt.swift",
 				PairingExchange.swift,
 			);
 			target = AA0000000000000000000607 /* GhostRemote */;

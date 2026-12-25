@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Resolves a distinctive device name: user-assigned name (when non-generic),
-/// Mac Sharing computer name (Catalyst), MobileGestalt marketing name, or hardware model id.
+/// Mac Sharing computer name (Catalyst), marketing name, or hardware model id.
 enum DeviceNaming {
     static func meaningful(_ assigned: String?) -> String {
         if let assigned = assigned?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -21,23 +21,6 @@ enum DeviceNaming {
     /// What the system says in place of a name it will not give.
     static func isGeneric(_ name: String) -> Bool {
         ["iPad", "iPhone", "iPod touch", "iPod", "Mac", "Apple TV", "Apple Vision Pro"].contains(name)
-    }
-
-    /// Reads a string key via `libMobileGestalt` `MGCopyAnswer`; nil on macOS or when unavailable.
-    static func mobileGestaltString(_ key: String) -> String? {
-        guard let handle = dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_LAZY),
-              let symbol = dlsym(handle, "MGCopyAnswer")
-        else { return nil }
-        typealias CopyAnswer = @convention(c) (CFString) -> Unmanaged<CFTypeRef>?
-        let copyAnswer = unsafeBitCast(symbol, to: CopyAnswer.self)
-        return copyAnswer(key as CFString)?.takeRetainedValue() as? String
-    }
-
-    static func marketingName() -> String? {
-        guard let name = mobileGestaltString("marketing-name"), !name.isEmpty, !isGeneric(name) else {
-            return nil
-        }
-        return name
     }
 
     #if os(macOS) || targetEnvironment(macCatalyst)
