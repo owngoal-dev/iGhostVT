@@ -534,6 +534,7 @@ final class TerminalRootController: UIViewController {
         sidebar.insets = sidebarInsets(layout, input)
         sidebar.isHidden = false
         sidebar.layoutIfNeeded()
+        sidebar.showActiveRow()
     }
 
     private func placeSidebar(_ layout: PaneLayout, _ input: PaneLayout.Input) {

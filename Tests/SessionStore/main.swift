@@ -48,6 +48,10 @@ final class ScriptedTransport: TerminalTransport, @unchecked Sendable {
         queue.sync { onEvent?(.state(state)) }
     }
 
+    func output(_ text: String) {
+        queue.sync { onEvent?(.received(Data(text.utf8), replay: false)) }
+    }
+
     func send(_: Data) {}
     func updateViewport(columns _: Int, rows _: Int) {}
     func setSessionAttributes(_: [String: String]) {}
@@ -188,7 +192,25 @@ func runTakeoverCases() async {
     }
 }
 
+@MainActor
+func runOutputCases() async {
+    print("session-store: whether there is anything in the terminal")
+    let tab = RemoteTab()
+    await tab.waitForTransports(1)
+    tab.transports[0].report(.connected)
+    _ = await tab.waitForStatus(.connected)
+    check(!tab.store.hasOutput, "nothing before the shell has sent any")
+    tab.transports[0].output("%")
+    await check(waitUntil(1) { tab.store.hasOutput }, "something once it has")
+    tab.transports[0].report(.interrupted(reason: "lost"))
+    await tab.waitForTransports(2)
+    tab.transports[1].report(.connected)
+    _ = await tab.waitForStatus(.connected)
+    check(tab.store.hasOutput, "and still on the next connection")
+}
+
 Task { @MainActor in
+    await runOutputCases()
     await runReplacedTransportCases()
     await runTakeoverCases()
     print(failures == 0 ? "session-store: all passed" : "session-store: \(failures) failed")

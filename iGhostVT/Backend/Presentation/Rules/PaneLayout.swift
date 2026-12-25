@@ -47,7 +47,8 @@ struct PaneLayout: Equatable {
         var hasHomeIndicator: Bool
         /// How far iPadOS 26's window buttons reach below the top safe area.
         var windowControlsTop: CGFloat
-        /// What they, or a rounded corner, take of a bar's leading end.
+        /// What they take of a bar's leading end. With no buttons it is the rounded corner of the screen, for which the
+        /// system says 5.5 or 9.5 and goes from one to the other by itself.
         var windowControlsLeading: CGFloat
         /// For a bar as high as the top strip. Nil where the system cannot say.
         var topBar: TopBarInsets?
@@ -173,7 +174,8 @@ struct PaneLayout: Equatable {
             leadingInset = sidebar == nil ? 0 : max(0, leading - Self.topStripMargin)
         } else {
             tabBar = CGRect(x: columnLeft, y: input.safeTop, width: column.width, height: Self.topStripHeight)
-            leadingInset = input.windowControlsLeading
+            // The strip is under the safe area, so what does not reach below that is not in its way.
+            leadingInset = input.windowControlsTop > 0 ? input.windowControlsLeading : 0
         }
         sidebarTop = tabBar.minY
         terminalArea = Self.area(in: column, top: max(input.safeTop, tabBar.maxY), bottom: clearBottom)

@@ -205,7 +205,8 @@ final class SidebarListView: UIView {
         let layout = layout
         let side = SidebarLayout.buttonSide
         let nameHeight = DS.font(.title).lineHeight.rounded(.up)
-        let nameStart = 2 * DS.Padding.s + insets.leading
+        // In line with the rows' names, unless something is in the way there.
+        let nameStart = max(2 * DS.Padding.m, 2 * DS.Padding.s + insets.leading)
         name.frame = mirrored(CGRect(
             x: nameStart,
             y: insets.top + (layoutInput.headerHeight - nameHeight) / 2,
@@ -315,6 +316,16 @@ final class SidebarListView: UIView {
         {
             tableView.scrollToRow(at: indexPath, at: .none, animated: motion != nil)
         }
+    }
+
+    /// For a list about to come in, wherever it was left. A finger on it, or a scroll still running, keeps its place.
+    func showActiveRow() {
+        guard !tableView.isDragging, !tableView.isDecelerating, !tableView.hasActiveDrag, !tableView.hasActiveDrop,
+              let active = tabManager.activeTabID, let indexPath = dataSource.indexPath(for: active)
+        else { return }
+        let shown = tableView.bounds.inset(by: tableView.adjustedContentInset)
+        guard !shown.contains(tableView.rectForRow(at: indexPath)) else { return }
+        tableView.scrollToRow(at: indexPath, at: .middle, animated: false)
     }
 
     private func showTabs(animated: Bool) {

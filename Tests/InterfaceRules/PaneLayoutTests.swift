@@ -178,6 +178,13 @@ private func fullScreenPadTests() {
     var finding = window(1180, 820, top: 24, bottom: 20, regular: true, sidebar: 300)
     finding.isFinding = true
     check(PaneLayout(finding).terminalArea, pad().terminalArea, "and floats, taking nothing from the terminal")
+
+    for corner in [5.5, 9.5] as [CGFloat] {
+        for sidebar in [nil, 300] as [CGFloat?] {
+            let input = window(1180, 820, top: 32, bottom: 20, regular: true, sidebar: sidebar, controlsLeading: corner)
+            check(PaneLayout(input).leadingInset, 0, "a corner of the screen is clear of the strip, said to take \(corner)")
+        }
+    }
 }
 
 private func smallPadWindowTests() {
@@ -197,6 +204,12 @@ private func smallPadWindowTests() {
     let wide = PaneLayout(window(700, 600, bottom: 20, regular: true, statusBarCrossesTop: false, controlsTop: 44))
     check(wide.tabBar.minY, 0, "a wide window's strip goes beside the buttons, not under them")
     check(wide.bottomGap, 8, "8 below the last row")
+    for (top, controlsTop) in [(32, 43), (10, 43)] as [(CGFloat, CGFloat)] {
+        let input = window(
+            1036, 764, top: top, bottom: 10, regular: true, controlsTop: controlsTop, controlsLeading: 66,
+        )
+        check(PaneLayout(input).leadingInset, 66, "and starts clear of them, \(top) under the top")
+    }
 }
 
 /// The numbers are the 27.1 simulator's, with the vertical bar disabled. Safari has its toolbar from 16 to 817 there,
@@ -249,7 +262,7 @@ private func besideStatusBarTests() {
     print("pane-layout: beside the status bar")
     let below = duo(topBar: nil)
     check(below.tabBar, rect(0, 82, 951, 56), "where the system cannot say, the strip goes under the status bar")
-    check(below.leadingInset, 16, "clear of the corner")
+    check(below.leadingInset, 0, "where the corner is out of its way")
     check(below.terminalArea.minY, 138, "and the terminal under the strip")
     check(below.bottomGap, 16, "with the room below it that goes with a status bar across the top")
 

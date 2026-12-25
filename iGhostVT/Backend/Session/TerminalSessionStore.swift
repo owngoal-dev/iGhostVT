@@ -563,6 +563,11 @@ final class TerminalSessionStore: ObservableObject {
     private let outputSignal = OutputSignal()
     private var notedChunks = 0
 
+    /// Whether the terminal has been sent anything to show, by this connection or one before it.
+    var hasOutput: Bool {
+        notedChunks > 0
+    }
+
     private func noteReceived() {
         let (chunks, bytes) = outputSignal.drain()
         let previous = notedChunks
