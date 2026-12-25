@@ -37,7 +37,7 @@ struct WindowControlInsets: Equatable {
 }
 
 extension UIWindow {
-    /// The status bar runs across the top of this window, rather than over a corner of it or down a side.
+    /// The status bar runs across the top of this window, rather than over a corner of it.
     var isCrossedByStatusBar: Bool {
         guard let windowScene, let frame = windowScene.statusBarManager?.statusBarFrame, !frame.isEmpty else {
             return false

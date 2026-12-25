@@ -124,19 +124,17 @@ private func landscapePhoneTests() {
         _ keyboard: KeyboardCover = noKeyboard,
         sidebar: CGFloat? = nil,
         rightToLeft: Bool = false,
-        trailing: CGFloat = 0,
     ) -> PaneLayout {
         PaneLayout(window(
-            956, 440, left: 62, bottom: 21, right: 62 + trailing, regular: true, rightToLeft: rightToLeft,
+            956, 440, left: 62, bottom: 21, right: 62, regular: true, rightToLeft: rightToLeft,
             sidebar: sidebar, keyboard: keyboard, statusBarCrossesTop: false, homeIndicator: true,
         ))
     }
     let resting = phone()
-    check(resting.placement, .topStrip, "even sides keep the strip on top")
+    check(resting.placement, .topStrip, "a wide window has the strip on top")
     check(resting.terminalArea, rect(62, 56, 832, 363), "the terminal keeps the bottom safe area")
     check(resting.bottomGap, 8, "with 8 below the last row where no status bar crosses the top")
     check(resting.tabBar, rect(62, 0, 832, 56), "the strip spans the terminal")
-    check(resting.sidebarSafeBottom, 21, "the sidebar keeps the bottom safe area")
 
     let open = phone(sidebar: 300)
     check(open.sidebar, rect(62, 0, 300, 440), "the sidebar starts past the notch")
@@ -156,10 +154,6 @@ private func landscapePhoneTests() {
     check(bar.terminalArea.maxY, 440 - 21 - 50, "the terminal ends at the key bar")
     check(bar.sidebarFooterLift, 50, "a key bar lifts the sidebar's foot over it")
     check(phone(keyBar(floating: true)).terminalArea, phone(keyBar()).terminalArea, "floating: the same")
-
-    let tested = phone(trailing: 84)
-    check(tested.placement, .sideStrip(onLeft: false), "the test switch makes the strip through the real rule")
-    check(tested.tabBar, rect(810, 0, 146, 440), "over the whole of that side")
 }
 
 private func fullScreenPadTests() {
@@ -200,57 +194,26 @@ private func smallPadWindowTests() {
     check(wide.bottomGap, 8, "8 below the last row")
 }
 
+/// With the vertical bar disabled the status bar is on top here too, and no side is given up to it.
 private func unfoldedDuoTests() {
     print("pane-layout: an unfolded Duo")
-    func duo(
-        _ keyboard: KeyboardCover = noKeyboard,
-        sidebar: CGFloat? = nil,
-        onLeft: Bool = false,
-        rightToLeft: Bool = false,
-    ) -> PaneLayout {
+    func duo(_ keyboard: KeyboardCover = noKeyboard, sidebar: CGFloat? = nil) -> PaneLayout {
         PaneLayout(window(
-            960, 660, left: onLeft ? 84 : 0, bottom: 21, right: onLeft ? 0 : 84, regular: true,
-            rightToLeft: rightToLeft, sidebar: sidebar, keyboard: keyboard,
-            statusBarCrossesTop: false, homeIndicator: true,
+            951, 669, top: 82, bottom: 21, regular: true, sidebar: sidebar, keyboard: keyboard, homeIndicator: true,
         ))
     }
     let resting = duo()
-    check(resting.placement, .sideStrip(onLeft: false), "the tabs go beside the status bar")
-    check(resting.tabBar, rect(876, 0, 84, 660), "over that whole side")
-    check(resting.terminalArea, rect(0, 8, 876, 646), "the terminal gets the top row, and 6 from the bottom")
-    check(resting.bottomGap, nil, "with nothing more taken below the last row")
-    check(resting.sidebarSafeBottom, 0, "nothing keeps the unused bottom safe area")
-    check(resting.sideStripBottomInset, 8, "the strip ends where the sidebar's foot does")
-
-    let turned = duo(onLeft: true)
-    check(turned.placement, .sideStrip(onLeft: true), "turned around, the strip is on the other side")
-    check(turned.tabBar, rect(0, 0, 84, 660), "over that side")
-    check(turned.terminalArea, rect(84, 8, 876, 646), "and the terminal beside it")
-
+    check(resting.placement, .topStrip, "the tabs go on top")
+    check(resting.tabBar, rect(0, 82, 951, 56), "under the status bar, from edge to edge")
+    check(resting.terminalArea, rect(0, 138, 951, 510), "the terminal has the whole width")
     let open = duo(sidebar: 300)
-    check(open.sidebar, rect(0, 0, 300, 660), "the sidebar reaches the bottom")
-    check(open.terminalArea, rect(300, 8, 576, 646), "the terminal is between the sidebar and the strip")
-    let mirrored = duo(sidebar: 300, rightToLeft: true)
-    check(mirrored.placement, .sideStrip(onLeft: false), "the strip's side does not follow the language")
-    check(mirrored.sidebar, rect(576, 0, 300, 660), "right to left the sidebar is beside the strip")
-    check(duo(sidebar: 300, onLeft: true).sidebar, rect(84, 0, 300, 660), "as it is left to right, turned around")
-    check(duo(sidebar: 300, onLeft: true, rightToLeft: true).sidebar, rect(660, 0, 300, 660), "and at the edge here")
+    check(open.sidebar, rect(0, 0, 300, 669), "the sidebar is as high as the window")
+    check(open.terminalArea, rect(300, 138, 651, 510), "the terminal has the rest")
+    check(duo(softKeyboard(300)).tabBar, resting.tabBar, "a keyboard leaves the tabs and buttons where they are")
+    check(duo(softKeyboard(300)).terminalArea.maxY, 669 - 21 - 300, "the terminal ends where it begins")
 
-    let typing = duo(softKeyboard(300), sidebar: 300)
-    check(typing.terminalArea.maxY, 660 - 21 - 300, "the terminal ends where the keyboard begins")
-    check(typing.sidebarListCover, 321, "the list clears the keyboard from the window's own bottom")
-    check(typing.sidebarFooterLift, 0, "the foot stays under it")
-    check(typing.sideStripBottomInset, 21 + 300 + 8, "the strip ends above it")
-    let bar = duo(keyBar(), sidebar: 300)
-    check(bar.terminalArea.maxY, 660 - 21 - 50, "the terminal ends at the key bar")
-    check(bar.sidebarFooterLift, 71, "the sidebar's foot stands on the key bar")
-    check(duo(keyBar(floating: true)).terminalArea, duo(keyBar()).terminalArea, "floating: only the key bar")
-
-    let short = PaneLayout(window(960, 399, right: 84, regular: true))
-    check(short.placement, .topStrip, "a window too short for a side strip keeps the one on top")
-    let upright = PaneLayout(window(660, 960, top: 60, bottom: 21, regular: true))
-    check(upright.placement, .topStrip, "held upright the strip is on top")
-    check(upright.sidebarSafeBottom, 21, "and the safe area counts")
+    let upright = PaneLayout(window(669, 951, top: 82, bottom: 21, regular: true, homeIndicator: true))
+    check(upright.placement, .topStrip, "held upright the strip is on top as well")
 }
 
 private func foldedDuoTests() {

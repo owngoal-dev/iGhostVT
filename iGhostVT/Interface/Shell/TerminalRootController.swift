@@ -25,7 +25,6 @@ final class TerminalRootController: UIViewController {
     private let findDock = FindDockView()
     private let bottomBar: BottomBarView
     private let topStrip: TabStripView
-    private let sideStrip: SideStripView
     /// Made when it is first shown: a phone held upright never does.
     private var sidebar: SidebarListView?
     private var divider: SidebarDivider?
@@ -52,7 +51,6 @@ final class TerminalRootController: UIViewController {
         sidebarState = interface.sidebar
         bottomBar = BottomBarView(tabManager: tabManager, interface: interface)
         topStrip = TabStripView(tabManager: tabManager, interface: interface)
-        sideStrip = SideStripView(tabManager: tabManager, interface: interface)
         focus = FocusCoordinator(
             tabManager: tabManager,
             interface: interface,
@@ -81,12 +79,12 @@ final class TerminalRootController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for view in [paneHost, noTabs, findDock, bottomBar, topStrip, sideStrip] {
+        for view in [paneHost, noTabs, findDock, bottomBar, topStrip] {
             self.view.addSubview(view)
             // VoiceOver reads each part through before the next, rather than across the window line by line.
             view.shouldGroupAccessibilityChildren = true
         }
-        for view in [noTabs, findDock, topStrip, sideStrip] {
+        for view in [noTabs, findDock, topStrip] {
             view.isHidden = true
         }
         findDock.alpha = 0
@@ -414,11 +412,6 @@ final class TerminalRootController: UIViewController {
     /// Reads the window in this one place, for `PaneLayout` to work everything out from.
     private func currentInput(of window: UIWindow) -> PaneLayout.Input {
         let safeArea = window.safeAreaInsets
-        var safeRight = safeArea.right
-        #if DEBUG
-            // A Duo's status bar at the side, on a simulator that takes touches.
-            safeRight += UserDefaults.standard.double(forKey: "UITestTrailingInset")
-        #endif
         let isRegular = traitCollection.usesRegularChrome
         let sidebarWidth = draggedSidebarWidth ?? CGFloat(sidebarState.sidebarWidth)
         return PaneLayout.Input(
@@ -426,7 +419,7 @@ final class TerminalRootController: UIViewController {
             safeTop: safeArea.top,
             safeLeft: safeArea.left,
             safeBottom: safeArea.bottom,
-            safeRight: safeRight,
+            safeRight: safeArea.right,
             isRegular: isRegular,
             isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
             sidebarWidth: isRegular && sidebarState.showsSidebar ? sidebarWidth : nil,
@@ -489,9 +482,8 @@ final class TerminalRootController: UIViewController {
         let shown: UIView = switch layout.placement {
         case .bottomBar: bottomBar
         case .topStrip: topStrip
-        case .sideStrip: sideStrip
         }
-        for bar in [bottomBar, topStrip, sideStrip] as [UIView] where bar.isHidden != (bar !== shown) {
+        for bar in [bottomBar, topStrip] as [UIView] where bar.isHidden != (bar !== shown) {
             bar.isHidden = bar !== shown
             if bar === shown {
                 bar.frame = layout.tabBar
@@ -517,10 +509,6 @@ final class TerminalRootController: UIViewController {
             topStrip.frame = layout.tabBar
             topStrip.leadingInset = layout.sidebar == nil ? controlInsets.leading : 0
             topStrip.layoutIfNeeded()
-        case .sideStrip:
-            sideStrip.frame = layout.tabBar
-            sideStrip.bottomInset = layout.sideStripBottomInset
-            sideStrip.layoutIfNeeded()
         }
         findDock.layoutIfNeeded()
         placeSidebar(layout, input)
@@ -569,7 +557,7 @@ final class TerminalRootController: UIViewController {
         SidebarListView.Insets(
             top: input.safeTop,
             leading: controlInsets.leading,
-            safeBottom: layout.sidebarSafeBottom,
+            safeBottom: input.safeBottom,
             bottomGap: layout.sidebarBottomGap,
             footerLift: layout.sidebarFooterLift,
             listCover: layout.sidebarListCover,
@@ -596,7 +584,7 @@ final class TerminalRootController: UIViewController {
         sidebar.isHidden = true
         sidebar.shouldGroupAccessibilityChildren = true
         sidebar.backgroundColor = AppTheme.shared.backgroundColor
-        view.insertSubview(sidebar, aboveSubview: sideStrip)
+        view.insertSubview(sidebar, aboveSubview: topStrip)
         self.sidebar = sidebar
         return sidebar
     }
