@@ -34,7 +34,7 @@ struct PaneLayout: Equatable {
         var sidebarWidth: CGFloat?
         var keyboard: KeyboardCover
         var isFinding: Bool
-        /// The status bar runs across the top of this window rather than down a side of it or over a corner.
+        /// The status bar runs across the top of this window rather than over a corner of it.
         var statusBarCrossesTop: Bool
         /// A phone with a bottom safe area.
         var hasHomeIndicator: Bool
@@ -45,7 +45,6 @@ struct PaneLayout: Equatable {
     enum TabPlacement: Equatable {
         case bottomBar
         case topStrip
-        case sideStrip(onLeft: Bool)
     }
 
     var placement: TabPlacement
@@ -55,24 +54,17 @@ struct PaneLayout: Equatable {
     var column: CGRect
     /// From the top of the window to the bottom. Nil while closed.
     var sidebar: CGRect?
-    /// The bottom safe area the sidebar keeps clear of: none beside a status bar that runs down a side.
-    var sidebarSafeBottom: CGFloat
     /// What the last terminal row leaves below it. Nil when `gridInsets` has nothing to take.
     var bottomGap: CGFloat?
     /// `bottomGap` for the sidebar's foot, which stays where it is under a software keyboard.
     var sidebarBottomGap: CGFloat?
     /// How much higher the sidebar's foot stands over a key bar with no keyboard.
     var sidebarFooterLift: CGFloat
-    /// How far the keyboard or the key bar reaches above `sidebarSafeBottom`.
+    /// How far the keyboard or the key bar reaches above the bottom safe area.
     var sidebarListCover: CGFloat
-    /// The bottom bar, the top strip or the side strip, as `placement` says.
+    /// The bottom bar or the top strip, as `placement` says.
     var tabBar: CGRect
-    /// What the side strip leaves free at its bottom end.
-    var sideStripBottomInset: CGFloat
     var findDock: CGRect
-
-    static let sideStripMinimumDifference: CGFloat = 56
-    static let sideStripMinimumHeight: CGFloat = 400
 
     static let bottomBarHeight: CGFloat = 52
     static let topStripHeight: CGFloat = 56
@@ -81,21 +73,12 @@ struct PaneLayout: Equatable {
     /// The Home indicator's own height above the edge of the screen, plus the gap the bar leaves over it.
     private static let aboveHomeIndicator: CGFloat = 13 + 8
     private static let sideMargin: CGFloat = 16
-    /// What the last row leaves below it when it may run into an unused bottom safe area.
-    private static let unusedSafeAreaMargin: CGFloat = 6
 
     init(_ input: Input) {
         let window = input.windowSize
         let overlap = input.keyboard.overlap
         // The lowest line nothing covers.
         let clearBottom = window.height - input.safeBottom - overlap
-
-        let sideDifference = input.safeLeft - input.safeRight
-        let hasUnevenSides = abs(sideDifference) >= Self.sideStripMinimumDifference
-        // A status bar that runs down one side leaves the bottom safe area with nothing in it.
-        let ignoresSafeBottom = input.isRegular && hasUnevenSides && window.width > window.height
-            && input.safeBottom > 0
-        sidebarSafeBottom = ignoresSafeBottom ? 0 : input.safeBottom
 
         let left = input.safeLeft
         let right = max(left, window.width - input.safeRight)
@@ -155,46 +138,18 @@ struct PaneLayout: Equatable {
             terminalArea = Self.area(in: column, top: input.safeTop + input.windowControlsTop, bottom: bottom)
             sidebarFooterLift = 0
             sidebarListCover = 0
-            sideStripBottomInset = 0
             return
         }
 
-        let top: CGFloat
-        if hasUnevenSides, window.height >= Self.sideStripMinimumHeight {
-            // The wider side is a place on the device, whichever way the language runs.
-            let onLeft = sideDifference > 0
-            placement = .sideStrip(onLeft: onLeft)
-            tabBar = CGRect(
-                x: onLeft ? 0 : window.width - input.safeRight,
-                y: 0,
-                width: onLeft ? input.safeLeft : input.safeRight,
-                height: window.height,
-            )
-            top = input.safeTop + 8
-        } else {
-            placement = .topStrip
-            tabBar = CGRect(x: column.minX, y: input.safeTop, width: column.width, height: Self.topStripHeight)
-            top = tabBar.maxY
-        }
+        placement = .topStrip
+        tabBar = CGRect(x: column.minX, y: input.safeTop, width: column.width, height: Self.topStripHeight)
+        terminalArea = Self.area(in: column, top: tabBar.maxY, bottom: clearBottom)
 
-        let restingGap: CGFloat? = ignoresSafeBottom ? nil : input.statusBarCrossesTop ? 16 : 8
-        let bottom: CGFloat
-        if overlap > 0 {
-            bottom = clearBottom
-        } else if ignoresSafeBottom {
-            bottom = window.height - Self.unusedSafeAreaMargin
-        } else {
-            bottom = window.height - input.safeBottom
-            bottomGap = restingGap
-        }
-        terminalArea = Self.area(in: column, top: top, bottom: bottom)
-
+        let restingGap: CGFloat = input.statusBarCrossesTop ? 16 : 8
+        bottomGap = overlap > 0 ? nil : restingGap
         sidebarBottomGap = input.keyboard.showsBarOnly ? nil : restingGap
-        sidebarListCover = overlap > 0 ? overlap + input.safeBottom - sidebarSafeBottom : 0
-        sidebarFooterLift = input.keyboard.showsBarOnly ? sidebarListCover : 0
-        sideStripBottomInset = overlap > 0
-            ? window.height - clearBottom + 8
-            : sidebarSafeBottom + (restingGap ?? 8)
+        sidebarListCover = overlap
+        sidebarFooterLift = input.keyboard.showsBarOnly ? overlap : 0
 
         let findWidth = Self.findWidth(columnWidth: column.width)
         findDock = CGRect(

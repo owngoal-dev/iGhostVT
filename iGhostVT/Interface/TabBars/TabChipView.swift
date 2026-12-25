@@ -6,32 +6,27 @@
 import Combine
 import UIKit
 
-/// One tab in a strip: a capsule in the top strip's row, a cell in the side strip's column. The labels follow the tab
-/// by themselves, and nothing here is sized by their text, so a retitle moves neither this chip nor the next.
+/// One tab in the top strip. The labels follow the tab by themselves, and nothing here is sized by their text, so a
+/// retitle moves neither this chip nor the next.
 final class TabChipView: UIView {
-    static let cellSize = CGSize(width: 68, height: 60)
     private static let closeSide: CGFloat = 20
     private static let liftedScale: CGFloat = 1.04
 
     let tab: TerminalTab
-    private let axis: NSLayoutConstraint.Axis
     private let face = LabelGroupView()
     private let fill = UIView()
-    private let title: TabTitleLabel
+    private let title = TabTitleLabel(.label)
     private let badge = TabLockBadgeView()
     private let closeButton = UIButton(configuration: .plain())
     private let closeIcon = UIImageView()
     private var platter: UIView?
     private var lockChanges: AnyCancellable?
 
-    init(tab: TerminalTab, in tabManager: TabManager, axis: NSLayoutConstraint.Axis) {
+    init(tab: TerminalTab, in tabManager: TabManager) {
         self.tab = tab
-        self.axis = axis
-        title = TabTitleLabel(axis == .horizontal ? .label : .caption)
         super.init(frame: .zero)
 
         title.tab = tab
-        title.numberOfLines = axis == .horizontal ? 1 : 2
         face.labels = [title, badge]
         face.onActivate = { [weak tab, weak tabManager] in
             guard let tab else { return }
@@ -160,7 +155,7 @@ final class TabChipView: UIView {
     }
 
     private var cornerRadius: CGFloat {
-        axis == .horizontal ? bounds.height / 2 : DS.Radius.m
+        bounds.height / 2
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -179,41 +174,20 @@ final class TabChipView: UIView {
 
         let close = Self.closeSide
         let lock = badge.lock == nil ? CGSize.zero : badge.intrinsicContentSize
-        // Not `insetBy`: a strip that was never on screen has no size, and that would put the labels at infinity.
-        func inner(dx: CGFloat, dy: CGFloat) -> CGRect {
-            CGRect(x: dx, y: dy, width: max(0, bounds.width - dx * 2), height: max(0, bounds.height - dy * 2))
-        }
-        if axis == .horizontal {
-            let inner = inner(dx: DS.Padding.m, dy: 0)
-            var end = inner.maxX - close
-            TabBars.place(
-                closeButton,
-                at: CGRect(x: end, y: bounds.midY - close / 2, width: close, height: close),
-                in: bounds,
-            )
-            if lock.width > 0 {
-                end -= DS.Padding.xs + lock.width
-                let origin = CGPoint(x: end, y: bounds.midY - lock.height / 2)
-                TabBars.place(badge, at: CGRect(origin: origin, size: lock), in: bounds)
-            }
-            let width = max(0, end - DS.Padding.xs - inner.minX)
-            TabBars.place(title, at: CGRect(x: inner.minX, y: 0, width: width, height: bounds.height), in: bounds)
-        } else {
-            let inner = inner(dx: DS.Padding.s, dy: DS.Padding.xs)
-            let row = CGRect(x: inner.minX, y: inner.maxY - close, width: inner.width, height: close)
-            TabBars.place(
-                closeButton,
-                at: CGRect(x: bounds.maxX - DS.Padding.xs - close, y: row.minY, width: close, height: close),
-                in: bounds,
-            )
-            let origin = CGPoint(x: row.minX, y: row.midY - lock.height / 2)
+        let start = DS.Padding.m
+        var end = bounds.width - DS.Padding.m - close
+        TabBars.place(
+            closeButton,
+            at: CGRect(x: end, y: bounds.midY - close / 2, width: close, height: close),
+            in: bounds,
+        )
+        if lock.width > 0 {
+            end -= DS.Padding.xs + lock.width
+            let origin = CGPoint(x: end, y: bounds.midY - lock.height / 2)
             TabBars.place(badge, at: CGRect(origin: origin, size: lock), in: bounds)
-            TabBars.place(
-                title,
-                at: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: row.minY - inner.minY),
-                in: bounds,
-            )
         }
+        let width = max(0, end - DS.Padding.xs - start)
+        TabBars.place(title, at: CGRect(x: start, y: 0, width: width, height: bounds.height), in: bounds)
         closeIcon.frame = closeButton.bounds
     }
 }

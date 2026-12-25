@@ -42,7 +42,7 @@ final class TabStripView: TabBarView {
         sidebarButton = TabBars.sidebarButton(interface, side: Self.controlSide)
         newTabButton = TabBars.newTabButton(tabManager, side: Self.controlSide)
         moreButton = TabBars.moreButton(tabManager, interface, side: Self.controlSide, includesNewTab: false)
-        chips = TabChipsView(tabManager: tabManager, axis: .horizontal)
+        chips = TabChipsView(tabManager: tabManager)
         showsSidebar = interface.showsSidebar
         super.init(frame: .zero)
 
