@@ -67,7 +67,8 @@ final class SystemAlert {
 
     private func showTexts() {
         alert.messageText = title
-        alert.informativeText = message
+        // Keeps its line once it had one: AppKit takes the height back at once, and the alert jumps.
+        alert.informativeText = message.isEmpty && !alert.informativeText.isEmpty ? "\u{2060}" : message
         if stage == .shown {
             alert.layout()
         }

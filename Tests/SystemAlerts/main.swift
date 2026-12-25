@@ -181,6 +181,11 @@ func keys() {
     progress.message = "Something to say, over more than one line of the alert, for it to be laid out again."
     rest()
     check(buttons(in: window).isEmpty, "nor after a new text")
+    progress.message = "40%"
+    let height = window.attachedSheet?.frame.height
+    progress.message = ""
+    rest()
+    check(window.attachedSheet?.frame.height == height, "as high once the percentage is gone")
     for key in [Key.returnKey, .escape, .space] {
         press(key, in: window)
     }
