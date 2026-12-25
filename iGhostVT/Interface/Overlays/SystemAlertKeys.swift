@@ -6,8 +6,8 @@
 import UIKit
 
 #if targetEnvironment(macCatalyst)
-    /// The keys of a window while it has an alert, which AppKit shows as a sheet of its own. Those typed once that is
-    /// answered are kept until the window has the keyboard again.
+    /// The keys of a window while it has an alert, which AppKit shows as a sheet of its own, of the window or of a page
+    /// over it. Those typed once that is answered are kept until the window has the keyboard again.
     @MainActor
     final class SystemAlertKeys {
         private weak var alert: SystemAlert?
@@ -33,7 +33,7 @@ import UIKit
             }
         }
 
-        func didShow(_ sheet: NSObject?) {
+        func didShow(_ sheet: NSObject) {
             self.sheet = sheet
             shownAt = now
         }
@@ -53,7 +53,9 @@ import UIKit
             let reader = window.firstResponderView
             guard looks < 2 || reader !== last else {
                 monitor = nil
-                return held.forEach { $0.sendKey(to: host) }
+                let pages = sequence(first: host) { $0.value(forKey: "attachedSheet") as? NSObject }
+                let front = pages.reversed().first { $0 !== sheet } ?? host
+                return held.forEach { $0.sendKey(to: front) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [self] in
                 handOver(looks: reader === last ? looks + 1 : 1, last: reader)
@@ -83,17 +85,24 @@ import UIKit
 
         private func target(of event: NSObject) -> AlertKey.Target {
             guard let window = event.value(forKey: "window") as? NSObject, let host else { return .otherWindow }
-            let isOnHost = window.value(forKey: "sheetParent") as? NSObject === host
             // What is typed while AppKit is busy taking the sheet away comes later, and is still the sheet's.
-            guard isOnHost || window === sheet || window === host else { return .otherWindow }
+            guard window === sheet || WindowOrder.isPart(window, of: host, windowBelow: \.windowBelow) else {
+                return .otherWindow
+            }
             // Only asked at first: the time of a key from another program may be anything.
             let pressedAt = event.value(forKey: "timestamp") as? TimeInterval ?? 0
             guard pressedAt >= shownAt || now > shownAt + 1 else { return .windowBefore }
-            return isOnHost && alert?.isLeaving == false ? .alert : .windowAfter
+            guard alert?.isLeaving == false, sheet?.windowBelow != nil else { return .windowAfter }
+            return window === sheet ? .alert : .windowBefore
         }
     }
 
     extension NSObject {
+        /// The one a sheet or a popover of AppKit's belongs to.
+        var windowBelow: NSObject? {
+            (value(forKey: "sheetParent") ?? value(forKey: "parentWindow")) as? NSObject
+        }
+
         fileprivate var isKeyDown: Bool {
             value(forKey: "type") as? UInt64 == CatalystEventMonitor.EventType.keyDown.rawValue
         }

@@ -21,5 +21,14 @@
             }
             return keyWindow.map { bottom($0) === bottom(window) } ?? false
         }
+
+        /// Whether `window` is `host`, or a sheet or a popover over it, however deep.
+        static func isPart<Window: AnyObject>(
+            _ window: Window,
+            of host: Window,
+            windowBelow: @escaping (Window) -> Window?,
+        ) -> Bool {
+            sequence(first: window, next: windowBelow).contains { $0 === host }
+        }
     }
 #endif

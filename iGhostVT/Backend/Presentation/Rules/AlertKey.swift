@@ -9,7 +9,8 @@
     enum AlertKey: Equatable {
         enum Target {
             case alert
-            /// The window of the alert, by someone who had yet to see that.
+            /// The window of the alert or a page over it, before the answer. Also the alert, by someone who had yet to
+            /// see it.
             case windowBefore
             /// The window of the alert, which is on its way out.
             case windowAfter

@@ -23,4 +23,14 @@ func windowOrderTests() {
     check(isInFront(terminal, keyWindow: alertOnPage), true, "a sheet of the window, however deep")
     check(isInFront(page, keyWindow: terminal), true, "a page of the window in front")
     check(isInFront(settings, keyWindow: alertOnPage), false, "a sheet of another window")
+
+    func isPart(_ window: Window, of host: Window) -> Bool {
+        WindowOrder.isPart(window, of: host, windowBelow: \.below)
+    }
+
+    check(isPart(terminal, of: terminal), true, "a window is its own")
+    check(isPart(page, of: terminal), true, "a page over the window")
+    check(isPart(alertOnPage, of: terminal), true, "an alert over a page of the window")
+    check(isPart(alertOnPage, of: settings), false, "an alert over a page of another window")
+    check(isPart(terminal, of: page), false, "a window is no part of its page")
 }

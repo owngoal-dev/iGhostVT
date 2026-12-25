@@ -164,10 +164,7 @@ final class SystemAlert: UIAlertController {
                 observe(host, of: window, in: scene)
             }
             let keyWindow = CatalystWindowChrome.nsApplication?.value(forKey: "keyWindow") as? NSObject
-            let isInFront = WindowOrder.isInFront(host, keyWindow: keyWindow) { window in
-                (window.value(forKey: "sheetParent") ?? window.value(forKey: "parentWindow")) as? NSObject
-            }
-            return !isInFront
+            return !WindowOrder.isInFront(host, keyWindow: keyWindow, windowBelow: \.windowBelow)
         }
 
         private func observe(_ host: NSObject, of window: UIWindow, in scene: UIWindowScene) {
@@ -180,14 +177,22 @@ final class SystemAlert: UIAlertController {
                     present(in: window)
                 }
                 .store(in: &windowChanges)
-            center.publisher(for: Notification.Name("NSWindowWillBeginSheetNotification"), object: host)
-                .sink { [weak self, weak host] _ in
-                    // The host has it as `attachedSheet` only once it has come up, and until then AppKit lets nobody in.
+            center.publisher(for: Notification.Name("NSWindowWillBeginSheetNotification"))
+                .sink { [weak self, weak host] notification in
+                    // Over a page of the host it is a sheet of that page.
+                    guard let keys = self?.keys, let host, let below = notification.object as? NSObject,
+                          WindowOrder.isPart(below, of: host, windowBelow: \.windowBelow)
+                    else { return }
+                    // `below` has it as `attachedSheet` only once it has come up, and until then AppKit lets nobody in.
                     let windows = CatalystWindowChrome.nsApplication?.value(forKey: "windows") as? [NSObject]
-                    let sheet = windows?.first { $0.value(forKey: "sheetParent") as? NSObject === host }
-                    // Or the app could not be quit meanwhile, nor the Mac shut down.
-                    sheet?.setValue(false, forKey: "preventsApplicationTerminationWhenModal")
-                    DispatchQueue.main.async { self?.keys?.didShow(sheet) }
+                    guard let sheet = windows?.first(where: {
+                        $0.value(forKey: "sheetParent") as? NSObject === below
+                    }) else { return }
+                    // Or the app could not be quit meanwhile, nor the Mac shut down. A page under it holds that up too.
+                    for window in sequence(first: sheet, next: \.windowBelow).prefix(while: { $0 !== host }) {
+                        window.setValue(false, forKey: "preventsApplicationTerminationWhenModal")
+                    }
+                    DispatchQueue.main.async { keys.didShow(sheet) }
                 }
                 .store(in: &windowChanges)
             center.publisher(for: UIScene.didDisconnectNotification, object: scene)
