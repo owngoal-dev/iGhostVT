@@ -13,6 +13,9 @@ protocol TerminalTransport: AnyObject {
 
     func send(_ data: Data)
 
+    /// `completion` runs once the host has all that was sent before, or nothing reaches it any more. On any thread.
+    func flush(_ completion: @escaping @Sendable () -> Void)
+
     /// Called before `connect`, on grid changes, and inline from `.connected` under the host's ordering lock.
     /// Must not block or call back synchronously; repeat sizes are ignored.
     func updateViewport(columns: Int, rows: Int)

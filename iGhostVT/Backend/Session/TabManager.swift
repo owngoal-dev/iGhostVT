@@ -278,6 +278,7 @@ final class TabManager: ObservableObject {
     func detach(_ tab: TerminalTab, reason: String = "detaching") {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         AppLog.info(.tabs, "\(reason) tab \(tab.id), session \(Self.describeSession(of: tab))")
+        denyClipboardRequests(of: [tab])
         tab.detach()
         remove(at: index)
     }
@@ -352,7 +353,10 @@ final class TabManager: ObservableObject {
         if let remoteHostID {
             RemoteTabDefaults.noteOpened(onHostID: remoteHostID)
         }
-        tab.terminal.onClipboardConfirmationRequest = { [weak self, id = tab.id] request in
+        tab.terminal.onClipboardConfirmationRequest = { [weak self, store = tab.store, id = tab.id] request in
+            if request.kind == .osc52Read {
+                store.noteClipboardRead()
+            }
             self?.clipboardRequests.append((id, request))
         }
         tab.onSessionExit = { [weak self, weak tab] in
@@ -401,6 +405,28 @@ final class TabManager: ObservableObject {
 
     func finish(_ request: TerminalClipboardConfirmationRequest) {
         clipboardRequests.removeAll { $0.request === request }
+    }
+
+    /// Before these tabs let go of their sessions: nobody is left to ask, and the programs go on without them.
+    private func denyClipboardRequests(
+        of tabs: [TerminalTab],
+        until deadline: Date = Date(timeIntervalSinceNow: clipboardAnswerLimit),
+    ) {
+        for (id, request) in clipboardRequests where tabs.contains(where: { $0.id == id }) {
+            request.respond(allow: false)
+        }
+        for tab in tabs {
+            tab.store.deliverClipboardAnswers(until: deadline)
+        }
+    }
+
+    private static let clipboardAnswerLimit: TimeInterval = 0.3
+
+    static func denyClipboardRequestsForQuit(_ managers: [TabManager]) {
+        let deadline = Date(timeIntervalSinceNow: clipboardAnswerLimit)
+        for manager in managers {
+            manager.denyClipboardRequests(of: manager.tabs, until: deadline)
+        }
     }
 
     enum Origin {
@@ -532,6 +558,7 @@ final class TabManager: ObservableObject {
         Self.detachedLocalSessionIDs.formUnion(tabs.compactMap(\.daemonSessionID))
         RemoteTabLedger.windowLeft(self)
         owesRemoteTabs = false
+        denyClipboardRequests(of: tabs)
         for tab in tabs {
             tab.detach()
         }
@@ -553,6 +580,7 @@ final class TabManager: ObservableObject {
 
     func closeAll() {
         AppLog.info(.tabs, "closing all \(tabs.count) tab(s), sessions \(tabs.map(Self.describeSession(of:)))")
+        denyClipboardRequests(of: tabs.filter(\.isRemote))
         for tab in tabs {
             if tab.isRemote {
                 tab.detach()

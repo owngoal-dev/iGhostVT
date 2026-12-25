@@ -122,6 +122,7 @@ final class TerminalSessionStore: ObservableObject {
 
     let session: InMemoryTerminalSession
     private let relay = TransportRelay()
+    private let clipboardReads = ClipboardReads()
     private let titleTracker = CommandTitleTracker()
     private var zmodemEngine: ZmodemEngine?
     private var hasAutoConnected = false
@@ -178,10 +179,12 @@ final class TerminalSessionStore: ObservableObject {
 
         let relay = relay
         let titleTracker = titleTracker
+        let clipboardReads = clipboardReads
         session = InMemoryTerminalSession(
             write: { data in
                 relay.send(data)
                 titleTracker.consume(data)
+                clipboardReads.noteSent(data)
             },
             resize: { viewport in
                 AppLog.info(.session, "surface reported viewport \(viewport.columns)x\(viewport.rows)")
@@ -369,6 +372,19 @@ final class TerminalSessionStore: ObservableObject {
         }
         relay.transport = transport
         transport.connect(takingOver: takingOver)
+    }
+
+    func noteClipboardRead() {
+        clipboardReads.noteAsked()
+    }
+
+    /// Before the session is let go: a program that asked for the clipboard would wait for good. The terminal answers
+    /// from its own thread, after the request has been denied.
+    func deliverClipboardAnswers(until deadline: Date) {
+        guard clipboardReads.waitUntilAnswered(until: deadline), let transport = relay.transport else { return }
+        let arrived = DispatchSemaphore(value: 0)
+        transport.flush { arrived.signal() }
+        _ = arrived.wait(timeout: .now() + max(0, deadline.timeIntervalSinceNow))
     }
 
     func disconnect() {
@@ -829,6 +845,41 @@ private final class TransportRelay: @unchecked Sendable {
             _transport?.updateViewport(columns: viewport.columns, rows: viewport.rows)
         }
         lock.unlock()
+    }
+}
+
+/// The programs in a terminal that asked for the clipboard, until each has been sent its answer.
+private final class ClipboardReads: @unchecked Sendable {
+    private static let answer = Data("\u{1b}]52;".utf8)
+    private let condition = NSCondition()
+    private var waiting = 0
+    private var hasAsked = false
+
+    func noteAsked() {
+        condition.withLock {
+            waiting += 1
+            hasAsked = true
+        }
+    }
+
+    func noteSent(_ data: Data) {
+        guard data.starts(with: Self.answer) else { return }
+        condition.withLock {
+            waiting = max(0, waiting - 1)
+            condition.signal()
+        }
+    }
+
+    /// False if none has asked since the last call.
+    func waitUntilAnswered(until deadline: Date) -> Bool {
+        condition.withLock {
+            defer {
+                waiting = 0
+                hasAsked = false
+            }
+            while waiting > 0, condition.wait(until: deadline) {}
+            return hasAsked
+        }
     }
 }
 
