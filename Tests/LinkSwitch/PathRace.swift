@@ -483,17 +483,36 @@ func runPathRaceCases() {
         do {
             let host = RaceHost(.answers(after: 0), namesProtocol: namesProtocol)
             let stranger = RaceHost(.answers(after: 0), keys: anotherDevice, namesProtocol: namesProtocol)
-            race(direct: stranger.endpoint, relay: host.endpoint)
+            // The refusal can take the secret away from a link that has yet
+            // to look, which then dials direct once more
+            // (`runSecretAtReadyCases`): here it comes once the hello, the
+            // second to look, has it. Without False Start a link looks only
+            // after the host's Finished, which this one never sends.
+            let hop = DelayHop(to: stranger.endpoint, oneWay: 0, passing: 1)
+            let looks = Locked(0)
+            RemoteDaemonLink.exporterSecret = { connection in
+                let secret = RemoteTLS.exporterSecret(of: connection)
+                looks.mutate { $0 += 1 }
+                return secret
+            }
+            race(direct: hop.endpoint, relay: host.endpoint)
             let (link, answer, isLost, start) = raceHello()
+            check(
+                waitUntil(promptly) { hop.isKeeping && (!namesProtocol || looks.value >= 2) },
+                "direct is on its way to being refused"
+            )
+            hop.release()
             check(waitUntil(promptly) { answer.value != nil }, "the hello is answered")
             check(answer.value?.isSuccess == true, "by the host")
             if let at = answer.value?.at {
                 print("        after \(milliseconds(at.timeIntervalSince(start)))")
             }
-            check(stranger.connectionCount == 1, "direct was tried")
+            check(stranger.connectionCount == 1, "direct was tried, once")
             check(host.firstOperations == [hello], "and the link went through the relay")
             check(!isLost.value, "and is up")
+            RemoteDaemonLink.exporterSecret = RemoteTLS.exporterSecret(of:)
             link.cancel()
+            hop.stop()
             host.stop()
             stranger.stop()
         }
