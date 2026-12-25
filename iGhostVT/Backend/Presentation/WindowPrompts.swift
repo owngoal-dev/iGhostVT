@@ -25,7 +25,6 @@ final class WindowPrompts {
     private var current: SystemAlert?
     /// The tab or the clipboard request `current` is about.
     private var subject: AnyObject?
-    private var closingStatus: AnyCancellable?
     private var owesAnswered = false
     private var isReviewScheduled = false
     private var observations: Set<AnyCancellable> = []
@@ -41,7 +40,6 @@ final class WindowPrompts {
         tabManager.$closeRequest
             .sink { [weak self] tab in
                 self?.closingTab = tab
-                self?.watch(tab)
                 self?.reviewSoon()
             }
             .store(in: &observations)
@@ -67,17 +65,6 @@ final class WindowPrompts {
         NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             .sink { [weak self] _ in self?.reviewSoon() }
             .store(in: &observations)
-    }
-
-    /// A tab that comes to need no question while it is asked about goes back to the card over it, which can close it.
-    private func watch(_ tab: TerminalTab?) {
-        closingStatus = tab?.store.$status
-            .receive(on: DispatchQueue.main)
-            .sink { [weak tab, weak tabManager] _ in
-                if tab?.detachesUnasked == true {
-                    tabManager?.closeRequest = nil
-                }
-            }
     }
 
     /// One turn later: an alert that takes another's place is presented only once that one has reported itself gone, and

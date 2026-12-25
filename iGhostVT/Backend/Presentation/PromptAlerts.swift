@@ -7,6 +7,7 @@ import Foundation
 import GhosttyTerminal
 
 /// The questions a terminal window asks: closing a tab, the clipboard, moving the app, and an update on disk.
+/// `finish` comes before a tab closes: the next one takes the keyboard as it does, and gets none while a question is open.
 @MainActor
 enum PromptAlerts {
     static func closeTab(
@@ -20,12 +21,12 @@ enum PromptAlerts {
                 message: "The terminal can keep running on “\(hostName)”.",
                 actions: [
                     AlertAction("Detach Session", isDefault: true) {
-                        tabManager.detach(tab)
                         finish()
+                        tabManager.detach(tab)
                     },
                     AlertAction("Terminate Session", role: .destructive) {
-                        tabManager.close(tab, from: .confirmation)
                         finish()
+                        tabManager.close(tab, from: .confirmation)
                     },
                     AlertAction("Cancel", role: .cancel, handler: finish),
                 ],
@@ -42,8 +43,8 @@ enum PromptAlerts {
             actions: [
                 AlertAction("Cancel", role: .cancel, handler: finish),
                 AlertAction("Close Tab", role: .destructive, isDefault: true) {
-                    tabManager.close(tab, from: .confirmation)
                     finish()
+                    tabManager.close(tab, from: .confirmation)
                 },
             ],
         )

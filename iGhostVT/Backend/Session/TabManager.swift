@@ -495,7 +495,8 @@ final class TabManager: ObservableObject {
     }
 
     func requestClose(_ tab: TerminalTab, from origin: TabCloseOrigin) {
-        if tab.detachesUnasked {
+        // Remote tabs held elsewhere or failed aren't attached here; detach directly without prompting.
+        if tab.isRemote, tab.store.isHeldElsewhere || tab.store.hasFailed {
             let reason = tab.store.isHeldElsewhere ? "held elsewhere" : "failed to connect"
             AppLog.info(.tabs, "close of tab \(tab.id) (\(origin.rawValue)) \(reason): detaching")
             detach(tab)

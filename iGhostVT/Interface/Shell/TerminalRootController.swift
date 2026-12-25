@@ -662,7 +662,7 @@ final class TerminalRootController: UIViewController {
         completion: (() -> Void)? = nil,
     ) {
         if viewControllerToPresent is SystemAlert {
-            focus.keyboardWillBeTaken()
+            focus.alertWillAppear()
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }

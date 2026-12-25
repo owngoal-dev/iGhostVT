@@ -132,6 +132,15 @@ final class FocusCoordinator {
         isOwedKeyboard = focusLeavesKeysAlone || tab.isKeyboardLocked
     }
 
+    /// UIKit gives the keyboard back as an alert starts to go, and runs what was answered only once it is gone. A terminal
+    /// that lets go of it first gets nothing back: the keys would come up for a tab about to close, then for the next one.
+    func alertWillAppear() {
+        keyboardWillBeTaken()
+        if let terminal = interface.window?.firstResponderView as? LockableTerminalView {
+            _ = terminal.resignFirstResponder()
+        }
+    }
+
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
     /// stays down.
     func keyboardMayReturn() {
