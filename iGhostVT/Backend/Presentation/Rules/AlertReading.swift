@@ -10,13 +10,19 @@ import Foundation
 enum AlertReading {
     static let time: TimeInterval = 0.5
 
+    /// When a key went down, however late the app comes to it. A program that makes keys, as one that remaps them does, may
+    /// leave their time at 0 or get it wrong. Whoever types through it is still to be able to answer: then it is `now`.
+    static func pressTime(_ stamp: TimeInterval, now: TimeInterval, shownAt: TimeInterval) -> TimeInterval {
+        // No key has been waiting since a minute before the alert.
+        stamp > max(0, shownAt - 60) && stamp <= now ? stamp : now
+    }
+
     static func isOver(
-        for pressedAt: TimeInterval,
+        for stamp: TimeInterval,
         now: TimeInterval,
         shownAt: TimeInterval,
         isUnasked: Bool,
     ) -> Bool {
-        // Only asked at first: the time of a key from another program may be anything.
-        !isUnasked || pressedAt >= shownAt + time || now > shownAt + time + 1
+        !isUnasked || pressTime(stamp, now: now, shownAt: shownAt) >= shownAt + time
     }
 }

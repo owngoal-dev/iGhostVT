@@ -89,12 +89,11 @@ import UIKit
             guard window === sheet || WindowOrder.isPart(window, of: host, windowBelow: \.windowBelow) else {
                 return .otherWindow
             }
-            // Only asked at first: the time of a key from another program may be anything.
-            let pressedAt = event.value(forKey: "timestamp") as? TimeInterval ?? 0
-            guard pressedAt >= shownAt || now > shownAt + 1 else { return .windowBefore }
+            let stamp = event.value(forKey: "timestamp") as? TimeInterval ?? 0
+            guard AlertReading.pressTime(stamp, now: now, shownAt: shownAt) >= shownAt else { return .windowBefore }
             // A click answers before it can have been read, too.
             guard let alert, !alert.isLeaving, sheet?.windowBelow != nil else { return .windowAfter }
-            let isRead = AlertReading.isOver(for: pressedAt, now: now, shownAt: shownAt, isUnasked: alert.isUnasked)
+            let isRead = AlertReading.isOver(for: stamp, now: now, shownAt: shownAt, isUnasked: alert.isUnasked)
             return window === sheet && isRead ? .alert : .windowBefore
         }
     }
