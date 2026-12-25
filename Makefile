@@ -292,11 +292,11 @@ check:
 	@# so the answer is never a bulk delete. Scripts/prune-xcstrings.py keeps
 	@# what it cannot account for and needs every target's sources.
 	@test -x "$(STALE_STRINGS_CHECK)" || { echo "error: check-stale-strings.py is not executable" >&2; exit 66; }
-	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets" "$(ROOT_DIR)/GhostRemote"
 	@# A translation that reorders a key's arguments without positions reads a
 	@# number as an object and crashes, in that language only.
 	@test -x "$(FORMAT_STRINGS_CHECK)" || { echo "error: check-format-strings.py is not executable" >&2; exit 66; }
-	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets" "$(ROOT_DIR)/GhostRemote"
 	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
 	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 

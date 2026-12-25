@@ -25,9 +25,9 @@ struct RelayConfiguration: Equatable, Sendable {
         var errorDescription: String? {
             switch self {
             case .notConfiguration:
-                String(localized: "This file is not an iGhostVT relay configuration.")
+                EditionText.notRelayConfiguration
             case .unsupportedVersion:
-                String(localized: "This relay configuration needs a newer version of iGhostVT.")
+                EditionText.newerRelayConfiguration
             case .invalid:
                 String(localized: "This relay configuration is damaged.")
             }
