@@ -125,10 +125,34 @@
 		AA0000000000000000000403 /* Exceptions for "iGhostVT" folder in "GhostRemote" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Backend/App/ExecutableWatch.swift,
+				Backend/App/NetworkAccess.swift,
+				"Backend/Logging/LogReader+Daemon.swift",
+				Backend/Mac/HelperSessionKeeping.swift,
+				Backend/MCP/MCPServerAddress.swift,
+				Backend/MCP/MCPServerControl.swift,
+				Backend/Presentation/MCPServerModel.swift,
+				"Backend/Presentation/PromptAlerts+Installation.swift",
+				"Backend/Presentation/TerminalStatusContent+Helper.swift",
 				Backend/Shortcuts/iGhostVTShortcuts.swift,
 				Backend/Shortcuts/SessionIntents.swift,
+				"Backend/Shortcuts/ShortcutBridge+Requests.swift",
+				Backend/Shortcuts/ShortcutDaemonClient.swift,
 				Backend/Shortcuts/ShortcutEntities.swift,
+				Backend/Shortcuts/TerminalLink.swift,
 				Backend/Shortcuts/WindowIntents.swift,
+				Backend/Update/PackageArchitecture.swift,
+				Backend/Update/UpdateCheck.swift,
+				Interface/Alert/RelocationPrompt.swift,
+				Interface/Alert/UpdatePrompt.swift,
+				Interface/Main/EmptyTabsView.swift,
+				Interface/Main/RootView.swift,
+				Interface/Main/SessionStatusOverlay.swift,
+				Interface/Preferences/MCPAddressCell.swift,
+				Interface/Preferences/Remote/RemotePairingCodeController.swift,
+				Interface/Settings/MCPServerViews.swift,
+				Interface/Settings/Remote/RemotePairingCodeView.swift,
+				Interface/Settings/Sections/ShellSettingsSection.swift,
 				Resources/Info.plist,
 				Resources/InfoPlist.xcstrings,
 			);
@@ -161,6 +185,15 @@
 				Info.plist,
 			);
 			target = AA000000000000000000060A /* iGhostVTMac */;
+		};
+		AA0000000000000000000409 /* Exceptions for "Shared/Remote" folder in "GhostRemote" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"DeviceNaming+MobileGestalt.swift",
+				EditionText.swift,
+				PairingExchange.swift,
+			);
+			target = AA0000000000000000000607 /* GhostRemote */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -240,6 +273,9 @@
 		};
 		AA000000000000000000050C /* Shared/Remote */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000000000409 /* Exceptions for "Shared/Remote" folder in "GhostRemote" target */,
+			);
 			path = Shared/Remote;
 			sourceTree = "<group>";
 		};
@@ -557,6 +593,7 @@
 				AA000000000000000000070C /* Sources */,
 				AA000000000000000000070D /* Frameworks */,
 				AA000000000000000000070E /* Resources */,
+				AA0000000000000000000718 /* Trim Resources */,
 				AA000000000000000000070F /* Collect Licenses */,
 				AA0000000000000000000710 /* Embed Foundation Extensions */,
 			);
@@ -807,6 +844,8 @@
 				"$(SRCROOT)/Licenses/ghostty/notice.json",
 				"$(SRCROOT)/Licenses/zstd/LICENSE",
 				"$(SRCROOT)/Licenses/zstd/notice.json",
+				"$(SRCROOT)/Shared/P256/LICENSE",
+				"$(SRCROOT)/Shared/P256/notice.json",
 				"$(SRCROOT)/manifest.json",
 				"$(SRCROOT)/Configuration/Version.xcconfig",
 				"$(SRCROOT)/iGhostVT.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
@@ -819,7 +858,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
+			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\" --vendored \"$SRCROOT/Shared/P256\"\n";
 		};
 		AA0000000000000000000717 /* Collect Licenses */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -849,6 +888,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
+		};
+		AA0000000000000000000718 /* Trim Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Trim Resources";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/Scripts/trim-ghost-remote.py\" \"$SRCROOT/iGhostVT/Resources/Localizable.xcstrings\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1328,6 +1386,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GhostRemote/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1347,6 +1406,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "GHOST_REMOTE $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Shared/P256";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -1359,6 +1419,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GhostRemote/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1378,6 +1439,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "GHOST_REMOTE $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Shared/P256";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

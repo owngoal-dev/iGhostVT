@@ -106,7 +106,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             RelayImport.open(url, in: window)
             LaunchRequest.settle()
         } else {
-            ShortcutBridge.handle(url)
+            #if GHOST_REMOTE
+                LaunchRequest.settle()
+            #else
+                ShortcutBridge.handle(url)
+            #endif
         }
     }
 

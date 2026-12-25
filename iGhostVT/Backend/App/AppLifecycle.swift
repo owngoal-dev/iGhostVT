@@ -16,14 +16,14 @@ enum AppLifecycle {
         // Start first so subsequent startup logs enter this launch's journal file.
         AppLog.start()
         GhosttyAppConfiguration.removeTemporaryFiles()
-        if !AppEdition.isRemoteOnly {
+        #if !GHOST_REMOTE
             ExecutableWatch.start {
                 if !UpdateNotice.shared.isRelaunching {
                     UpdateNotice.shared.isPending = true
                 }
             }
-        }
-        NetworkAccess.start()
+            NetworkAccess.start()
+        #endif
         NetworkPathWatcher.shared.start()
         RemoteBackgroundGrace.install()
         TerminalDebugLog.sink = { message in
@@ -37,11 +37,11 @@ enum AppLifecycle {
         // Only browse when paired so fresh launches don't trigger the local-network prompt.
         RemoteHostDirectory.shared.startIfPaired()
         RemoteSessionCatalog.shared.start()
-        if !AppEdition.isRemoteOnly {
+        #if !GHOST_REMOTE
             RemoteAccessActivity.start()
             HostSessionWatcher.shared.start()
             ShortcutBridge.observeShowRequests()
-        }
+        #endif
         followColorSettings()
     }
 

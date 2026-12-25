@@ -33,7 +33,7 @@ struct ZmodemTransferInfo: Equatable {
 /// Every mutable field is touched only on `queue`; the public entry points hop
 /// onto it. That invariant is what `@unchecked Sendable` asserts.
 final class ZmodemEngine: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.zmodem")
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).zmodem")
 
     private let sink: @Sendable ([UInt8]) -> Void
     private let passthrough: @Sendable ([UInt8]) -> Void

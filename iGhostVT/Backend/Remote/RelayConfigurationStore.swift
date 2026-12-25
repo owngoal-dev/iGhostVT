@@ -5,7 +5,7 @@ import Foundation
 
 /// Persists the imported `.vtrpsc` relay config (0600, protected until first unlock on iOS) and syncs changes to the helper.
 enum RelayConfigurationStore {
-    static let didChange = Notification.Name("wiki.qaq.ighostvt.relayConfigurationDidChange")
+    static let didChange = Notification.Name("\(AppEdition.identifierPrefix).relayConfigurationDidChange")
 
     private static let lock = NSLock()
     private nonisolated(unsafe) static var cache: RelayConfiguration??

@@ -1,0 +1,2005 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ each download the notarized update, install it only if it is signed by the same team, and restart remote access." : {
+      "comment" : "Confirming an update of several paired Macs whose terminals all keep running; the list names them",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُنزّل كلٌّ من %@ التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد تشغيل الوصول عن بُعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ laden jeweils das notarisierte Update, installieren es nur, wenn es vom selben Team signiert ist, und starten den Fernzugriff neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ each download the notarized update, install it only if it is signed by the same team, and restart remote access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ descargan cada uno la actualización notarizada, solo la instalan si está firmada por el mismo equipo y reinician el acceso remoto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ téléchargent chacun la mise à jour notarisée, ne l’installent que si elle est signée par la même équipe, puis relancent l’accès à distance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ scaricano ciascuno l’aggiornamento autenticato, lo installano solo se è firmato dallo stesso team e riavviano l’accesso remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はそれぞれ公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、リモートアクセスを再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 각각 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 원격 접근을 다시 시작합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ baixam cada um a atualização notarizada, só a instalam se estiver assinada pela mesma equipe e reiniciam o acesso remoto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загрузят нотариально заверенное обновление, установят его, только если оно подписано той же командой, и перезапустят удалённый доступ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi thiết bị trong %@ sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi khởi động lại truy cập từ xa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新启动远程访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新啟動遠端存取。"
+          }
+        }
+      }
+    },
+    "%@ each download the notarized update, install it only if it is signed by the same team, and restart remote access. Every terminal on them ends." : {
+      "comment" : "Confirming an update of several paired Macs; %@ is a list of their names",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُنزّل كلٌّ من %@ التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد تشغيل الوصول عن بُعد. ستنتهي كل الطرفيات عليها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ laden jeweils das notarisierte Update, installieren es nur, wenn es vom selben Team signiert ist, und starten den Fernzugriff neu. Alle Terminals auf diesen Geräten werden beendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ each download the notarized update, install it only if it is signed by the same team, and restart remote access. Every terminal on them ends."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ descargan cada uno la actualización notarizada, solo la instalan si está firmada por el mismo equipo y reinician el acceso remoto. Todos sus terminales se cerrarán."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ téléchargent chacun la mise à jour notarisée, ne l’installent que si elle est signée par la même équipe, puis relancent l’accès à distance. Tous leurs terminaux se fermeront."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ scaricano ciascuno l’aggiornamento autenticato, lo installano solo se è firmato dallo stesso team e riavviano l’accesso remoto. Tutti i loro terminali verranno chiusi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はそれぞれ公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、リモートアクセスを再起動します。これらのデバイスのターミナルはすべて終了します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 각각 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 원격 접근을 다시 시작합니다. 이 기기들의 모든 터미널이 종료됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ baixam cada um a atualização notarizada, só a instalam se estiver assinada pela mesma equipe e reiniciam o acesso remoto. Todos os terminais deles serão encerrados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загрузят нотариально заверенное обновление, установят его, только если оно подписано той же командой, и перезапустят удалённый доступ. Все терминалы на этих устройствах будут закрыты."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi thiết bị trong %@ sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi khởi động lại truy cập từ xa. Mọi terminal trên các thiết bị này sẽ kết thúc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新启动远程访问。这些设备上的所有终端都会结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 都會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新啟動遠端存取。這些裝置上的所有終端機都會結束。"
+          }
+        }
+      }
+    },
+    "%@ is restarting remote access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعيد %@ تشغيل الوصول عن بُعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ startet den Fernzugriff neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is restarting remote access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando el acceso remoto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ relance l’accès à distance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sta riavviando l’accesso remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はリモートアクセスを再起動しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 원격 접근을 다시 시작하는 중입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando o acesso remoto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ перезапускает удалённый доступ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đang khởi động lại truy cập từ xa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新启动远程访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新啟動遠端存取。"
+          }
+        }
+      }
+    },
+    "%@ is restarting remote access. Its terminals ended; open new ones once it is back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعيد %@ تشغيل الوصول عن بُعد. انتهت طرفياته؛ افتح طرفيات جديدة عندما يعود."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ startet den Fernzugriff neu. Seine Terminals wurden beendet; öffne neue, sobald es wieder da ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is restarting remote access. Its terminals ended; open new ones once it is back."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando el acceso remoto. Sus terminales se cerraron; abre otros nuevos cuando vuelva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ relance l’accès à distance. Ses terminaux ont été fermés ; ouvrez-en de nouveaux une fois qu’il est de retour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sta riavviando l’accesso remoto. I suoi terminali sono stati chiusi; aprine di nuovi quando torna disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はリモートアクセスを再起動しています。ターミナルは終了したため、戻ったら新しく開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 원격 접근을 다시 시작하는 중입니다. 터미널이 종료되었으니 다시 연결되면 새로 여세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está reiniciando o acesso remoto. Os terminais dele foram encerrados; abra novos quando ele voltar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ перезапускает удалённый доступ. Его терминалы закрыты; откройте новые, когда устройство снова станет доступно."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đang khởi động lại truy cập từ xa. Các terminal của nó đã kết thúc; hãy mở terminal mới khi thiết bị trở lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新启动远程访问。其上的终端已结束，请在它恢复后打开新的终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在重新啟動遠端存取。其上的終端機已結束，請在它恢復後開啟新的終端機。"
+          }
+        }
+      }
+    },
+    "%@ runs version %@, the latest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل %1$@ بالإصدار %2$@، وهو أحدث إصدار."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ verwendet Version %2$@, die neueste."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ runs version %@, the latest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene la versión %2$@, la más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ utilise la version %2$@, la plus récente."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa la versione %2$@, la più recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はバージョン%2$@（最新）です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) 최신 버전인 %2$@ 버전을 사용 중입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa a versão %2$@, a mais recente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %1$@ установлена версия %2$@ — последняя."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ đang chạy phiên bản %2$@, phiên bản mới nhất."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 运行的是 %2$@ 版，已是最新版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 執行的是 %2$@ 版，已是最新版本。"
+          }
+        }
+      }
+    },
+    "%@ runs version %@. It downloads the notarized update, installs it only if it is signed by the same team, and restarts remote access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل %1$@ بالإصدار %2$@. سيُنزّل التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد تشغيل الوصول عن بُعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ verwendet Version %2$@. Es lädt das notarisierte Update, installiert es nur, wenn es vom selben Team signiert ist, und startet den Fernzugriff neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ runs version %@. It downloads the notarized update, installs it only if it is signed by the same team, and restarts remote access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene la versión %2$@. Descarga la actualización notarizada, solo la instala si está firmada por el mismo equipo y reinicia el acceso remoto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ utilise la version %2$@. Il télécharge la mise à jour notarisée, ne l’installe que si elle est signée par la même équipe, puis relance l’accès à distance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa la versione %2$@. Scarica l’aggiornamento autenticato, lo installa solo se è firmato dallo stesso team e riavvia l’accesso remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はバージョン%2$@です。公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、リモートアクセスを再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) %2$@ 버전을 사용 중입니다. 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 원격 접근을 다시 시작합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa a versão %2$@. Ele baixa a atualização notarizada, só a instala se estiver assinada pela mesma equipe e reinicia o acesso remoto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %1$@ установлена версия %2$@. Устройство загрузит нотариально заверенное обновление, установит его, только если оно подписано той же командой, и перезапустит удалённый доступ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ đang chạy phiên bản %2$@. Thiết bị sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi khởi động lại truy cập từ xa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 运行的是 %2$@ 版。它会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新启动远程访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 執行的是 %2$@ 版。它會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新啟動遠端存取。"
+          }
+        }
+      }
+    },
+    "%@ runs version %@. It downloads the notarized update, installs it only if it is signed by the same team, and restarts remote access. Every terminal on %@ ends." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل %1$@ بالإصدار %2$@. سيُنزّل التحديث الموثّق، ويثبّته فقط إذا كان موقّعًا من الفريق نفسه، ثم يعيد تشغيل الوصول عن بُعد. ستنتهي كل الطرفيات على %3$@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ verwendet Version %2$@. Es lädt das notarisierte Update, installiert es nur, wenn es vom selben Team signiert ist, und startet den Fernzugriff neu. Alle Terminals auf %3$@ werden beendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ runs version %@. It downloads the notarized update, installs it only if it is signed by the same team, and restarts remote access. Every terminal on %@ ends."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene la versión %2$@. Descarga la actualización notarizada, solo la instala si está firmada por el mismo equipo y reinicia el acceso remoto. Todos los terminales de %3$@ se cerrarán."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ utilise la version %2$@. Il télécharge la mise à jour notarisée, ne l’installe que si elle est signée par la même équipe, puis relance l’accès à distance. Tous les terminaux de %3$@ se fermeront."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa la versione %2$@. Scarica l’aggiornamento autenticato, lo installa solo se è firmato dallo stesso team e riavvia l’accesso remoto. Tutti i terminali su %3$@ verranno chiusi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はバージョン%2$@です。公証済みのアップデートをダウンロードし、同じチームの署名がある場合にのみインストールして、リモートアクセスを再起動します。%3$@のターミナルはすべて終了します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) %2$@ 버전을 사용 중입니다. 공증된 업데이트를 다운로드하고, 같은 팀이 서명한 경우에만 설치한 다음 원격 접근을 다시 시작합니다. %3$@의 모든 터미널이 종료됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa a versão %2$@. Ele baixa a atualização notarizada, só a instala se estiver assinada pela mesma equipe e reinicia o acesso remoto. Todos os terminais em %3$@ serão encerrados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %1$@ установлена версия %2$@. Устройство загрузит нотариально заверенное обновление, установит его, только если оно подписано той же командой, и перезапустит удалённый доступ. Все терминалы на %3$@ будут закрыты."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ đang chạy phiên bản %2$@. Thiết bị sẽ tải bản cập nhật đã công chứng, chỉ cài nếu được ký bởi cùng một nhóm, rồi khởi động lại truy cập từ xa. Mọi terminal trên %3$@ sẽ kết thúc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 运行的是 %2$@ 版。它会下载经过公证的更新，仅在签名来自同一团队时安装，然后重新启动远程访问。%3$@ 上的所有终端都会结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 執行的是 %2$@ 版。它會下載經過公證的更新，僅在簽名來自同一團隊時安裝，然後重新啟動遠端存取。%3$@ 上的所有終端機都會結束。"
+          }
+        }
+      }
+    },
+    "%@ stopped answering while it installed version %@. It is most likely restarting remote access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توقف %1$@ عن الاستجابة أثناء تثبيت الإصدار %2$@. على الأرجح يعيد تشغيل الوصول عن بُعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ antwortet nicht mehr, während es Version %2$@ installiert. Wahrscheinlich startet es den Fernzugriff neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped answering while it installed version %@. It is most likely restarting remote access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ dejó de responder mientras instalaba la versión %2$@. Lo más probable es que esté reiniciando el acceso remoto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ne répond plus pendant l’installation de la version %2$@. Il relance probablement l’accès à distance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha smesso di rispondere durante l’installazione della versione %2$@. Probabilmente sta riavviando l’accesso remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はバージョン%2$@のインストール中に応答しなくなりました。リモートアクセスを再起動している可能性が高いです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) %2$@ 버전을 설치하는 동안 응답을 멈췄습니다. 원격 접근을 다시 시작하는 중일 가능성이 높습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ parou de responder enquanto instalava a versão %2$@. Provavelmente está reiniciando o acesso remoto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ перестало отвечать во время установки версии %2$@. Скорее всего, перезапускается удалённый доступ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ngừng phản hồi khi đang cài phiên bản %2$@. Nhiều khả năng thiết bị đang khởi động lại truy cập từ xa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安装 %2$@ 版时停止了响应，很可能正在重新启动远程访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安裝 %2$@ 版時停止了回應，很可能正在重新啟動遠端存取。"
+          }
+        }
+      }
+    },
+    "%@ stopped answering while it installed version %@. It is most likely restarting remote access; open new terminals once it is back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توقف %1$@ عن الاستجابة أثناء تثبيت الإصدار %2$@. على الأرجح يعيد تشغيل الوصول عن بُعد؛ افتح طرفيات جديدة عندما يعود."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ antwortet nicht mehr, während es Version %2$@ installiert. Wahrscheinlich startet es den Fernzugriff neu; öffne neue Terminals, sobald es wieder da ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped answering while it installed version %@. It is most likely restarting remote access; open new terminals once it is back."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ dejó de responder mientras instalaba la versión %2$@. Lo más probable es que esté reiniciando el acceso remoto; abre terminales nuevos cuando vuelva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ne répond plus pendant l’installation de la version %2$@. Il relance probablement l’accès à distance ; ouvrez de nouveaux terminaux une fois qu’il est de retour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha smesso di rispondere durante l’installazione della versione %2$@. Probabilmente sta riavviando l’accesso remoto; apri nuovi terminali quando torna disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@はバージョン%2$@のインストール中に応答しなくなりました。リモートアクセスを再起動している可能性が高いため、戻ったら新しいターミナルを開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) %2$@ 버전을 설치하는 동안 응답을 멈췄습니다. 원격 접근을 다시 시작하는 중일 가능성이 높습니다. 다시 연결되면 새 터미널을 여세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ parou de responder enquanto instalava a versão %2$@. Provavelmente está reiniciando o acesso remoto; abra novos terminais quando ele voltar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ перестало отвечать во время установки версии %2$@. Скорее всего, перезапускается удалённый доступ; откройте новые терминалы, когда устройство снова станет доступно."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ngừng phản hồi khi đang cài phiên bản %2$@. Nhiều khả năng thiết bị đang khởi động lại truy cập từ xa; hãy mở terminal mới khi thiết bị trở lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安装 %2$@ 版时停止了响应，很可能正在重新启动远程访问。请在它恢复后打开新的终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在安裝 %2$@ 版時停止了回應，很可能正在重新啟動遠端存取。請在它恢復後開啟新的終端機。"
+          }
+        }
+      }
+    },
+    "A Mac installs the update on its own and restarts remote access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يثبّت جهاز Mac التحديث بنفسه ويعيد تشغيل الوصول عن بُعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Mac installiert das Update selbst und startet den Fernzugriff neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Mac installs the update on its own and restarts remote access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Mac instala la actualización por sí mismo y reinicia el acceso remoto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Mac installe lui-même la mise à jour et relance l’accès à distance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Mac installa da sé l’aggiornamento e riavvia l’accesso remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macはアップデートを自分でインストールしてリモートアクセスを再起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac은 업데이트를 직접 설치하고 원격 접근을 다시 시작합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um Mac instala a atualização sozinho e reinicia o acesso remoto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac сам устанавливает обновление и перезапускает удалённый доступ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac tự cài bản cập nhật và khởi động lại truy cập từ xa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 会自行安装更新并重新启动远程访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 會自行安裝更新並重新啟動遠端存取。"
+          }
+        }
+      }
+    },
+    "Downloading version %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تنزيل الإصدار %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ wird geladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading version %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando la versión %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement de la version %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download della versione %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン%@をダウンロード中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 버전 다운로드 중"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baixando a versão %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузка версии %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải phiên bản %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 %@ 版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下載 %@ 版"
+          }
+        }
+      }
+    },
+    "Version %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإصدار %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versione %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versão %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Версия %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên bản %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %@"
+          }
+        }
+      }
+    },
+    "Version %@ Installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تثبيت الإصدار %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ installiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ Installed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión %@ instalada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ installée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versione %@ installata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン%@をインストールしました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 버전 설치됨"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versão %@ instalada"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Версия %@ установлена"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã cài phiên bản %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装 %@ 版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安裝 %@ 版"
+          }
+        }
+      }
+    },
+    "Install version %@ on %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد تثبيت الإصدار %1$@ على %2$@؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ auf %2$@ installieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install version %@ on %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Instalar la versión %1$@ en %2$@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer la version %1$@ sur %2$@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installare la versione %1$@ su %2$@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@にバージョン%1$@をインストールしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에 %1$@ 버전을 설치하겠습니까?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalar a versão %1$@ em %2$@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить версию %1$@ на %2$@?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài phiên bản %1$@ trên %2$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在 %2$@ 上安装 %1$@ 版吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在 %2$@ 上安裝 %1$@ 版嗎？"
+          }
+        }
+      }
+    },
+    "Install version %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد تثبيت الإصدار %@؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ installieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install version %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Instalar la versión %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer la version %@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installare la versione %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン%@をインストールしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 버전을 설치하겠습니까?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalar a versão %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить версию %@?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài phiên bản %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要安装 %@ 版吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要安裝 %@ 版嗎？"
+          }
+        }
+      }
+    },
+    "Installing version %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تثبيت الإصدار %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ wird installiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing version %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalando la versión %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installation de la version %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installazione della versione %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン%@をインストールしています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 버전 설치 중"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalando a versão %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установка версии %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang cài phiên bản %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装 %@ 版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安裝 %@ 版"
+          }
+        }
+      }
+    },
+    "The other device runs an older version, and this device runs %@. Update both to the same version to connect." : {
+      "comment" : "%@ is this device's version",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل الجهاز الآخر بإصدار أقدم، ويعمل هذا الجهاز بالإصدار %@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das andere Gerät verwendet eine ältere Version, dieses Gerät %@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other device runs an older version, and this device runs %@. Update both to the same version to connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El otro dispositivo usa una versión anterior y este usa la %@. Actualiza ambos a la misma versión para conectarte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’autre appareil utilise une version plus ancienne, et celui-ci la version %@. Mettez-les à jour vers la même version pour vous connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’altro dispositivo usa una versione precedente e questo la %@. Aggiorna entrambi alla stessa versione per collegarti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一方のデバイスは古いバージョンを使っていて、このデバイスは%@です。接続するには両方を同じバージョンにアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기는 이전 버전을, 이 기기는 %@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O outro dispositivo usa uma versão mais antiga e este usa a %@. Atualize os dois para a mesma versão para conectar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На другом устройстве стоит более старая версия, а на этом — %@. Обновите оба до одной версии, чтобы подключиться."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị kia chạy phiên bản cũ hơn, còn thiết bị này chạy %@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台设备运行的是较旧版本，本机运行的是 %@。请将两台设备更新到同一版本后再连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台裝置執行的是較舊版本，本機執行的是 %@。請將兩台裝置更新至同一版本後再連線。"
+          }
+        }
+      }
+    },
+    "The other device runs version %@, and this device runs %@. Update both to the same version to connect." : {
+      "comment" : "%1$@ is the other device's version, %2$@ this device's",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل الجهاز الآخر بالإصدار %1$@، ويعمل هذا الجهاز بالإصدار %2$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das andere Gerät verwendet Version %1$@, dieses Gerät %2$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other device runs version %1$@, and this device runs %2$@. Update both to the same version to connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El otro dispositivo usa la versión %1$@ y este usa la %2$@. Actualiza ambos a la misma versión para conectarte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’autre appareil utilise la version %1$@, et celui-ci la version %2$@. Mettez-les à jour vers la même version pour vous connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’altro dispositivo usa la versione %1$@ e questo la %2$@. Aggiorna entrambi alla stessa versione per collegarti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一方のデバイスはバージョン%1$@、このデバイスは%2$@です。接続するには両方を同じバージョンにアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기는 %1$@ 버전, 이 기기는 %2$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O outro dispositivo usa a versão %1$@ e este usa a %2$@. Atualize os dois para a mesma versão para conectar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На другом устройстве стоит версия %1$@, а на этом — %2$@. Обновите оба до одной версии, чтобы подключиться."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị kia chạy phiên bản %1$@, còn thiết bị này chạy %2$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台设备运行的是 %1$@ 版，本机运行的是 %2$@。请将两台设备更新到同一版本后再连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台裝置執行的是 %1$@ 版，本機執行的是 %2$@。請將兩台裝置更新至同一版本後再連線。"
+          }
+        }
+      }
+    },
+    "The relay runs another version. Update the relay or Ghost Remote." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل المرحّل بإصدار آخر. حدّث المرحّل أو Ghost Remote."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Relay hat eine andere Version. Aktualisiere das Relay oder Ghost Remote."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The relay runs another version. Update the relay or Ghost Remote."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El relé usa otra versión. Actualiza el relé o Ghost Remote."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le relais utilise une autre version. Mettez à jour le relais ou Ghost Remote."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il relay usa un’altra versione. Aggiorna il relay o Ghost Remote."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リレーのバージョンが異なります。リレーまたはGhost Remoteをアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "릴레이 버전이 다릅니다. 릴레이 또는 Ghost Remote을(를) 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O relay usa outra versão. Atualize o relay ou o Ghost Remote."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У ретранслятора другая версия. Обновите ретранслятор или Ghost Remote."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relay đang chạy phiên bản khác. Hãy cập nhật relay hoặc Ghost Remote."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继的版本不同。请更新中继或 Ghost Remote。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中繼的版本不同。請更新中繼或 Ghost Remote。"
+          }
+        }
+      }
+    },
+    "The relay runs protocol %lld, this device needs %lld. Update the relay or Ghost Remote." : {
+      "comment" : "Relay status; two protocol version numbers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل المرحّل بالبروتوكول %1$lld، ويحتاج هذا الجهاز إلى %2$lld. حدّث المرحّل أو Ghost Remote."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Relay verwendet Protokoll %1$lld, dieses Gerät braucht %2$lld. Aktualisiere das Relay oder Ghost Remote."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The relay runs protocol %1$lld, this device needs %2$lld. Update the relay or Ghost Remote."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El relé usa el protocolo %1$lld y este dispositivo necesita el %2$lld. Actualiza el relé o Ghost Remote."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le relais utilise le protocole %1$lld, cet appareil a besoin du %2$lld. Mettez à jour le relais ou Ghost Remote."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il relay usa il protocollo %1$lld, questo dispositivo richiede il %2$lld. Aggiorna il relay o Ghost Remote."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リレーのプロトコルは%1$lld、このデバイスには%2$lldが必要です。リレーまたはGhost Remoteをアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "릴레이는 프로토콜 %1$lld를 사용하고 이 기기에는 %2$lld가 필요합니다. 릴레이 또는 Ghost Remote을(를) 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O relay usa o protocolo %1$lld e este dispositivo precisa do %2$lld. Atualize o relay ou o Ghost Remote."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ретранслятор использует протокол %1$lld, а этому устройству нужен %2$lld. Обновите ретранслятор или Ghost Remote."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relay dùng giao thức %1$lld, thiết bị này cần %2$lld. Hãy cập nhật relay hoặc Ghost Remote."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继使用的协议版本为 %1$lld，本机需要 %2$lld。请更新中继或 Ghost Remote。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中繼使用的協定版本為 %1$lld，本機需要 %2$lld。請更新中繼或 Ghost Remote。"
+          }
+        }
+      }
+    },
+    "This file is not a relay configuration." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الملف ليس إعداد مرحّل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei ist keine Relay-Konfiguration."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is not a relay configuration."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este archivo no es una configuración de relé."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier n’est pas une configuration de relais."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo file non è una configurazione relay."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルはリレー構成ではありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 파일은 릴레이 구성이 아닙니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este arquivo não é uma configuração de relay."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот файл не является конфигурацией ретранслятора."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp này không phải là cấu hình relay."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件不是中继配置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此檔案不是中繼設定檔。"
+          }
+        }
+      }
+    },
+    "This relay configuration needs a newer version of Ghost Remote." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب إعداد المرحّل هذا إصدارًا أحدث من Ghost Remote."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Relay-Konfiguration erfordert eine neuere Version von Ghost Remote."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay configuration needs a newer version of Ghost Remote."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta configuración de relé requiere una versión más reciente de Ghost Remote."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette configuration de relais nécessite une version plus récente de Ghost Remote."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa configurazione relay richiede una versione più recente di Ghost Remote."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリレー構成には新しいバージョンのGhost Remoteが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 릴레이 구성에는 최신 버전의 Ghost Remote이(가) 필요합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta configuração de relay precisa de uma versão mais recente do Ghost Remote."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для этой конфигурации ретранслятора нужна более новая версия Ghost Remote."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cấu hình relay này cần phiên bản Ghost Remote mới hơn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此中继配置需要更新版本的 Ghost Remote。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此中繼設定檔需要較新版本的 Ghost Remote。"
+          }
+        }
+      }
+    },
+    "“%@” runs an older version, and this device runs %@. Update both to the same version to connect." : {
+      "comment" : "%1$@ is the other device, %2$@ this device's version",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل „%1$@“ بإصدار أقدم، ويعمل هذا الجهاز بالإصدار %2$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ verwendet eine ältere Version, dieses Gerät %2$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” runs an older version, and this device runs %2$@. Update both to the same version to connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa una versión anterior y este dispositivo usa la %2$@. Actualiza ambos a la misma versión para conectarte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » utilise une version plus ancienne, et cet appareil la version %2$@. Mettez-les à jour vers la même version pour vous connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa una versione precedente e questo dispositivo la %2$@. Aggiorna entrambi alla stessa versione per collegarti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」は古いバージョンを使っていて、このデバイスは%2$@です。接続するには両方を同じバージョンにアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”은(는) 이전 버전을, 이 기기는 %2$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa uma versão mais antiga e este dispositivo usa a %2$@. Atualize os dois para a mesma versão para conectar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На «%1$@» стоит более старая версия, а на этом устройстве — %2$@. Обновите оба до одной версии, чтобы подключиться."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” chạy phiên bản cũ hơn, còn thiết bị này chạy %2$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”运行的是较旧版本，本机运行的是 %2$@。请将两台设备更新到同一版本后再连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」執行的是較舊版本，本機執行的是 %2$@。請將兩台裝置更新至同一版本後再連線。"
+          }
+        }
+      }
+    },
+    "“%@” runs version %@, and this device runs %@. Update both to the same version to connect." : {
+      "comment" : "%1$@ is the other device, %2$@ its version, %3$@ this device's version",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعمل „%1$@“ بالإصدار %2$@، ويعمل هذا الجهاز بالإصدار %3$@. حدّث الجهازين إلى الإصدار نفسه للاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ verwendet Version %2$@, dieses Gerät %3$@. Aktualisiere beide auf dieselbe Version, um zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” runs version %2$@, and this device runs %3$@. Update both to the same version to connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa la versión %2$@ y este dispositivo usa la %3$@. Actualiza ambos a la misma versión para conectarte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » utilise la version %2$@, et cet appareil la version %3$@. Mettez-les à jour vers la même version pour vous connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa la versione %2$@ e questo dispositivo la %3$@. Aggiorna entrambi alla stessa versione per collegarti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」はバージョン%2$@、このデバイスは%3$@です。接続するには両方を同じバージョンにアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”은(는) %2$@ 버전, 이 기기는 %3$@ 버전을 사용 중입니다. 연결하려면 두 기기를 같은 버전으로 업데이트하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” usa a versão %2$@ e este dispositivo usa a %3$@. Atualize os dois para a mesma versão para conectar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На «%1$@» стоит версия %2$@, а на этом устройстве — %3$@. Обновите оба до одной версии, чтобы подключиться."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” chạy phiên bản %2$@, còn thiết bị này chạy %3$@. Hãy cập nhật cả hai lên cùng phiên bản để kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”运行的是 %2$@ 版，本机运行的是 %3$@。请将两台设备更新到同一版本后再连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」執行的是 %2$@ 版，本機執行的是 %3$@。請將兩台裝置更新至同一版本後再連線。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.3"
+}

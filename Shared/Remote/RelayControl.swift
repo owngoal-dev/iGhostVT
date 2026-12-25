@@ -234,7 +234,7 @@ extension RelayControl {
 /// after `start` runs on its own queue.
 private final class ListRequest: @unchecked Sendable {
     private let configuration: RelayConfiguration
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.relay.list", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).relay.list", qos: .userInitiated)
     private let control: RelayControlConnection
     private var completion: (@Sendable (Result<[RelayHostEntry], RelayError>) -> Void)?
 

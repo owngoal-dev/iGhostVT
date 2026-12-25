@@ -83,9 +83,7 @@ final class RemoteHostDetailController: SettingsPageController {
         }
         sections.append(Section(
             id: "update",
-            footer: String(
-                localized: "A Mac installs the latest iGhostVT on its own and restarts it. A jailbroken device updates through its package manager."
-            ),
+            footer: EditionText.updateNote,
             cells: [update]
         ))
         sections.append(Section(

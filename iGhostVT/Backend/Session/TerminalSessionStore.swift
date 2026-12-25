@@ -748,7 +748,7 @@ final class TerminalSessionStore: ObservableObject {
     /// Leads with bare `\r` (not `\r\n`) so consecutive lines don't insert blank rows.
     private func printStatusLine(_ message: String) {
         noteOutput()
-        session.receive("\r\u{1b}[2m[iGhostVT] \(message)\u{1b}[0m\r\n")
+        session.receive("\r\u{1b}[2m[\(AppEdition.displayName)] \(message)\u{1b}[0m\r\n")
     }
 }
 

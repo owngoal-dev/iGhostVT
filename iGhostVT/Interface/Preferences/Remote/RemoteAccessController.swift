@@ -170,7 +170,9 @@ final class RemoteAccessController: SettingsPageController {
                 model.endPairing()
                 return
             }
-            present(UINavigationController(rootViewController: RemotePairingCodeController(model: model)), animated: true)
+            #if !GHOST_REMOTE
+                present(UINavigationController(rootViewController: RemotePairingCodeController(model: model)), animated: true)
+            #endif
         }
     }
 

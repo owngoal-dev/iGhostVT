@@ -90,7 +90,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         let spare = endpoint.remoteHostID.flatMap { RemoteSpareLinks.take(hostID: $0) }
         self.spare = spare?.link
         queue = spare?.queue ?? DispatchQueue(
-            label: "wiki.qaq.ighostvt.client.xpc",
+            label: "\(AppEdition.identifierPrefix).client.xpc",
             qos: .userInitiated,
             autoreleaseFrequency: .workItem,
         )
@@ -295,7 +295,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     static func killSession(_ id: UInt64, at endpoint: DaemonEndpoint = .local) {
         endpoint.request(
             .closeSession,
-            queueLabel: "wiki.qaq.ighostvt.client.kill",
+            queueLabel: "\(AppEdition.identifierPrefix).client.kill",
             // A slow relay takes longer than the default to its hello, and
             // a close that never leaves keeps the shell running.
             timeout: 30,
@@ -346,10 +346,14 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
             spare.cancel()
         }
         guard let connection = dialled ?? endpoint.makeLink(queue: queue, dialsReplacement: endpoint.isRemote) else {
+            #if !GHOST_REMOTE
+                guard endpoint.isRemote else {
+                    let reason = String(localized: "The terminal helper is not running. Restart iGhostVT and try again.")
+                    return emit(.state(.disconnected(reason: reason)))
+                }
+            #endif
             emit(.state(.disconnected(
-                reason: endpoint.isRemote
-                    ? String(localized: "This device is no longer paired. Pair it again in Settings.")
-                    : String(localized: "The terminal helper is not running. Restart iGhostVT and try again."),
+                reason: String(localized: "This device is no longer paired. Pair it again in Settings."),
             )))
             return
         }
@@ -400,9 +404,11 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     }
 
     private func connectFailureReason(_ reply: xpc_object_t?) -> String {
-        guard endpoint.isRemote else {
-            return String(localized: "Unable to connect to the terminal helper. Restart iGhostVT and try again.")
-        }
+        #if !GHOST_REMOTE
+            guard endpoint.isRemote else {
+                return String(localized: "Unable to connect to the terminal helper. Restart iGhostVT and try again.")
+            }
+        #endif
         if let reply, XPCWire.replyCode(of: reply) == .unsupportedVersion {
             let theirs = XPCWire.string(iGhostVTWireKey.appVersion, in: reply) ?? ""
             return RemoteVersionText.mismatch(theirs: theirs, name: endpoint.remoteHostName)
@@ -1282,9 +1288,13 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         case .success, .operationFailed, .inputBacklog, .invalidRequest:
             String(localized: "Unable to complete this action. Try again.")
         case .unsupportedVersion:
-            String(
-                localized: "iGhostVT and its terminal helper are different versions. Reinstall iGhostVT to update both.",
-            )
+            #if GHOST_REMOTE
+                String(localized: "Unable to complete this action. Try again.")
+            #else
+                String(
+                    localized: "iGhostVT and its terminal helper are different versions. Reinstall iGhostVT to update both.",
+                )
+            #endif
         case .handshakeRequired: String(localized: "The terminal connection is not ready. Try again.")
         case .sessionLimitReached: String(localized: "Too many terminals are open. Close one and try again.")
         case .unknownSession: String(localized: "This terminal is no longer available.")

@@ -52,13 +52,13 @@ enum AppLog {
         let fileManager = FileManager.default
         let logs = fileManager
             .urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Logs/iGhostVT/Journal", isDirectory: true)
+            .appendingPathComponent("Logs/\(AppEdition.productName)/Journal", isDirectory: true)
         #if os(macOS) || targetEnvironment(macCatalyst)
             return logs
         #else
             let data = fileManager
                 .urls(for: .documentDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "wiki.qaq.iGhostVT", isDirectory: true)
+                .appendingPathComponent(Bundle.main.bundleIdentifier ?? AppEdition.bundlePrefix, isDirectory: true)
                 .appendingPathComponent("Journal", isDirectory: true)
             if (try? fileManager.createDirectory(at: data, withIntermediateDirectories: true)) != nil {
                 return data
@@ -79,10 +79,10 @@ enum AppLog {
     /// Confined to `queue`.
     private nonisolated(unsafe) static var journalBytesWritten = 0
 
-    private static let queue = DispatchQueue(label: "wiki.qaq.iGhostVT.log", qos: .utility)
+    private static let queue = DispatchQueue(label: "\(AppEdition.bundlePrefix).log", qos: .utility)
     private static let loggers: [Category: Logger] = Dictionary(
         uniqueKeysWithValues: Category.allCases.map {
-            ($0, Logger(subsystem: "wiki.qaq.iGhostVT", category: $0.rawValue))
+            ($0, Logger(subsystem: AppEdition.bundlePrefix, category: $0.rawValue))
         },
     )
 
@@ -100,7 +100,7 @@ enum AppLog {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        AppLog.info(.app, "iGhostVT \(version) (\(build)) on \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        AppLog.info(.app, "\(AppEdition.productName) \(version) (\(build)) on \(ProcessInfo.processInfo.operatingSystemVersionString)")
     }
 
     static func verbose(_ category: Category, _ message: String) {

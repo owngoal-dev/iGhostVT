@@ -55,7 +55,7 @@ enum AppMenus {
     private static func installFileMenu(into builder: UIMenuBuilder) {
         let newGroup = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.new"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).file.new"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.newTab(_:))),
@@ -66,7 +66,7 @@ enum AppMenus {
         )
         let closeGroup = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.close"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).file.close"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.closeTab(_:))),
@@ -75,7 +75,7 @@ enum AppMenus {
         )
         let exportGroup = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.export"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).file.export"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.exportTabText(_:))),
@@ -97,7 +97,7 @@ enum AppMenus {
         }
         return UIMenu(
             title: String(localized: "New Tab on Device"),
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.file.newRemote"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).file.newRemote"),
             children: [devices],
         )
     }
@@ -159,7 +159,7 @@ enum AppMenus {
             builder.insertChild(
                 UIMenu(
                     title: String(localized: "Find (field)"),
-                    identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.edit.find"),
+                    identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).edit.find"),
                     children: commands,
                 ),
                 atEndOfMenu: .edit,
@@ -172,7 +172,7 @@ enum AppMenus {
     private static func installSettings(into builder: UIMenuBuilder) {
         let settings = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.settings"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).settings"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.showSettings(_:))),
@@ -209,7 +209,7 @@ enum AppMenus {
     private static func installViewMenu(into builder: UIMenuBuilder) {
         let chrome = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.view.chrome"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).view.chrome"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.toggleTabSidebar(_:))),
@@ -219,7 +219,7 @@ enum AppMenus {
         )
         let text = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.view.text"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).view.text"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.increaseFontSize(_:))),
@@ -230,7 +230,7 @@ enum AppMenus {
         )
         let screen = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.view.screen"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).view.screen"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.clearScreen(_:))),
@@ -250,7 +250,7 @@ enum AppMenus {
         gotoChildren.append(command(#selector(AppCommandResponder.selectTab(_:)), propertyList: KeyShortcuts.lastTabIndex))
         let navigation = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.tabs"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).window.tabs"),
             options: .displayInline,
             children: [
                 command(#selector(AppCommandResponder.showPreviousTab(_:))),
@@ -259,7 +259,7 @@ enum AppMenus {
                 hidden(#selector(AppCommandResponder.showNextTab(_:))),
                 UIMenu(
                     title: NSLocalizedString("Go to Tab", comment: "Menu: submenu listing tab positions"),
-                    identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.goto"),
+                    identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).window.goto"),
                     children: gotoChildren,
                 ),
             ].compactMap(\.self),
@@ -272,7 +272,7 @@ enum AppMenus {
         #endif
         let locks = UIMenu(
             title: "",
-            identifier: UIMenu.Identifier("wiki.qaq.iGhostVT.window.locks"),
+            identifier: UIMenu.Identifier("\(AppEdition.bundlePrefix).window.locks"),
             options: .displayInline,
             children: lockChildren,
         )

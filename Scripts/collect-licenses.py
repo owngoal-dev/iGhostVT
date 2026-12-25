@@ -11,7 +11,8 @@ drifts:
      license the package scan cannot reach, each holding a LICENSE and a
      notice.json (name, url, and where its version comes from). Ghostty is
      the one that matters: libghostty-spm ships it as a prebuilt XCFramework,
-     and a binary carries no license file;
+     and a binary carries no license file. --vendored adds one that only the
+     target being built ships;
   3. every package pinned in Package.resolved — its checkout under
      SourcePackages is walked for LICENSE / COPYING / NOTICE files, at the
      root and nested (libghostty-spm carries the iTerm2 color schemes' and
@@ -105,25 +106,24 @@ def app_entry(project):
     )
 
 
-def vendored_entries(project, checkouts):
+def vendored_entries(project, checkouts, extra):
     root = os.path.join(project, "Licenses")
+    directories = [os.path.join(root, folder) for folder in sorted(os.listdir(root))]
     entries = []
-    for folder in sorted(os.listdir(root)):
-        directory = os.path.join(root, folder)
-        if not os.path.isdir(directory):
-            continue
+    for directory in [*filter(os.path.isdir, directories), *extra]:
+        folder = os.path.relpath(directory, project)
         notice_path = os.path.join(directory, "notice.json")
         license_path = os.path.join(directory, "LICENSE")
         for required in (notice_path, license_path):
             if not os.path.isfile(required):
-                fail(f"Licenses/{folder} lacks {os.path.basename(required)}")
+                fail(f"{folder} lacks {os.path.basename(required)}")
         notice = json.load(open(notice_path, encoding="utf-8"))
         version = notice.get("version")
         version_file = notice.get("version_file")
         if version_file:
             path = os.path.join(checkouts, version_file)
             if not os.path.isfile(path):
-                fail(f"Licenses/{folder}: version_file {version_file} is not in the package checkouts")
+                fail(f"{folder}: version_file {version_file} is not in the package checkouts")
             version = read(path).strip()
         entries.append(entry(notice["name"], version, notice.get("url", ""), read(license_path)))
     return entries
@@ -193,11 +193,12 @@ def main():
     parser.add_argument("--project", required=True, help="the repository root (SRCROOT)")
     parser.add_argument("--build-dir", required=True, help="Xcode's BUILD_DIR, used to find SourcePackages")
     parser.add_argument("--output", required=True, help="where to write Licenses.json")
+    parser.add_argument("--vendored", action="append", default=[], help="a vendored notice only this target ships")
     arguments = parser.parse_args()
 
     checkouts = os.path.join(find_source_packages(arguments.build_dir), "checkouts")
     entries = [app_entry(arguments.project)]
-    entries += vendored_entries(arguments.project, checkouts)
+    entries += vendored_entries(arguments.project, checkouts, arguments.vendored)
     entries += package_entries(arguments.project, checkouts)
 
     os.makedirs(os.path.dirname(arguments.output), exist_ok=True)

@@ -63,7 +63,7 @@ enum RemotePathFile {
         monitor.pathUpdateHandler = { path in
             first.set(network(of: path))
         }
-        monitor.start(queue: DispatchQueue(label: "wiki.qaq.ighostvt.remote-paths.network"))
+        monitor.start(queue: DispatchQueue(label: "\(AppEdition.identifierPrefix).remote-paths.network"))
         defer { monitor.cancel() }
         return first.wait(timeout)
     }

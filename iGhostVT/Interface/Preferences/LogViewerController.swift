@@ -225,12 +225,12 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
             ) { [weak self] _ in self?.share() },
         ]]
         // Ghost Remote has no helper, and no log of one to read.
-        if !AppEdition.isRemoteOnly {
+        #if !GHOST_REMOTE
             groups.insert([
                 sourceChoice(String(localized: "App"), symbol: "app", source: .app),
                 sourceChoice(String(localized: "Terminal Helper"), symbol: "terminal", source: .daemon),
             ], at: 0)
-        }
+        #endif
         if model.source == .app, !model.olderLaunches.isEmpty {
             groups.append([UIAction(
                 title: String(localized: "Delete Older Logs"),

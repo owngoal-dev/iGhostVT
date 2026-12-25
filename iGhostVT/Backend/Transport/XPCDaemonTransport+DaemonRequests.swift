@@ -20,7 +20,7 @@ extension XPCDaemonTransport {
     ) {
         DaemonEndpoint.local.request(
             .listShells,
-            queueLabel: "wiki.qaq.ighostvt.client.list",
+            queueLabel: "\(AppEdition.identifierPrefix).client.list",
             timeout: timeout,
             decode: shells(in:),
             completion: completion,
@@ -37,7 +37,7 @@ extension XPCDaemonTransport {
     static func reloadHelpers(timeout: TimeInterval = 20) async -> HelperReload? {
         await DaemonEndpoint.local.request(
             .reloadHelpers,
-            queueLabel: "wiki.qaq.ighostvt.client.reload",
+            queueLabel: "\(AppEdition.identifierPrefix).client.reload",
             timeout: timeout,
             decode: { reply in
                 switch XPCWire.replyCode(of: reply) {
@@ -59,7 +59,7 @@ extension XPCDaemonTransport {
     ) {
         endpoint.request(
             .listSessions,
-            queueLabel: "wiki.qaq.ighostvt.client.list",
+            queueLabel: "\(AppEdition.identifierPrefix).client.list",
             timeout: timeout,
             decode: sessions(in:),
             completion: completion,
@@ -117,7 +117,7 @@ extension XPCDaemonTransport {
         timeout: TimeInterval = 3,
     ) {
         let deadline = DispatchTime.now() + timeout
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.client.quit", qos: .userInitiated)
+        let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).client.quit", qos: .userInitiated)
         guard let link = XPCDaemonLink(queue: queue) else { return }
         link.activate { _ in }
         let done = DispatchGroup()

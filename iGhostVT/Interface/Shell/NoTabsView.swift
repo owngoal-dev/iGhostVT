@@ -23,7 +23,9 @@ final class NoTabsView: UIView {
         prompt.isAccessibilityElement = false
         title.textAlignment = .center
         title.numberOfLines = 0
-        credit.text = String(localized: "OwnGoal Studio × AI")
+        #if !GHOST_REMOTE
+            credit.text = String(localized: "OwnGoal Studio × AI")
+        #endif
         credit.textAlignment = .center
         credit.numberOfLines = 0
         credit.isHidden = true
@@ -53,13 +55,17 @@ final class NoTabsView: UIView {
         AppTheme.shared.didChange
             .sink { [weak self] in self?.applyTheme() }
             .store(in: &cancellables)
-        MacLaunchAgent.shared.$status
-            .sink { [weak self] status in
-                self?.title.text = status == .rebinding
-                    ? String(localized: "Updating Terminal Helper…")
-                    : String(localized: "No Open Tabs")
-            }
-            .store(in: &cancellables)
+        #if GHOST_REMOTE
+            title.text = String(localized: "No Open Tabs")
+        #else
+            MacLaunchAgent.shared.$status
+                .sink { [weak self] status in
+                    self?.title.text = status == .rebinding
+                        ? String(localized: "Updating Terminal Helper…")
+                        : String(localized: "No Open Tabs")
+                }
+                .store(in: &cancellables)
+        #endif
     }
 
     @available(*, unavailable)

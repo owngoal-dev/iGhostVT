@@ -10,10 +10,12 @@ struct RelayConfiguration: Equatable, Sendable {
     static let formatVersion = 1
     static let fileExtension = "vtrpsc"
     static let defaultPort: UInt16 = 46405
-    /// Shared Application Support subpath read by the Mac app and written by `ighostvt-cli remote relay`.
-    static let macStoreSubpath = "iGhostVT/Relay.vtrpsc"
-    /// Darwin notification posted when another process rewrites `Relay.vtrpsc`.
-    static let storeChangedNotification = "wiki.qaq.ighostvt.relay-configuration"
+    #if !GHOST_REMOTE
+        /// Shared Application Support subpath read by the Mac app and written by `ighostvt-cli remote relay`.
+        static let macStoreSubpath = "iGhostVT/Relay.vtrpsc"
+        /// Darwin notification posted when another process rewrites `Relay.vtrpsc`.
+        static let storeChangedNotification = "wiki.qaq.ighostvt.relay-configuration"
+    #endif
 
     enum ParseError: LocalizedError {
         case notConfiguration
@@ -23,9 +25,9 @@ struct RelayConfiguration: Equatable, Sendable {
         var errorDescription: String? {
             switch self {
             case .notConfiguration:
-                String(localized: "This file is not an iGhostVT relay configuration.")
+                EditionText.notRelayConfiguration
             case .unsupportedVersion:
-                String(localized: "This relay configuration needs a newer version of iGhostVT.")
+                EditionText.newerRelayConfiguration
             case .invalid:
                 String(localized: "This relay configuration is damaged.")
             }
