@@ -32,7 +32,6 @@ final class TerminalRootController: UIViewController {
     private var layout: PaneLayout?
     private var layoutInput: PaneLayout.Input?
     private var layoutCount = 0
-    private var controlInsets = WindowControlInsets()
     /// Set while the window turns, folds or is resized: size class, size and safe area do not change together.
     private var isInTransition = false
 
@@ -412,6 +411,7 @@ final class TerminalRootController: UIViewController {
     /// Reads the window in this one place, for `PaneLayout` to work everything out from.
     private func currentInput(of window: UIWindow) -> PaneLayout.Input {
         let safeArea = window.safeAreaInsets
+        let controls = WindowControlInsets(of: view)
         let isRegular = traitCollection.usesRegularChrome
         let sidebarWidth = draggedSidebarWidth ?? CGFloat(sidebarState.sidebarWidth)
         return PaneLayout.Input(
@@ -427,7 +427,9 @@ final class TerminalRootController: UIViewController {
             isFinding: isFinding,
             statusBarCrossesTop: window.isCrossedByStatusBar,
             hasHomeIndicator: UIDevice.current.userInterfaceIdiom == .phone && safeArea.bottom > 0,
-            windowControlsTop: controlInsets.top,
+            windowControlsTop: controls.top,
+            windowControlsLeading: controls.leading,
+            topBar: view.topBarInsets,
         )
     }
 
@@ -440,12 +442,13 @@ final class TerminalRootController: UIViewController {
         if layout != nil, window.windowScene?.activationState == .background {
             return
         }
-        let controls = WindowControlInsets(of: view)
-        let controlsMoved = controls != controlInsets
-        controlInsets = controls
         let input = currentInput(of: window)
-        guard input != layoutInput || controlsMoved else { return }
+        guard input != layoutInput else { return }
         let isFirst = layout == nil
+        // The system lays the window out as the status bar takes more or less of its row, but moves nothing itself.
+        var previous = layoutInput
+        previous?.topBar = input.topBar
+        let spring = spring ?? (previous == input ? .smooth : nil)
         let layout = PaneLayout(input)
         layoutInput = input
         layoutCount += 1
@@ -507,7 +510,7 @@ final class TerminalRootController: UIViewController {
             bottomBar.layoutIfNeeded()
         case .topStrip:
             topStrip.frame = layout.tabBar
-            topStrip.leadingInset = layout.sidebar == nil ? controlInsets.leading : 0
+            topStrip.leadingInset = layout.sidebar == nil ? layout.leadingInset : 0
             topStrip.layoutIfNeeded()
         }
         findDock.layoutIfNeeded()
@@ -555,8 +558,8 @@ final class TerminalRootController: UIViewController {
 
     private func sidebarInsets(_ layout: PaneLayout, _ input: PaneLayout.Input) -> SidebarListView.Insets {
         SidebarListView.Insets(
-            top: input.safeTop,
-            leading: controlInsets.leading,
+            top: layout.sidebarTop,
+            leading: layout.leadingInset,
             safeBottom: input.safeBottom,
             bottomGap: layout.sidebarBottomGap,
             footerLift: layout.sidebarFooterLift,
