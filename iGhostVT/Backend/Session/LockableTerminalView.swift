@@ -459,8 +459,11 @@
                 }
             }
 
+            /// Asked once a tap turns out not to be the first of two, by when the terminal may be covered.
+            var mayToggleKeyboard: (() -> Bool)?
+
             override func toggleSoftwareKeyboard() {
-                guard !isSoftwareKeyboardLocked else { return }
+                guard !isSoftwareKeyboardLocked, mayToggleKeyboard?() != false else { return }
                 super.toggleSoftwareKeyboard()
             }
         #endif

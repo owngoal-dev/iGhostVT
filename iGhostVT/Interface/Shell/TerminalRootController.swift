@@ -268,6 +268,9 @@ final class TerminalRootController: UIViewController {
             guard let self, let pane, pane === frontPane else { return }
             focus.statusDidChange(status)
         }
+        #if !targetEnvironment(macCatalyst)
+            pane.terminal.mayToggleKeyboard = { [weak self] in self?.focus.mayToggleKeyboard() ?? true }
+        #endif
         pane.onLockChange = { [weak self, weak pane] in
             guard let self, let pane, pane === frontPane else { return }
             focus.restore()
@@ -643,7 +646,7 @@ final class TerminalRootController: UIViewController {
     private func settingsRequested(_ isShown: Bool) {
         if isShown {
             guard settings == nil, !interface.isWelcoming else { return }
-            focus.keyboardWillBeTaken()
+            focus.willBeCovered()
             let controller = SettingsController { [weak self] in self?.settingsDidClose() }
             settings = controller
             presentSettings(controller, until: CFAbsoluteTimeGetCurrent() + Self.presentationLimit)
@@ -689,7 +692,7 @@ final class TerminalRootController: UIViewController {
         completion: (() -> Void)? = nil,
     ) {
         if viewControllerToPresent is SystemAlert {
-            focus.alertWillAppear()
+            focus.willBeCovered()
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }

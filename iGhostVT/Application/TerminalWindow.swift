@@ -93,6 +93,15 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
         rootViewController?.presentedViewController != nil
     }
 
+    /// The page over all others, alerts included.
+    private var topPage: UIViewController? {
+        var top = rootViewController?.presentedViewController
+        while let next = top?.presentedViewController {
+            top = next
+        }
+        return top
+    }
+
     private var activeTab: TerminalTab? {
         tabManager.activeTab
     }
@@ -103,8 +112,16 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
-        case #selector(newTab(_:)), #selector(showSettings(_:)), #selector(closeTab(_:)):
+        case #selector(newTab(_:)), #selector(showSettings(_:)):
             return !isShowingModal
+        case #selector(closeTab(_:)):
+            #if targetEnvironment(macCatalyst)
+                return !isShowingModal
+            #else
+                // Refused here, Command-W goes on to iPadOS, which closes the window with the page in it. An alert lets
+                // no key through.
+                return !(topPage is SystemAlert)
+            #endif
         case #selector(toggleTabSwitcher(_:)):
             return !isShowingModal || interface.showsSwitcher
         case #selector(newWindow(_:)), #selector(closeWindow(_:)):
@@ -154,6 +171,12 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
                 ? NSLocalizedString("Exit Tab Overview", comment: "Menu item: closes the tab overview")
                 : NSLocalizedString("Show All Tabs", comment: "Menu item: opens the tab overview")
         case #selector(closeTab(_:)):
+            #if !targetEnvironment(macCatalyst)
+                guard topPage == nil else {
+                    command.title = String(localized: "Close")
+                    break
+                }
+            #endif
             command.title = activeTab == nil
                 ? NSLocalizedString("Close Window", comment: "Menu item: closes the window")
                 : NSLocalizedString("Close Tab", comment: "Menu item: closes the active terminal tab")
@@ -193,9 +216,24 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
     }
 
     func closeTab(_: Any?) {
+        #if !targetEnvironment(macCatalyst)
+            if let topPage {
+                return close(topPage)
+            }
+        #endif
         guard let tab = activeTab else { return closeEmptyWindow() }
         tabManager.requestClose(tab, from: .keyCommand)
     }
+
+    #if !targetEnvironment(macCatalyst)
+        /// As a swipe down would, so not a page that has to be gone through. A question waits for its answer.
+        private func close(_ page: UIViewController) {
+            guard !(page is UIAlertController), !page.isModalInPresentation,
+                  !page.isBeingPresented, !page.isBeingDismissed
+            else { return }
+            page.dismiss(animated: true)
+        }
+    #endif
 
     private func closeEmptyWindow() {
         #if targetEnvironment(macCatalyst)
