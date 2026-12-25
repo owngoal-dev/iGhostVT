@@ -317,6 +317,16 @@ final class SidebarListView: UIView {
         }
     }
 
+    /// For a list about to come in, wherever it was left. A finger on it, or a scroll still running, keeps its place.
+    func showActiveRow() {
+        guard !tableView.isDragging, !tableView.isDecelerating, !tableView.hasActiveDrag, !tableView.hasActiveDrop,
+              let active = tabManager.activeTabID, let indexPath = dataSource.indexPath(for: active)
+        else { return }
+        let shown = tableView.bounds.inset(by: tableView.adjustedContentInset)
+        guard !shown.contains(tableView.rectForRow(at: indexPath)) else { return }
+        tableView.scrollToRow(at: indexPath, at: .middle, animated: false)
+    }
+
     private func showTabs(animated: Bool) {
         var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
         snapshot.appendSections([0])
