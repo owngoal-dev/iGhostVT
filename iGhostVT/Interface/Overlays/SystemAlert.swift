@@ -3,6 +3,7 @@
 //  iGhostVT
 //
 
+import Combine
 import UIKit
 
 /// One system alert, over whatever its window shows. A window has one at a time, and it has the keyboard to itself.
@@ -63,14 +64,19 @@ final class SystemAlert: UIAlertController {
         return false
     }
 
-    /// Goes on the frontmost page once nothing there is moving: UIKit drops an alert presented meanwhile.
+    /// Goes on the frontmost page once nothing there is moving: UIKit drops an alert presented meanwhile. On the Mac it
+    /// also waits for its window to be in front.
     func present(in window: UIWindow?) {
         // A try can be taken late. The next one would find this very alert in front, and dismiss it to make room.
         guard !hasAnswered, presentingViewController == nil, let window, let root = window.rootViewController else {
             Self.waiting[self] = nil
             return
         }
-        Self.waiting[self] = window
+        #if targetEnvironment(macCatalyst)
+            takePlace(in: window)
+        #else
+            Self.waiting[self] = window
+        #endif
         var presenter = root
         while let presented = presenter.presentedViewController {
             if presented.isBeingPresented || presented.isBeingDismissed, let coordinator = presented.transitionCoordinator {
@@ -88,6 +94,9 @@ final class SystemAlert: UIAlertController {
             }
             presenter = presented
         }
+        #if targetEnvironment(macCatalyst)
+            guard !mustWait(for: window) else { return }
+        #endif
         presenter.present(self, animated: true)
         guard presentingViewController == nil else {
             Self.waiting[self] = nil
@@ -124,6 +133,74 @@ final class SystemAlert: UIAlertController {
             completion?()
         }
     }
+
+    // MARK: - The Mac's Window
+
+    #if targetEnvironment(macCatalyst)
+        private var windowChanges: Set<AnyCancellable> = []
+
+        /// Of those that wait for a window the newest is left, as it would be on screen.
+        private func takePlace(in window: UIWindow) {
+            guard Self.waiting.updateValue(window, forKey: self) == nil else { return }
+            for (alert, itsWindow) in Self.waiting where itsWindow === window && alert !== self {
+                alert.leaveUnanswered()
+            }
+        }
+
+        /// For a sheet AppKit brings its window ahead of every other, out of the Dock too, and gives it the keyboard.
+        private func mustWait(for window: UIWindow) -> Bool {
+            guard let scene = window.windowScene, let host = CatalystWindowChrome.hostWindow(for: scene) else {
+                // At launch AppKit's window comes later than UIKit's.
+                guard refusals < 20 else { return false }
+                refusals += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak window] in
+                    self?.present(in: window)
+                }
+                return true
+            }
+            if windowChanges.isEmpty {
+                observe(host, of: window, in: scene)
+            }
+            let keyWindow = CatalystWindowChrome.nsApplication?.value(forKey: "keyWindow") as? NSObject
+            let isInFront = WindowOrder.isInFront(host, keyWindow: keyWindow) { window in
+                (window.value(forKey: "sheetParent") ?? window.value(forKey: "parentWindow")) as? NSObject
+            }
+            return !isInFront
+        }
+
+        private func observe(_ host: NSObject, of window: UIWindow, in scene: UIWindowScene) {
+            let center = NotificationCenter.default
+            center.publisher(for: Notification.Name("NSWindowDidBecomeKeyNotification"))
+                // AppKit is not done with the window yet.
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak window] _ in
+                    guard let self, Self.waiting[self] != nil else { return }
+                    present(in: window)
+                }
+                .store(in: &windowChanges)
+            center.publisher(for: Notification.Name("NSWindowWillBeginSheetNotification"), object: host)
+                // The window has it a turn later.
+                .receive(on: DispatchQueue.main)
+                .sink { [weak host] _ in
+                    // Or the app could not be quit meanwhile, nor the Mac shut down.
+                    (host?.value(forKey: "attachedSheet") as? NSObject)?
+                        .setValue(false, forKey: "preventsApplicationTerminationWhenModal")
+                }
+                .store(in: &windowChanges)
+            center.publisher(for: UIScene.didDisconnectNotification, object: scene)
+                .merge(
+                    with: center.publisher(for: Notification.Name("NSWindowWillCloseNotification"), object: host),
+                    center.publisher(for: Notification.Name("NSApplicationWillTerminateNotification")),
+                )
+                .sink { [weak self] _ in self?.leaveUnanswered() }
+                .store(in: &windowChanges)
+        }
+
+        private func leaveUnanswered() {
+            Self.waiting[self] = nil
+            leave()
+        }
+    #endif
 
     // MARK: - Keyboard
 
@@ -229,6 +306,7 @@ final class SystemAlert: UIAlertController {
     private func leave() {
         #if targetEnvironment(macCatalyst)
             keyMonitor = nil
+            windowChanges = []
         #endif
         if !hasAnswered {
             hasAnswered = true

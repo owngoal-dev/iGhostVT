@@ -232,9 +232,7 @@ extension NSWindow {
         sheetParent ?? parent
     }
 
-    /// Whether the person is typing in it, or in a sheet or a popover of the same window.
     fileprivate var isInFront: Bool {
-        let bottom = { (window: NSWindow) in Array(sequence(first: window, next: \.windowBelow)).last }
-        return NSApp.keyWindow.map { bottom($0) === bottom(self) } ?? false
+        WindowOrder.isInFront(self, keyWindow: NSApp.keyWindow, windowBelow: \.windowBelow)
     }
 }

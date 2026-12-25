@@ -18,6 +18,7 @@ tabDragRulesTests()
 overviewGridTests()
 windowLayoutTests()
 alertKeyTests()
+windowOrderTests()
 
 if failures.isEmpty {
     print("interface-rules: all passed")
