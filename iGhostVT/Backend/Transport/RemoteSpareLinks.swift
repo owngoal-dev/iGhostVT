@@ -33,7 +33,7 @@ enum RemoteSpareLinks {
     }
 
     /// Everything below is confined to `queue`.
-    private static let queue = DispatchQueue(label: "wiki.qaq.ighostvt.remote.spares", qos: .utility)
+    private static let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).remote.spares", qos: .utility)
     private nonisolated(unsafe) static var spares: [String: Spare] = [:]
     private nonisolated(unsafe) static var users: [String: Int] = [:]
     private nonisolated(unsafe) static var lastUsed: [String: Date] = [:]
@@ -232,7 +232,7 @@ enum RemoteSpareLinks {
 
     private static func dial(_ hostID: String) {
         let linkQueue = DispatchQueue(
-            label: "wiki.qaq.ighostvt.client.xpc",
+            label: "\(AppEdition.identifierPrefix).client.xpc",
             qos: .userInitiated,
             autoreleaseFrequency: .workItem,
         )

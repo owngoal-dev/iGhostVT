@@ -8,7 +8,7 @@ import UIKit
 /// One system alert, over whatever its window shows. A window has one at a time, and it has the keyboard to itself.
 final class SystemAlert: UIAlertController {
     /// Posted once it is off screen and what was answered has run.
-    static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
+    static let didDisappear = Notification.Name("\(AppEdition.identifierPrefix).alertDidDisappear")
 
     /// Runs if it goes without a button having been pressed: its page or its window closed, or another alert took its
     /// place. The cancel button's action unless set.

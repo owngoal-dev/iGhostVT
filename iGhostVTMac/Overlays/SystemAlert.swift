@@ -10,7 +10,7 @@ import Combine
 @MainActor
 final class SystemAlert {
     /// Posted once it is off screen and what was answered has run.
-    static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
+    static let didDisappear = Notification.Name("\(AppEdition.identifierPrefix).alertDidDisappear")
 
     private enum Stage {
         case ready, waiting, shown, leaving, gone

@@ -26,3 +26,7 @@ describes. Either or neither.
 XCFramework, and a binary carries no license file. The text is
 `ghostty-org/ghostty`'s `LICENSE` at the ref libghostty-spm builds from
 (`Ghostty.ref` in that package).
+
+A component only Ghost Remote ships keeps its `LICENSE` and `notice.json`
+beside its code, and the GhostRemote target's phase names the folder with
+`--vendored`: `Shared/P256`.

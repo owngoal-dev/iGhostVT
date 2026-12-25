@@ -10,14 +10,14 @@ import Network
 final class NetworkPathWatcher: @unchecked Sendable {
     static let shared = NetworkPathWatcher()
 
-    static let pathDidChange = Notification.Name("wiki.qaq.ighostvt.network-path-changed")
+    static let pathDidChange = Notification.Name("\(AppEdition.identifierPrefix).network-path-changed")
     static let isSatisfiedKey = "isSatisfied"
     /// True when the settled path is expensive (cellular, a personal
     /// hotspot) or constrained (Low Data Mode).
     static let isExpensiveKey = "isExpensive"
 
     private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.network-path")
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).network-path")
     private let lock = NSLock()
     /// Defaults to true so startup never blocks connects before the first path report.
     private var satisfied = true

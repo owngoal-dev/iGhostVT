@@ -251,6 +251,39 @@ def is_macos_only_condition(cond: str) -> bool:
     return False
 
 
+def blank_inactive(text: str, conditions: dict[str, bool]) -> str:
+    """Blank the `#if` branches `conditions` rules out, preserving newlines; a branch that depends on anything else stays."""
+
+    def value(condition: str) -> bool | None:
+        terms = []
+        for term in condition.split('||'):
+            factors = []
+            for factor in term.split('&&'):
+                name = factor.strip().removeprefix('!').strip()
+                holds = conditions.get(name)
+                factors.append(None if holds is None else holds != factor.strip().startswith('!'))
+            terms.append(False if False in factors else None if None in factors else True)
+        return True if True in terms else None if None in terms else False
+
+    out: list[str] = []
+    # One (is active, a branch before it was certain) pair per open `#if`.
+    stack: list[tuple[bool, bool]] = []
+    for line in text.splitlines(keepends=True):
+        directive = re.match(r'\s*#(if|elseif|else|endif)\b(.*)', line)
+        if not directive:
+            out.append(line if all(active for active, _ in stack) else '\n')
+            continue
+        out.append('\n')
+        word, condition = directive.groups()
+        if word == 'endif':
+            stack.pop()
+            continue
+        taken = stack.pop()[1] if word != 'if' else False
+        holds = True if word == 'else' else value(condition)
+        stack.append((holds is not False and not taken, taken or holds is True))
+    return ''.join(out)
+
+
 class RepoCache:
     """Caches file reads and stripped Swift views across checks."""
 

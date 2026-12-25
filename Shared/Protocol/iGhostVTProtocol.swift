@@ -5,14 +5,17 @@ import Darwin
 enum iGhostVTProtocol {
     /// Checked both ways; mismatch returns `unsupportedVersion`.
     static let version: UInt64 = 2
-    static let serviceName = "wiki.qaq.ighostvt.service"
-    static let clientEntitlement = "wiki.qaq.ighostvt.client"
 
-    /// Root-owned executables permitted to open a session, relative to the bootstrap root (roothide/rootless).
-    static let clientPaths = [
-        "/Applications/iGhostVT.app/iGhostVT",
-        "/Applications/iGhostVT.app/ighostvt-cli",
-    ]
+    #if !GHOST_REMOTE
+        static let serviceName = "wiki.qaq.ighostvt.service"
+        static let clientEntitlement = "wiki.qaq.ighostvt.client"
+
+        /// Root-owned executables permitted to open a session, relative to the bootstrap root (roothide/rootless).
+        static let clientPaths = [
+            "/Applications/iGhostVT.app/iGhostVT",
+            "/Applications/iGhostVT.app/ighostvt-cli",
+        ]
+    #endif
 
     /// Hard cap on `data` in a single frame; anything larger returns `invalidRequest`.
     static let maximumMessageDataByteCount = 1 << 20
@@ -46,32 +49,34 @@ enum iGhostVTProtocol {
     static let maximumColumns: UInt16 = 2000
     static let maximumRows: UInt16 = 2000
 
-    /// Shared log path written by `DaemonFileLog` (rotated once to `.1` at 512 KB) and read by the app.
-    static var daemonLogPath: String {
-        #if os(macOS) || targetEnvironment(macCatalyst)
-            let home = getenv("HOME").map { String(cString: $0) } ?? "/tmp"
-            return home + "/Library/Logs/ighostvtd.log"
-        #else
-            return "/var/mobile/Library/Logs/ighostvtd.log"
-        #endif
-    }
+    #if !GHOST_REMOTE
+        /// Shared log path written by `DaemonFileLog` (rotated once to `.1` at 512 KB) and read by the app.
+        static var daemonLogPath: String {
+            #if os(macOS) || targetEnvironment(macCatalyst)
+                let home = getenv("HOME").map { String(cString: $0) } ?? "/tmp"
+                return home + "/Library/Logs/ighostvtd.log"
+            #else
+                return "/var/mobile/Library/Logs/ighostvtd.log"
+            #endif
+        }
 
-    static var rotatedDaemonLogPath: String {
-        daemonLogPath + ".1"
-    }
+        static var rotatedDaemonLogPath: String {
+            daemonLogPath + ".1"
+        }
 
-    /// Fallback notification posted by `ighostvtd-io` if an older Mac app ignores `updateQuitNotification`. Per-user because notify names are system-wide.
-    static var updateInstalledNotification: String {
-        "wiki.qaq.ighostvt.update-installed.\(getuid())"
-    }
+        /// Fallback notification posted by `ighostvtd-io` if an older Mac app ignores `updateQuitNotification`. Per-user because notify names are system-wide.
+        static var updateInstalledNotification: String {
+            "wiki.qaq.ighostvt.update-installed.\(getuid())"
+        }
 
-    /// Posted by `ighostvtd-io` after staging a Mac update so the app quits before the helper launches the new copy.
-    static var updateQuitNotification: String {
-        "wiki.qaq.ighostvt.update-quit.\(getuid())"
-    }
+        /// Posted by `ighostvtd-io` after staging a Mac update so the app quits before the helper launches the new copy.
+        static var updateQuitNotification: String {
+            "wiki.qaq.ighostvt.update-quit.\(getuid())"
+        }
 
-    /// Posted by `ighostvt-cli app attach` with the session id as notification state.
-    static let showSessionNotification = "wiki.qaq.ighostvt.show-session"
+        /// Posted by `ighostvt-cli app attach` with the session id as notification state.
+        static let showSessionNotification = "wiki.qaq.ighostvt.show-session"
+    #endif
 }
 
 /// Client-initiated requests. Each gets one reply.

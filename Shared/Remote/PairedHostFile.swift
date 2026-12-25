@@ -218,7 +218,7 @@ final class PairedHostCache: @unchecked Sendable {
     let url: URL
     private let onExternalChange: @Sendable () -> Void
     private let lock = NSLock()
-    private let watchQueue = DispatchQueue(label: "wiki.qaq.ighostvt.paired-hosts.watch")
+    private let watchQueue = DispatchQueue(label: "\(AppEdition.identifierPrefix).paired-hosts.watch")
     /// What the file last said, or what this process last wrote. Nil until
     /// it can be read: a failure is tried again, never kept as the answer.
     private var held: PairedHostFile.Reading?

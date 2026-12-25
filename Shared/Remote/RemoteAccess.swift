@@ -55,11 +55,15 @@ enum RemoteAccess {
 
     /// Reads `<bootstrap>/Applications/iGhostVT.app/Info.plist` relative to a standalone helper binary.
     static func siblingAppInfoDictionary() -> [String: Any]? {
-        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
-        let plist = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Applications/iGhostVT.app/Info.plist")
-        guard let data = try? Data(contentsOf: plist) else { return nil }
-        return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        #if GHOST_REMOTE
+            return nil
+        #else
+            let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
+            let plist = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Applications/iGhostVT.app/Info.plist")
+            guard let data = try? Data(contentsOf: plist) else { return nil }
+            return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        #endif
     }
 
     private static func releaseLine(of version: String) -> (Int, Int)? {
@@ -106,14 +110,16 @@ enum RemoteAccess {
     static let exporterLabel = "EXPORTER-ighostvt-device-proof"
     static let exporterByteCount = 32
 
-    static var stateDirectory: String {
-        #if os(macOS) || targetEnvironment(macCatalyst)
-            let home = getenv("HOME").map { String(cString: $0) } ?? "/tmp"
-            return home + "/Library/Application Support/iGhostVT/Remote"
-        #else
-            return "/var/mobile/Library/iGhostVT/Remote"
-        #endif
-    }
+    #if !GHOST_REMOTE
+        static var stateDirectory: String {
+            #if os(macOS) || targetEnvironment(macCatalyst)
+                let home = getenv("HOME").map { String(cString: $0) } ?? "/tmp"
+                return home + "/Library/Application Support/iGhostVT/Remote"
+            #else
+                return "/var/mobile/Library/iGhostVT/Remote"
+            #endif
+        }
+    #endif
 
     static func makePairingCode() -> String {
         (0 ..< pairingCodeLength).map { _ in String(Int.random(in: 0 ... 9)) }.joined()

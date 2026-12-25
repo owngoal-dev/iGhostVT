@@ -6617,6 +6617,7 @@
       }
     },
     "Choose Automatic to use the default login shell. Custom paths must not include the bootstrap root, which can change when the environment is recreated." : {
+      "comment" : "Under the default shell; iGhostVT only",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -23285,7 +23286,7 @@
       }
     },
     "Needs update: %1$@ there, %2$@ here" : {
-      "comment" : "Under a device whose iGhostVT differs; %1$@ its version, %2$@ this device's",
+      "comment" : "Under a device whose version differs; %1$@ its version, %2$@ this device's",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -27352,7 +27353,7 @@
       }
     },
     "OwnGoal Studio × AI" : {
-      "comment" : "Footnote at the bottom of the empty window",
+      "comment" : "Footnote at the bottom of the empty window; iGhostVT only",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {

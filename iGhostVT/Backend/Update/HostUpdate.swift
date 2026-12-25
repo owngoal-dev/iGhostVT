@@ -17,7 +17,7 @@ enum HostUpdateClient {
     ) async -> HostUpdateStatus? {
         await endpoint.request(
             .hostUpdate,
-            queueLabel: "wiki.qaq.ighostvt.client.update",
+            queueLabel: "\(AppEdition.identifierPrefix).client.update",
             timeout: timeout,
             configure: { request in
                 if check {
@@ -161,6 +161,11 @@ final class HostUpdateFlow {
         hostName ?? String(localized: "the other device")
     }
 
+    /// Nil for this Mac.
+    private var remoteName: String? {
+        isRemote ? displayName : nil
+    }
+
     // MARK: - Steps
 
     private func start() async {
@@ -187,9 +192,7 @@ final class HostUpdateFlow {
         case .upToDate:
             conclude(
                 title: String(localized: "No Update Available"),
-                message: isRemote
-                    ? String(localized: "\(displayName) runs iGhostVT \(status.installedVersion), the latest version.")
-                    : String(localized: "iGhostVT \(status.installedVersion) is the latest version."),
+                message: EditionText.upToDate(status.installedVersion, on: remoteName),
             )
         case .available:
             closeProgress { self.confirm(status) }
@@ -205,21 +208,13 @@ final class HostUpdateFlow {
 
     private func confirm(_ status: HostUpdateStatus) {
         let version = status.latestVersion ?? ""
-        let message = switch (isRemote, status.keepsSessions) {
-        case (true, true):
-            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
-        case (true, false):
-            String(localized: "\(displayName) runs iGhostVT \(status.installedVersion). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(displayName) ends.")
-        case (false, true):
-            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches.")
-        case (false, false):
-            String(localized: "iGhostVT downloads the notarized update, installs it only if it is signed by the same team, and relaunches. Every terminal on this Mac ends.")
-        }
         present(SystemAlert(
-            verbatim: isRemote
-                ? String(localized: "Install iGhostVT \(version) on \(displayName)?")
-                : String(localized: "Install iGhostVT \(version)?"),
-            message: message,
+            verbatim: EditionText.install(version, on: remoteName),
+            message: EditionText.installNote(
+                installed: status.installedVersion,
+                on: remoteName,
+                keepsSessions: status.keepsSessions,
+            ),
             actions: [
                 AlertAction("Later", role: .cancel) { self.end() },
                 AlertAction("Install", isDefault: true) {
@@ -230,7 +225,7 @@ final class HostUpdateFlow {
     }
 
     private func install(_ version: String) async {
-        showProgress(String(localized: "Downloading iGhostVT \(version)"))
+        showProgress(EditionText.downloading(version))
         var status = await follow(HostUpdateClient.ask(at: endpoint, install: true))
         guard !isCancelled else { return end() }
         // Past the swap the helper restarts, so the answer can be a lost
@@ -238,7 +233,7 @@ final class HostUpdateFlow {
         // download gets there between two asks. What the host runs now
         // decides.
         if (status?.state ?? .idle) == .idle {
-            showProgress(String(localized: "Installing iGhostVT \(version)"), cancellable: false)
+            showProgress(EditionText.installing(version), cancellable: false)
             if let settled = await settledVersion(version) {
                 status = settled
             }
@@ -252,9 +247,7 @@ final class HostUpdateFlow {
             // restarting, which is the end of a good install too.
             return conclude(
                 title: String(localized: "Update Sent"),
-                message: keepsSessions
-                    ? String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT.")
-                    : String(localized: "\(displayName) stopped answering while it installed iGhostVT \(version). It is most likely restarting iGhostVT; open new terminals once it is back."),
+                message: EditionText.stoppedAnswering(displayName, installing: version, keepsSessions: keepsSessions),
             )
         }
         conclude(
@@ -264,26 +257,26 @@ final class HostUpdateFlow {
     }
 
     private func showInstalled(version: String) {
-        guard isRemote else {
-            // The app relaunches the moment the Mac says the copy is in
-            // place (`MacLaunchAgent.watchForInstalledUpdate`); this is
-            // what shows until it does.
-            showProgress(String(localized: "Restarting iGhostVT…"), cancellable: false)
-            // Should the relaunch not come, the alert says what to do.
-            Task {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
-                conclude(
-                    title: String(localized: "iGhostVT \(version) Installed"),
-                    message: String(localized: "Quit iGhostVT and open it again to use the new version."),
-                )
+        #if !GHOST_REMOTE
+            guard isRemote else {
+                // The app relaunches the moment the Mac says the copy is in
+                // place (`MacLaunchAgent.watchForInstalledUpdate`); this is
+                // what shows until it does.
+                showProgress(String(localized: "Restarting iGhostVT…"), cancellable: false)
+                // Should the relaunch not come, the alert says what to do.
+                Task {
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    conclude(
+                        title: String(localized: "iGhostVT \(version) Installed"),
+                        message: String(localized: "Quit iGhostVT and open it again to use the new version."),
+                    )
+                }
+                return
             }
-            return
-        }
+        #endif
         present(SystemAlert(
-            title: "iGhostVT \(version) Installed",
-            message: keepsSessions
-                ? "\(displayName) is restarting iGhostVT."
-                : "\(displayName) is restarting iGhostVT. Its terminals ended; open new ones once it is back.",
+            verbatim: EditionText.installed(version),
+            message: EditionText.restarting(displayName, keepsSessions: keepsSessions),
             actions: [AlertAction("Done", isDefault: true) { self.end() }],
         ))
     }
@@ -316,13 +309,13 @@ final class HostUpdateFlow {
         let version = status.latestVersion ?? ""
         switch status.state {
         case .downloading:
-            progress.title = String(localized: "Downloading iGhostVT \(version)")
+            progress.title = EditionText.downloading(version)
             progress.message = (status.progress ?? 0).formatted(.percent.precision(.fractionLength(0)))
         case .verifying:
             progress.title = String(localized: "Checking the Signature")
-            progress.message = String(localized: "iGhostVT \(version)")
+            progress.message = EditionText.version(version)
         case .installing:
-            progress.title = String(localized: "Installing iGhostVT \(version)")
+            progress.title = EditionText.installing(version)
             progress.message = ""
         default:
             break

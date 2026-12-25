@@ -19,8 +19,10 @@ final class WindowPrompts {
     // to Applications forever: the app is still in the wrong place after an answer that changes nothing.
     private var closingTab: TerminalTab?
     private var clipboardRequest: TerminalClipboardConfirmationRequest?
-    private var needsRelocation = false
-    private var wasUpdated = false
+    #if !GHOST_REMOTE
+        private var needsRelocation = false
+        private var wasUpdated = false
+    #endif
 
     private var current: SystemAlert?
     /// The tab or the clipboard request `current` is about.
@@ -49,19 +51,21 @@ final class WindowPrompts {
                 self?.reviewSoon()
             }
             .store(in: &observations)
-        MacLaunchAgent.shared.$status
-            .removeDuplicates()
-            .sink { [weak self] status in
-                self?.needsRelocation = status == .needsRelocation
-                self?.reviewSoon()
-            }
-            .store(in: &observations)
-        UpdateNotice.shared.$isPending
-            .sink { [weak self] isPending in
-                self?.wasUpdated = isPending
-                self?.reviewSoon()
-            }
-            .store(in: &observations)
+        #if !GHOST_REMOTE
+            MacLaunchAgent.shared.$status
+                .removeDuplicates()
+                .sink { [weak self] status in
+                    self?.needsRelocation = status == .needsRelocation
+                    self?.reviewSoon()
+                }
+                .store(in: &observations)
+            UpdateNotice.shared.$isPending
+                .sink { [weak self] isPending in
+                    self?.wasUpdated = isPending
+                    self?.reviewSoon()
+                }
+                .store(in: &observations)
+        #endif
         NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             .sink { [weak self] _ in self?.reviewSoon() }
             .store(in: &observations)
@@ -112,19 +116,21 @@ final class WindowPrompts {
                 tabManager.finish(clipboardRequest)
             }
         }
-        if needsRelocation {
-            return PromptAlerts.relocation(.shared) { [weak self] in
-                self?.needsRelocation = false
-                self?.release()
+        #if !GHOST_REMOTE
+            if needsRelocation {
+                return PromptAlerts.relocation(.shared) { [weak self] in
+                    self?.needsRelocation = false
+                    self?.release()
+                }
             }
-        }
-        if wasUpdated {
-            return PromptAlerts.updated { [weak self] in
-                self?.wasUpdated = false
-                self?.release()
-                UpdateNotice.shared.isPending = false
+            if wasUpdated {
+                return PromptAlerts.updated { [weak self] in
+                    self?.wasUpdated = false
+                    self?.release()
+                    UpdateNotice.shared.isPending = false
+                }
             }
-        }
+        #endif
         return nil
     }
 

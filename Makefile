@@ -46,6 +46,8 @@ endif
 XPC_SHIM_DIR        := $(ROOT_DIR)/Shared/XPCShim
 # The system's SPAKE2+, declared by this project (remote-access pairing).
 CORECRYPTO_SHIM_DIR := $(ROOT_DIR)/Shared/CoreCryptoShim
+# p256-m, which Ghost Remote runs the same exchange on.
+P256_DIR            := $(ROOT_DIR)/Shared/P256
 CONFIG_DIR          := $(ROOT_DIR)/Configuration
 VERSION_CONFIG      := $(CONFIG_DIR)/Version.xcconfig
 xcconfig_setting     = $(strip $(shell awk -F= '$$1 ~ /^[[:space:]]*$(1)[[:space:]]*$$/ { gsub(/[[:space:]]/, "", $$2); print $$2; exit }' "$(VERSION_CONFIG)"))
@@ -72,6 +74,7 @@ ACCESSIBILITY_CHECK := $(ROOT_DIR)/Scripts/check-accessibility.py
 STALE_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-stale-strings.py
 FORMAT_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-format-strings.py
 REPO_INVARIANTS_CHECK := $(ROOT_DIR)/Scripts/check-repo-invariants.py
+GHOST_REMOTE_CHECK  := $(ROOT_DIR)/Scripts/check-ghost-remote.py
 FLOOR_AUDIT         := $(ROOT_DIR)/Scripts/audit-ios-floor.sh
 # The oldest iOS the package claims: the lowest IPHONEOS_DEPLOYMENT_TARGET in
 # the project, which is the app's and the daemon's (the widget's is higher and
@@ -290,11 +293,11 @@ check:
 	@# so the answer is never a bulk delete. Scripts/prune-xcstrings.py keeps
 	@# what it cannot account for and needs every target's sources.
 	@test -x "$(STALE_STRINGS_CHECK)" || { echo "error: check-stale-strings.py is not executable" >&2; exit 66; }
-	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(STALE_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets" "$(ROOT_DIR)/GhostRemote"
 	@# A translation that reorders a key's arguments without positions reads a
 	@# number as an object and crashes, in that language only.
 	@test -x "$(FORMAT_STRINGS_CHECK)" || { echo "error: check-format-strings.py is not executable" >&2; exit 66; }
-	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets"
+	@"$(FORMAT_STRINGS_CHECK)" "$(ROOT_DIR)/iGhostVT" "$(ROOT_DIR)/iGhostVTMac" "$(ROOT_DIR)/iGhostVTWidgets" "$(ROOT_DIR)/GhostRemote"
 	@test -x "$(REPO_INVARIANTS_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
 	@"$(REPO_INVARIANTS_CHECK)" "$(ROOT_DIR)"
 
@@ -372,11 +375,29 @@ harness:
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/PairedHosts" -name '*.swift' | sort) \
 		-o "$$harness_dir/paired-hosts" && \
 	"$$harness_dir/paired-hosts" && \
+	xcrun --sdk macosx clang -c -O2 "$(ROOT_DIR)/GhostRemote/P256Group.c" -o "$$harness_dir/P256Group.o" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -emit-library -static -emit-module -enable-testing \
+		-module-name GhostPairing -I "$(P256_DIR)" \
+		"$(ROOT_DIR)/GhostRemote/PairingExchange.swift" \
+		"$(ROOT_DIR)/GhostRemote/PairingSPAKE2Plus.swift" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange+Keys.swift" \
+		-emit-module-path "$$harness_dir/GhostPairing.swiftmodule" -o "$$harness_dir/libGhostPairing.a" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -emit-library -static -emit-module -enable-testing \
+		-module-name SystemPairing -I "$(CORECRYPTO_SHIM_DIR)" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange.swift" \
+		"$(ROOT_DIR)/Shared/Remote/PairingExchange+Keys.swift" \
+		-emit-module-path "$$harness_dir/SystemPairing.swiftmodule" -o "$$harness_dir/libSystemPairing.a" && \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$$harness_dir" -L "$$harness_dir" -I "$(P256_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
+		-lGhostPairing -lSystemPairing "$$harness_dir/P256Group.o" \
+		"$(ROOT_DIR)/Tests/PairingInterop/main.swift" \
+		-o "$$harness_dir/pairing-interop" && \
+	"$$harness_dir/pairing-interop" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemCRC.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemFrame.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemTransfer.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemEngine.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		$$(find "$(ROOT_DIR)/Tests/Zmodem" -name '*.swift' | sort) \
 		-o "$$harness_dir/zmodem" && \
 	"$$harness_dir/zmodem" && \
@@ -454,6 +475,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		"$(ROOT_DIR)/Tests/SessionStore/AppTypes.swift" \
 		"$(ROOT_DIR)/Tests/SessionStore/main.swift" \
 		-o "$$harness_dir/session-store" && \
@@ -553,6 +575,7 @@ harness:
 	"$$harness_dir/window-buttons" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/AlertAction.swift" "$(ROOT_DIR)/iGhostVTMac/Overlays/SystemAlert.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		$$(find "$(ROOT_DIR)/Tests/SystemAlerts" -name '*.swift' | sort) \
 		-o "$$harness_dir/system-alerts" && \
 	"$$harness_dir/system-alerts" && \
@@ -713,6 +736,7 @@ ipa: ios-sdk-check
 		-destination "$(DEVICE_DESTINATION)" \
 		build
 	"$(FLOOR_AUDIT)" "$(IOS_DEPLOYMENT_FLOOR)" "$(GHOST_REMOTE_APP)"
+	"$(GHOST_REMOTE_CHECK)" "$(GHOST_REMOTE_APP)"
 	@staging="$$(mktemp -d)"; trap 'rm -rf "$$staging"' EXIT; \
 	mkdir -p "$$staging/Payload" "$$(dirname "$(IPA_OUTPUT)")"; \
 	ditto "$(GHOST_REMOTE_APP)" "$$staging/Payload/GhostRemote.app"; \

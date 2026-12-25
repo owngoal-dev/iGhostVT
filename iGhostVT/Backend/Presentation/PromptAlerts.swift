@@ -100,42 +100,4 @@ enum PromptAlerts {
             .joined(separator: " ⏎ ")
         return head.count > limit ? "“\(flattened)…”" : "“\(flattened)”"
     }
-
-    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> SystemAlert {
-        let alert = SystemAlert(
-            title: "Move iGhostVT to Applications?",
-            message: """
-            iGhostVT works from your Applications folder, so your \
-            terminals keep running after you close this window. It can \
-            move itself there and reopen.
-            """,
-            actions: [
-                AlertAction("Quit") {
-                    finish()
-                    agent.quit()
-                },
-                AlertAction("Move", isDefault: true) {
-                    finish()
-                    agent.moveToApplications()
-                },
-            ],
-        )
-        // Quit is no way to cancel: neither Escape nor closing the window presses it.
-        alert.onDismissUnanswered = finish
-        return alert
-    }
-
-    static func updated(finish: @escaping () -> Void) -> SystemAlert {
-        SystemAlert(
-            title: "iGhostVT Was Updated",
-            message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
-            actions: [
-                AlertAction("Later", role: .cancel, handler: finish),
-                AlertAction("Quit", isDefault: true) {
-                    finish()
-                    AppTermination.terminate()
-                },
-            ],
-        )
-    }
 }

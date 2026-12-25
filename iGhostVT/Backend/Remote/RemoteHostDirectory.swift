@@ -131,7 +131,7 @@ final class RemoteHostDirectory: ObservableObject {
     /// Posted on the main queue when Bonjour finds hosts at a new endpoint,
     /// their ids under `hostIDsKey` (a `Set<String>`): a tab relayed to one
     /// of them tries direct (`RemoteDaemonLink`).
-    nonisolated static let hostsResolved = Notification.Name("wiki.qaq.ighostvt.remote-hosts-resolved")
+    nonisolated static let hostsResolved = Notification.Name("\(AppEdition.identifierPrefix).remote-hosts-resolved")
     nonisolated static let hostIDsKey = "hostIDs"
 
     nonisolated static func endpoint(forHostID id: String) -> NWEndpoint? {

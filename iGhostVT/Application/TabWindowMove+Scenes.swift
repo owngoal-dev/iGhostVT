@@ -8,7 +8,7 @@ import UIKit
 /// How a new window's scene learns which tab it was opened for.
 extension TabWindowMove {
     /// Must match `NSUserActivityTypes` in both apps' `Info.plist`.
-    static let activityType = "wiki.qaq.ighostvt.move-tab"
+    static let activityType = "\(AppEdition.identifierPrefix).move-tab"
     /// The tab's own id, which is good for one move: a scene restored with an old activity finds no such tab, and no
     /// session or device is named to whatever else the drag passes over.
     private static let tabKey = "tab"

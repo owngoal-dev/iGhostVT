@@ -101,7 +101,7 @@ enum RemotePairingClient {
 
 /// One pairing connection: requests in, replies out, in order.
 private final class PairingSession: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.pairing")
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).pairing")
     private let frames: RemoteFrameConnection
     private var waiting: [UInt64: CheckedContinuation<xpc_object_t, Error>] = [:]
     private var nextTag: UInt64 = 1

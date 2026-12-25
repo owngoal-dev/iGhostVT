@@ -79,17 +79,7 @@ enum RelayStatusText {
         if let problem = directory.relayProblem {
             switch problem {
             case let .version(relay):
-                return (
-                    String.localizedStringWithFormat(
-                        NSLocalizedString(
-                            "The relay runs protocol %1$lld, this device needs %2$lld. Update the relay or iGhostVT.",
-                            comment: "Relay status; two protocol version numbers",
-                        ),
-                        relay,
-                        RelayControl.protocolVersion,
-                    ),
-                    true
-                )
+                return (EditionText.otherRelayProtocol(relay, ours: RelayControl.protocolVersion), true)
             case .refused:
                 return (String(localized: "The relay did not accept this configuration. Import the current one."), true)
             case .unreachable, .malformed:
@@ -109,7 +99,7 @@ enum RelayStatusText {
         case .conflict:
             return (String(localized: "Another device is registered as this one"), true)
         case .versionMismatch:
-            return (String(localized: "The relay runs another version. Update the relay or iGhostVT."), true)
+            return (EditionText.otherRelayVersion, true)
         }
     }
 }

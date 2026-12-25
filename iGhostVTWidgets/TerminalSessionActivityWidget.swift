@@ -10,7 +10,7 @@ import WidgetKit
 
 /// Display name from each target's Info.plist (`WIDGETS_DISPLAY_NAME`: iGhostVT or Ghost Remote).
 enum AppName {
-    static let text = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "iGhostVT"
+    static let text = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
 }
 
 enum Palette {

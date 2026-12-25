@@ -60,7 +60,7 @@ enum RemoteDeviceIdentity {
 
 /// Stores paired remote hosts (`PairedHostFile`, 0600) in Application Support and observes external CLI writes.
 enum PairedRemoteHostStore {
-    static let didChange = Notification.Name("wiki.qaq.ighostvt.pairedRemoteHostsDidChange")
+    static let didChange = Notification.Name("\(AppEdition.identifierPrefix).pairedRemoteHostsDidChange")
 
     private static let file: PairedHostCache = {
         let file = PairedHostCache(url: fileURL) {

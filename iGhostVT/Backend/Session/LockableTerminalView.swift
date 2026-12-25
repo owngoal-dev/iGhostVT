@@ -384,7 +384,7 @@
                 let find = UIAction(
                     title: String(localized: "Find…"),
                     image: UIImage(systemName: "magnifyingglass"),
-                    identifier: UIAction.Identifier("ighostvt.find"),
+                    identifier: UIAction.Identifier("\(AppEdition.actionPrefix).find"),
                 ) { [weak self] _ in
                     self?.onFind?(nil)
                 }
@@ -401,7 +401,7 @@
                     extras.append(UIAction(
                         title: String(localized: "Copy as One Line"),
                         image: UIImage(systemName: "arrow.right.to.line"),
-                        identifier: UIAction.Identifier("ighostvt.copyOneLine"),
+                        identifier: UIAction.Identifier("\(AppEdition.actionPrefix).copyOneLine"),
                     ) { _ in
                         UIPasteboard.general.string = line
                     })
@@ -410,7 +410,7 @@
                     let open = UIAction(
                         title: String(localized: "Open Link"),
                         image: UIImage(systemName: "safari"),
-                        identifier: UIAction.Identifier("ighostvt.openLink"),
+                        identifier: UIAction.Identifier("\(AppEdition.actionPrefix).openLink"),
                     ) { _ in
                         UIApplication.shared.open(url)
                     }
@@ -426,7 +426,7 @@
                     extras.append(UIAction(
                         title: String(localized: "Find Selection"),
                         image: UIImage(systemName: "magnifyingglass"),
-                        identifier: UIAction.Identifier("ighostvt.findSelection"),
+                        identifier: UIAction.Identifier("\(AppEdition.actionPrefix).findSelection"),
                     ) { [weak self] _ in
                         self?.onFind?(selection)
                     })

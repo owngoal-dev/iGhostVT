@@ -1,0 +1,8 @@
+// P-256 group operations over the vendored p256-m (see README.md). Only the
+// GhostRemote target compiles the implementation (GhostRemote/P256Group.c)
+// and puts this directory on its SWIFT_INCLUDE_PATHS; this folder is not a
+// synchronized group, so it joins no target's sources by itself.
+module CP256 {
+    header "p256_group.h"
+    export *
+}

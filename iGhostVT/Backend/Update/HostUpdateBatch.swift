@@ -189,30 +189,20 @@ final class HostUpdateBatch: ObservableObject {
         let message: String
         if found.count == 1, let only = found.first {
             let name = Self.name(only.hostID)
-            title = String(localized: "Install iGhostVT \(only.version) on \(name)?")
-            message = only.keepsSessions
-                ? String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT.")
-                : String(localized: "\(name) runs iGhostVT \(only.installed). It downloads the notarized update, installs it only if it is signed by the same team, and relaunches iGhostVT. Every terminal on \(name) ends.")
+            title = EditionText.install(only.version, on: name)
+            message = EditionText.installNote(installed: only.installed, on: name, keepsSessions: only.keepsSessions)
         } else {
             let names = ListFormatter.localizedString(byJoining: found.map { Self.name($0.hostID) })
             // The message names every device, so the title needs no count.
             title = if versions.count == 1, let version = versions.first {
-                String(localized: "Install iGhostVT \(version)?")
+                EditionText.install(version, on: nil)
             } else {
                 String(
                     localized: "Install Updates?",
                     comment: "Confirming an update of several paired Macs that found different versions"
                 )
             }
-            message = found.allSatisfy(\.keepsSessions)
-                ? String(
-                    localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT.",
-                    comment: "Confirming an update of several paired Macs whose terminals all keep running; the list names them",
-                )
-                : String(
-                    localized: "\(names) each download the notarized update, install it only if it is signed by the same team, and relaunch iGhostVT. Every terminal on them ends.",
-                    comment: "Confirming an update of several paired Macs; the list names them",
-                )
+            message = EditionText.installNote(onEach: names, keepsSessions: found.allSatisfy(\.keepsSessions))
         }
         let alert = SystemAlert(
             verbatim: title,

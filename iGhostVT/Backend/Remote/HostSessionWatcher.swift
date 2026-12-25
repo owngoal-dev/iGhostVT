@@ -9,7 +9,7 @@ final class HostSessionWatcher {
     private var link: DaemonLink?
     private var isEnabled = false
     private var observer: NSObjectProtocol?
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.client.watch", qos: .utility)
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).client.watch", qos: .utility)
 
     private init() {}
 
