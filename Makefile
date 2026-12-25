@@ -515,6 +515,14 @@ harness:
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module -module-name GhosttyTerminal \
+		"$(ROOT_DIR)/Tests/WindowPrompts/GhosttyTerminal/ClipboardRequest.swift" \
+		-emit-module-path "$$harness_dir/GhosttyTerminal.swiftmodule" -o "$$harness_dir/libGhosttyTerminal.a" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir" -L "$$harness_dir" -lGhosttyTerminal \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/WindowPrompts.swift" \
+		"$(ROOT_DIR)/Tests/WindowPrompts/main.swift" \
+		-o "$$harness_dir/window-prompts" && \
+	"$$harness_dir/window-prompts" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		$$(find "$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules" "$(ROOT_DIR)/Tests/InterfaceRules" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/DesignTokens.swift" "$(ROOT_DIR)/iGhostVTMac/Window/WindowLayout.swift" \

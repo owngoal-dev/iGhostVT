@@ -30,7 +30,6 @@ final class SystemAlert: UIAlertController {
         onDismissUnanswered = actions.first { $0.role == .cancel }?.handler
         for action in actions {
             let button = UIAlertAction(title: action.title, style: action.role.style) { [weak self] _ in
-                guard self?.hasAnswered != true else { return }
                 self?.hasAnswered = true
                 action.handler()
             }
