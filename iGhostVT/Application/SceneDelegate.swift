@@ -177,30 +177,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     #endif
 
     private func observeLaunchAgent() {
-        agentObserver = MacLaunchAgent.shared.$status
-            .removeDuplicates()
-            // Skip initial replay so connecting doesn't begin before scene activation.
-            .dropFirst()
-            .sink { [weak self] status in
-                guard let self else { return }
-                switch status {
-                case .enabled:
-                    #if targetEnvironment(macCatalyst)
-                        if sceneIsActive {
-                            tabManager.noteSceneActive()
-                        }
-                    #else
-                        tabManager.noteSceneActive()
-                    #endif
-                    tabManager.retryFailedTabs()
-                    tabManager.resumeLeftovers()
-                    HostSessionWatcher.shared.check()
-                case .rebinding:
-                    break
-                default:
-                    tabManager.openOwedFreshTab()
-                }
-            }
+        agentObserver = tabManager.followLaunchAgent(isSceneActive: { [weak self] in
+            #if targetEnvironment(macCatalyst)
+                self?.sceneIsActive == true
+            #else
+                true
+            #endif
+        })
     }
 
     func sceneDidDisconnect(_: UIScene) {
