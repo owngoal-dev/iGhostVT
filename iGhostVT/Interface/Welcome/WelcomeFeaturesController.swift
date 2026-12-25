@@ -56,6 +56,9 @@ final class WelcomeFeaturesController: WelcomePageController {
         super.viewWillLayoutSubviews()
         let isLow = view.bounds.height < WelcomeController.sheetSize.height && view.bounds.width >= Self.wideWidth
         arrangeHeading(isBeside: isLow && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+        // The navigation bar has nothing in it on this page, and its room is what the last row lacks on an iPhone Duo.
+        let bar = isLow ? navigationController?.navigationBar.frame.height ?? 0 : 0
+        columnTop.constant = DS.Padding.s - bar
     }
 
     private func arrangeHeading(isBeside: Bool) {

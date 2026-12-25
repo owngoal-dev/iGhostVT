@@ -242,6 +242,17 @@ final class TerminalRootController: UIViewController {
         view.backgroundColor = background
         // It slides over the terminals.
         sidebar?.backgroundColor = background
+        for view in [findDock, bottomBar, topStrip] {
+            view.followThemeLook(traitCollection)
+        }
+        panes.values.forEach { $0.showTheme() }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            applyTheme()
+        }
     }
 
     // MARK: - Tabs

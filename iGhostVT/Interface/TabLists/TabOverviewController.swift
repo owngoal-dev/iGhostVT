@@ -171,6 +171,7 @@ final class TabOverviewController: UIViewController {
         ) { [weak self] heading, _, _ in
             guard let self else { return }
             heading.text = headingText
+            heading.followThemeLook(traitCollection)
             self.heading = heading
         }
         let dataSource = UICollectionViewDiffableDataSource<Int, Item>(
@@ -191,6 +192,8 @@ final class TabOverviewController: UIViewController {
 
     private func showTheme() {
         view.backgroundColor = AppTheme.shared.backgroundColor
+        bar.followThemeLook(traitCollection)
+        heading?.followThemeLook(traitCollection)
         for cell in collectionView.visibleCells {
             (cell as? TabCardCell)?.showTheme()
             (cell as? NewTabCardCell)?.showTheme()
@@ -237,6 +240,9 @@ final class TabOverviewController: UIViewController {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            showTheme()
+        }
         if traitCollection.preferredContentSizeCategory != previous?.preferredContentSizeCategory {
             view.setNeedsLayout()
         }
@@ -560,6 +566,7 @@ private final class NewTabCardCell: UICollectionViewCell {
     }
 
     func showTheme() {
+        button.followThemeLook(traitCollection)
         outline.strokeColor = AppTheme.shared.hairlineColor.resolvedColor(with: traitCollection).cgColor
     }
 

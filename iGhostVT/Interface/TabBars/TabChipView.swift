@@ -139,7 +139,9 @@ final class TabChipView: UIView {
             self.platter = platter
             return platter
         }()
+        // The theme shown, which the bar's own light or dark need not name.
         platter.backgroundColor = AppTheme.shared.backgroundColor
+            .resolvedColor(with: window?.traitCollection ?? traitCollection)
         layoutPlatter()
     }
 

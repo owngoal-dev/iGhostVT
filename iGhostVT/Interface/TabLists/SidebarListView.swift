@@ -182,6 +182,12 @@ final class SidebarListView: UIView {
         // A row that comes or goes does not show through New Tab.
         newTabBar.backgroundColor = background
         hairline.backgroundColor = AppTheme.shared.hairlineColor
+        for view in [name, toggle, newTabButton, settingsButton] {
+            view.followThemeLook(traitCollection)
+        }
+        for cell in tableView.visibleCells {
+            (cell as? SidebarTabCell)?.showTheme()
+        }
     }
 
     // MARK: - Layout
@@ -276,6 +282,9 @@ final class SidebarListView: UIView {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            showTheme()
+        }
         if traitCollection.preferredContentSizeCategory != previous?.preferredContentSizeCategory {
             tableView.rowHeight = SidebarTabCell.height
             tableView.reloadData()

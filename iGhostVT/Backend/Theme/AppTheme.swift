@@ -86,8 +86,24 @@ extension AppTheme {
         )
     }
 
+    /// On the background, so it goes by the theme too.
     var hairlineColor: PlatformColor {
-        .dynamic(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.12))
+        let onDark = PlatformColor.white.withAlphaComponent(0.12)
+        let onLight = PlatformColor.black.withAlphaComponent(0.12)
+        return .dynamic(
+            light: isDark(inDarkMode: false) ? onDark : onLight,
+            dark: isDark(inDarkMode: true) ? onDark : onLight,
+        )
+    }
+
+    /// Whether the theme for dark mode, or the one for light mode, is itself a dark one: any theme can be chosen for
+    /// either. Its text tells, on a background of middling brightness too.
+    func isDark(inDarkMode isDarkMode: Bool) -> Bool {
+        guard let theme = isDarkMode ? darkDefinition : lightDefinition,
+              let background = InterfaceAccent.RGB(hex: theme.background),
+              let foreground = InterfaceAccent.RGB(hex: theme.foreground)
+        else { return isDarkMode }
+        return background.luminance < foreground.luminance
     }
 }
 

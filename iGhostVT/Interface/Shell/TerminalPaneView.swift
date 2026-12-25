@@ -45,6 +45,7 @@ final class TerminalPaneView: UIView {
         accessibilityElementsHidden = true
         status.isActive = false
         tab.search.setSurfaceActive(false)
+        showTheme()
         observe()
     }
 
@@ -81,6 +82,20 @@ final class TerminalPaneView: UIView {
         tab.search.dismissals
             .sink { [weak self] terminalTakesFocus in self?.onFindDismiss?(terminalTakesFocus) }
             .store(in: &cancellables)
+    }
+
+    /// Not the terminal, which picks its theme by the window's light or dark.
+    func showTheme() {
+        for view in [status, lockHint] {
+            view.followThemeLook(traitCollection)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            showTheme()
+        }
     }
 
     private func statusDidChange(_ status: TerminalSessionStore.Status) {
