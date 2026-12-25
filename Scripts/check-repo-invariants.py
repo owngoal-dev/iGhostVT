@@ -1097,7 +1097,8 @@ def check_15_ghost_remote_texts(repo: RepoCache, violations: list[str]) -> None:
     # 15c. Every text of GhostRemote/EditionText.swift is in its catalog, in every language of the shared one.
     own_rel = 'GhostRemote/EditionText.xcstrings'
     own = json.loads(repo.raw(repo.root / own_rel))['strings']
-    argument = re.compile(r'\\\((?:[^()]|\([^()]*\))*\)|%(?:\d+\$)?(?:@|lld)')
+    # `String(localized:)` asks for `%@` or `%lld`, never for the `%1$@` a catalog key may have elsewhere.
+    argument = re.compile(r'\\\((?:[^()]|\([^()]*\))*\)|%lld')
     code = repo.swift_no_comments(repo.root / 'GhostRemote/EditionText.swift')
     used = {
         argument.sub('%@', key)
