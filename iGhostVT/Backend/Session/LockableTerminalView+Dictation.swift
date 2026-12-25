@@ -306,6 +306,8 @@
         @discardableResult
         override func resignFirstResponder() -> Bool {
             releaseDictatedText()
+            isLosingFocus = true
+            defer { isLosingFocus = false }
             return super.resignFirstResponder()
         }
     }
