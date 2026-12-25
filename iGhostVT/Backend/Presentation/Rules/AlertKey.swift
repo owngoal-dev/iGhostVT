@@ -18,7 +18,7 @@
 
         case passes
         case isDropped
-        /// For whoever has the keyboard once the alert is gone, and no answer to it.
+        /// For whoever has the keyboard once the alert is gone.
         case isHeld
         case pressesDefault
 
@@ -27,8 +27,8 @@
             self = switch target {
             case .otherWindow: .passes
             case _ where isRepeat: .isDropped
-            // Quit is not to wait for an answer.
-            case .windowBefore: modifiers.contains(.command) ? .passes : .isHeld
+            // Kept until the answer, a Return would run a command minutes later. Command-Q still quits.
+            case .windowBefore: modifiers.contains(.command) ? .passes : .isDropped
             case .windowAfter: .isHeld
             case .alert: isReturn && modifiers.isEmpty ? .pressesDefault : .passes
             }

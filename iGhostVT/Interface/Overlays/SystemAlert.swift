@@ -201,8 +201,6 @@ final class SystemAlert: UIAlertController {
 
         private func leaveUnanswered() {
             Self.waiting[self] = nil
-            keys?.discard()
-            keys = nil
             leave()
         }
     #endif
@@ -210,7 +208,7 @@ final class SystemAlert: UIAlertController {
     // MARK: - Keyboard
 
     /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.alertWillAppear`).
-    private(set) weak var interrupted: UIView?
+    private weak var interrupted: UIView?
 
     /// Where there is a focus system, as with a hardware keyboard on iOS 27, UIKit's own leaves the keyboard to whoever
     /// had it, and all that is typed would go on to the terminal behind.
@@ -220,9 +218,6 @@ final class SystemAlert: UIAlertController {
 
     override func viewWillAppear(_ animated: Bool) {
         interrupted = presentingViewController?.view.window?.firstResponderView
-        #if targetEnvironment(macCatalyst)
-            hasInterrupted = interrupted != nil
-        #endif
         super.viewWillAppear(animated)
         becomeFirstResponder()
     }
@@ -266,8 +261,6 @@ final class SystemAlert: UIAlertController {
     #if targetEnvironment(macCatalyst)
         /// AppKit takes this one's keys: none of the above hears of them.
         private var keys: SystemAlertKeys?
-        /// `interrupted` may be gone by the answer.
-        private var hasInterrupted = false
 
         /// Answered, or on its way out.
         var isLeaving: Bool {
@@ -289,6 +282,13 @@ final class SystemAlert: UIAlertController {
 
     // MARK: - Leaving
 
+    #if targetEnvironment(macCatalyst)
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            keys?.willLeave()
+        }
+    #endif
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         guard isBeingDismissed || presentingViewController == nil else { return }
@@ -306,7 +306,7 @@ final class SystemAlert: UIAlertController {
         }
         returnKeyboard()
         #if targetEnvironment(macCatalyst)
-            keys?.end(isExpectingReader: hasInterrupted)
+            keys?.handOver()
             keys = nil
         #endif
         NotificationCenter.default.post(name: Self.didDisappear, object: self)
