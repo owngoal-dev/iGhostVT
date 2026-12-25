@@ -152,7 +152,12 @@ final class SystemAlert: UIAlertController {
             case .keyboardEscape:
                 if modifiers.isEmpty { press(cancelAction) }
             default:
-                if modifiers == .command, key.charactersIgnoringModifiers == "." { press(cancelAction) }
+                // Command-Period arrives as Escape, without Command, except on a layout that needs Shift for a period.
+                if modifiers.isEmpty && key.charactersIgnoringModifiers == UIKeyCommand.inputEscape
+                    || modifiers.subtracting(.shift) == .command && key.characters == "."
+                {
+                    press(cancelAction)
+                }
             }
         }
     }
