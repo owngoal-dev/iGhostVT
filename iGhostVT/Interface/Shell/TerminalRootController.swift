@@ -168,6 +168,20 @@ final class TerminalRootController: UIViewController {
                 self?.panes.values.forEach { $0.isAwaitingClose = $0.tab === request }
             }
             .store(in: &cancellables)
+        // The alert comes up a moment after the question, and what is typed until then must not reach the terminal.
+        tabManager.$closeRequest.map { $0 != nil }
+            .combineLatest(tabManager.$clipboardRequests.map { !$0.isEmpty }) { $0 || $1 }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] isAsking in
+                guard !isAsking else {
+                    self?.focus.willBeCovered()
+                    return
+                }
+                // Its alert has not come up if the tab closed first.
+                DispatchQueue.main.async { self?.alertDidDisappear() }
+            }
+            .store(in: &cancellables)
         interface.$sidebar
             .dropFirst()
             .sink { [weak self] state in self?.sidebarDidChange(state) }
