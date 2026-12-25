@@ -101,7 +101,9 @@ final class SystemAlert: UIAlertController {
         guard presentingViewController == nil else {
             Self.waiting[self] = nil
             #if targetEnvironment(macCatalyst)
-                watchKeys(in: window)
+                if let scene = window.windowScene, let host = CatalystWindowChrome.hostWindow(for: scene) {
+                    keys = SystemAlertKeys(of: self, in: window, host: host)
+                }
             #endif
             return
         }
@@ -179,12 +181,13 @@ final class SystemAlert: UIAlertController {
                 }
                 .store(in: &windowChanges)
             center.publisher(for: Notification.Name("NSWindowWillBeginSheetNotification"), object: host)
-                // The window has it a turn later.
-                .receive(on: DispatchQueue.main)
-                .sink { [weak host] _ in
+                .sink { [weak self, weak host] _ in
+                    // The host has it as `attachedSheet` only once it has come up, and until then AppKit lets nobody in.
+                    let windows = CatalystWindowChrome.nsApplication?.value(forKey: "windows") as? [NSObject]
+                    let sheet = windows?.first { $0.value(forKey: "sheetParent") as? NSObject === host }
                     // Or the app could not be quit meanwhile, nor the Mac shut down.
-                    (host?.value(forKey: "attachedSheet") as? NSObject)?
-                        .setValue(false, forKey: "preventsApplicationTerminationWhenModal")
+                    sheet?.setValue(false, forKey: "preventsApplicationTerminationWhenModal")
+                    DispatchQueue.main.async { self?.keys?.didShow(sheet) }
                 }
                 .store(in: &windowChanges)
             center.publisher(for: UIScene.didDisconnectNotification, object: scene)
@@ -198,6 +201,8 @@ final class SystemAlert: UIAlertController {
 
         private func leaveUnanswered() {
             Self.waiting[self] = nil
+            keys?.discard()
+            keys = nil
             leave()
         }
     #endif
@@ -205,7 +210,7 @@ final class SystemAlert: UIAlertController {
     // MARK: - Keyboard
 
     /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.alertWillAppear`).
-    private weak var interrupted: UIView?
+    private(set) weak var interrupted: UIView?
 
     /// Where there is a focus system, as with a hardware keyboard on iOS 27, UIKit's own leaves the keyboard to whoever
     /// had it, and all that is typed would go on to the terminal behind.
@@ -215,6 +220,9 @@ final class SystemAlert: UIAlertController {
 
     override func viewWillAppear(_ animated: Bool) {
         interrupted = presentingViewController?.view.window?.firstResponderView
+        #if targetEnvironment(macCatalyst)
+            hasInterrupted = interrupted != nil
+        #endif
         super.viewWillAppear(animated)
         becomeFirstResponder()
     }
@@ -256,33 +264,18 @@ final class SystemAlert: UIAlertController {
     }
 
     #if targetEnvironment(macCatalyst)
-        private var keyMonitor: CatalystEventMonitor?
+        /// AppKit takes this one's keys: none of the above hears of them.
+        private var keys: SystemAlertKeys?
+        /// `interrupted` may be gone by the answer.
+        private var hasInterrupted = false
 
-        /// AppKit shows this one as a sheet of its own and takes its keys: none of the above hears of them.
-        private func watchKeys(in window: UIWindow) {
-            guard let scene = window.windowScene, let host = CatalystWindowChrome.hostWindow(for: scene) else { return }
-            keyMonitor = CatalystEventMonitor(.keyDown) { [weak self, weak host] event in
-                guard let self, let host else { return true }
-                let key = AlertKey(
-                    keyCode: event.value(forKey: "keyCode") as? Int ?? 0,
-                    modifiers: KeyChord.Modifiers(rawValue: event.value(forKey: "modifierFlags") as? Int ?? 0)
-                        .intersection(.all),
-                    isRepeat: event.value(forKey: "isARepeat") as? Bool ?? false,
-                    target: target(of: event, in: host)
-                )
-                if key == .pressesDefault {
-                    press(defaultAction)
-                }
-                return key == .passes
-            }
+        /// Answered, or on its way out.
+        var isLeaving: Bool {
+            hasAnswered || isBeingDismissed
         }
 
-        private func target(of event: NSObject, in host: NSObject) -> AlertKey.Target {
-            guard let window = event.value(forKey: "window") as? NSObject else { return .otherWindow }
-            if window.value(forKey: "sheetParent") as? NSObject === host {
-                return hasAnswered ? .windowBelow : .alert
-            }
-            return window === host ? .windowBelow : .otherWindow
+        func pressDefault() {
+            press(defaultAction)
         }
     #endif
 
@@ -305,7 +298,6 @@ final class SystemAlert: UIAlertController {
 
     private func leave() {
         #if targetEnvironment(macCatalyst)
-            keyMonitor = nil
             windowChanges = []
         #endif
         if !hasAnswered {
@@ -313,6 +305,10 @@ final class SystemAlert: UIAlertController {
             onDismissUnanswered?()
         }
         returnKeyboard()
+        #if targetEnvironment(macCatalyst)
+            keys?.end(isExpectingReader: hasInterrupted)
+            keys = nil
+        #endif
         NotificationCenter.default.post(name: Self.didDisappear, object: self)
     }
 }
