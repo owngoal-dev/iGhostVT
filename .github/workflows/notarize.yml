@@ -26,6 +26,10 @@ on:
       tag:
         description: The release to notarize (vX.Y.Z-N, or vX.Y.Z for one from before the build joined the tag)
         required: true
+      runner:
+        description: Runner label for the notarization
+        type: string
+        default: macos-15
 
 # One notarization per tag, never cancelled halfway through an upload.
 concurrency:
@@ -35,7 +39,10 @@ concurrency:
 jobs:
   notarize:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: macos-26
+    # The script needs only codesign, notarytool and stapler, and 1.7.5-470
+    # waited 50 minutes for a macos-26 machine that never came. A Release run
+    # brings no inputs, so the default is repeated here.
+    runs-on: ${{ github.event.inputs.runner || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: write
