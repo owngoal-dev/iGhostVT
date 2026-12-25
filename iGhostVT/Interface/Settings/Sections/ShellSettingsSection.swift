@@ -57,10 +57,10 @@ struct ShellPicker<MenuLabel: View, Content: View>: View {
     }
 
     private static func loadAvailable(_ apply: @escaping @MainActor ([String]) -> Void) {
-        XPCDaemonTransport.listShells { paths in
-            guard let paths else { return }
+        XPCDaemonTransport.listShells { shells in
+            guard let shells else { return }
             Task { @MainActor in
-                apply(paths)
+                apply(shells.paths)
             }
         }
     }

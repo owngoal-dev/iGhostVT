@@ -112,21 +112,58 @@ enum ShellLaunch {
     /// into a bootstrap namespace that cannot reach `com.apple.dnssd.service` (breaking DNS).
     static func plan(requestedShell: String?) -> Plan? {
         let user = sessionUser
+        return shell(requested: requestedShell, login: user?.shell).map { directShellPlan(shell: $0, user: user) }
+    }
 
-        if let requestedShell, !requestedShell.isEmpty {
-            guard requestedShell.hasPrefix("/"),
-                  let shell = locate(requestedShell)
-            else { return nil }
-            return directShellPlan(shell: shell, user: user)
+    /// An iPhone or iPad whose login shell was never set has `sh`, which shows the bootstrap's bash prompt as its bare
+    /// codes, `\h:\w \u$`. The Mac's own `sh` has a prompt it can read.
+    private static let passesOverSh: Bool = {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+            false
+        #else
+            true
+        #endif
+    }()
+
+    /// The one place that decides which shell starts. One that is asked for starts or nothing does. Without one it is
+    /// the login shell, or zsh, bash and `sh` in turn when there is none; `passesOverSh` prefers the first two to a login
+    /// shell that is a plain `sh`.
+    static func shell(
+        requested: String?,
+        login: String?,
+        passesOverSh: Bool = passesOverSh,
+        isExecutable: (String) -> Bool = RuntimeEnvironment.isExecutable,
+    ) -> String? {
+        if let requested, !requested.isEmpty {
+            guard requested.hasPrefix("/") else { return nil }
+            return [requested, RuntimeEnvironment.bootstrapPath(requested)].first(where: isExecutable)
         }
-
-        var shell = firstExecutable(fallbackShells)
-        if let passwdShell = user?.shell, RuntimeEnvironment.isExecutable(passwdShell) {
-            shell = passwdShell
+        let login = login.flatMap { isExecutable($0) ? $0 : nil }
+        if let login, !(passesOverSh && isPlainSh(login)) {
+            return login
         }
-        guard let shell else { return nil }
+        let others = fallbackShells.map(RuntimeEnvironment.bootstrapPath).filter(isExecutable)
+        return others.first { !isPlainSh($0) } ?? login ?? others.first
+    }
 
-        return directShellPlan(shell: shell, user: user)
+    private static func isPlainSh(_ path: String) -> Bool {
+        ["sh", "dash"].contains(URL(fileURLWithPath: path).lastPathComponent)
+    }
+
+    /// What starts when no shell is asked for, as the app spells it, without the bootstrap's prefix: the one of
+    /// `availableShellPaths` where it is among them, `/bin/zsh` for `/var/jb/usr/bin/zsh`.
+    static var automaticShellPath: String? {
+        guard let shell = shell(requested: nil, login: sessionUser?.shell) else { return nil }
+        let prefix = RuntimeEnvironment.bootstrapPath("")
+        return availableShellPaths.first { locate($0).map { isSameShell($0, shell) } == true }
+            ?? (shell.hasPrefix(prefix + "/") ? String(shell.dropFirst(prefix.count)) : shell)
+    }
+
+    /// By name too: `sh` can be a link to bash, and is another shell under that name.
+    private static func isSameShell(_ one: String, _ other: String) -> Bool {
+        URL(fileURLWithPath: one).lastPathComponent == URL(fileURLWithPath: other).lastPathComponent
+            && RuntimeEnvironment.canonicalPath(RuntimeEnvironment.resolve(one))
+            == RuntimeEnvironment.canonicalPath(RuntimeEnvironment.resolve(other))
     }
 
     private static func directShellPlan(shell: String, user: PasswdEntry?) -> Plan {
@@ -158,7 +195,7 @@ enum ShellLaunch {
     static func verbatimPlan(command: [String]) -> Plan {
         let user = sessionUser
         var environment = baseEnvironment(for: user)
-        if let shell = user?.shell, !shell.isEmpty {
+        if let shell = shell(requested: nil, login: user?.shell) {
             environment["SHELL"] = shell
         }
         return Plan(
@@ -187,10 +224,6 @@ enum ShellLaunch {
         var resolved = command
         resolved[0] = RuntimeEnvironment.resolve(executable)
         return resolved
-    }
-
-    private static func firstExecutable(_ candidates: [String]) -> String? {
-        candidates.map(RuntimeEnvironment.bootstrapPath).first(where: RuntimeEnvironment.isExecutable)
     }
 
     private static func locate(_ shell: String) -> String? {

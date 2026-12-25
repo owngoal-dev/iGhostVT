@@ -133,6 +133,7 @@
 				Backend/MCP/MCPServerControl.swift,
 				Backend/Presentation/MCPServerModel.swift,
 				"Backend/Presentation/PromptAlerts+Installation.swift",
+				Backend/Presentation/Rules/ShellChoices.swift,
 				"Backend/Presentation/TerminalStatusContent+Helper.swift",
 				"Backend/Session/TabManager+LaunchAgent.swift",
 				Backend/Shortcuts/iGhostVTShortcuts.swift,
@@ -155,6 +156,9 @@
 				Interface/Settings/MCPServerViews.swift,
 				Interface/Settings/Remote/RemotePairingCodeView.swift,
 				Interface/Settings/Sections/ShellSettingsSection.swift,
+				"Interface/Welcome/EditionText+Welcome.swift",
+				Interface/Welcome/WelcomeShellController.swift,
+				Interface/Welcome/WelcomeShells.swift,
 				Resources/Info.plist,
 				Resources/InfoPlist.xcstrings,
 			);

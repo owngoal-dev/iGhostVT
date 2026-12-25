@@ -16,3 +16,19 @@ class TextSizedButton: UIButton {
         }
     }
 }
+
+extension TextSizedButton {
+    /// The one main button of a page, as wide as its column.
+    static func proceed(_ title: String, action: @escaping () -> Void) -> TextSizedButton {
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = title
+        configuration.buttonSize = .large
+        configuration.cornerStyle = .capsule
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = DS.font(.controlEmphasis)
+            return attributes
+        }
+        return TextSizedButton(configuration: configuration, primaryAction: UIAction { _ in action() })
+    }
+}
