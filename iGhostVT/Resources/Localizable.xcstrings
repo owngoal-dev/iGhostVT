@@ -48698,86 +48698,86 @@
         }
       }
     },
-    "zsh and bash are easier to work in. Install one with your package manager, then choose it in Settings, under Advanced." : {
+    "zsh and bash are easier to work in. You can install either with your package manager." : {
       "comment" : "On “Choose a Shell” when there is only sh; iGhostVT only",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "العمل في zsh وbash أسهل. ثبّت إحداهما عبر مدير الحزم، ثم اخترها في «الإعدادات» ضمن «متقدم»."
+            "value" : "العمل في zsh وbash أسهل. يمكنك تثبيت أي منهما عبر مدير الحزم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit zsh und bash arbeitet es sich leichter. Installiere eine davon mit deinem Paketmanager und wähle sie dann in den Einstellungen unter „Erweitert“."
+            "value" : "Mit zsh und bash arbeitet es sich leichter. Du kannst beide mit deinem Paketmanager installieren."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh and bash are easier to work in. Install one with your package manager, then choose it in Settings, under Advanced."
+            "value" : "zsh and bash are easier to work in. You can install either with your package manager."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con zsh y bash se trabaja mejor. Instala uno con tu gestor de paquetes y elígelo después en Ajustes, en Avanzado."
+            "value" : "Con zsh y bash se trabaja mejor. Puedes instalar cualquiera de los dos con tu gestor de paquetes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh et bash sont plus agréables à utiliser. Installez l’un des deux avec votre gestionnaire de paquets, puis choisissez-le dans les Réglages, sous Avancé."
+            "value" : "zsh et bash sont plus agréables à utiliser. Vous pouvez installer l’un ou l’autre avec votre gestionnaire de paquets."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con zsh e bash si lavora meglio. Installane una con il gestore di pacchetti, poi sceglila in Impostazioni, sotto Avanzate."
+            "value" : "Con zsh e bash si lavora meglio. Puoi installare l’una o l’altra con il gestore di pacchetti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zshやbashのほうが使いやすくなっています。パッケージマネージャでインストールしてから、設定の「詳細設定」で選択してください。"
+            "value" : "zshやbashのほうが使いやすくなっています。どちらもパッケージマネージャでインストールできます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh와 bash가 더 편리합니다. 패키지 관리자로 설치한 다음 설정의 고급에서 선택하십시오."
+            "value" : "zsh와 bash가 더 편리합니다. 둘 다 패키지 관리자로 설치할 수 있습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "É mais fácil trabalhar no zsh e no bash. Instale um deles com o gerenciador de pacotes e escolha-o nos Ajustes, em Avançado."
+            "value" : "É mais fácil trabalhar no zsh e no bash. Você pode instalar qualquer um deles com o gerenciador de pacotes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В zsh и bash работать удобнее. Установите одну из них через менеджер пакетов и выберите ее в настройках, в разделе «Дополнительно»."
+            "value" : "В zsh и bash работать удобнее. Любую из них можно установить через менеджер пакетов."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh và bash dễ dùng hơn. Hãy cài một trong hai bằng trình quản lý gói, rồi chọn trong Cài đặt, mục Nâng cao."
+            "value" : "zsh và bash dễ dùng hơn. Bạn có thể cài một trong hai bằng trình quản lý gói."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh 和 bash 更便于使用。可先通过包管理器安装，再到“设置”的“高级”中选择。"
+            "value" : "zsh 和 bash 更便于使用，可通过包管理器安装。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zsh 和 bash 更便於使用。可先透過套件管理器安裝，再到「設定」的「進階」中選擇。"
+            "value" : "zsh 和 bash 更便於使用，可透過套件管理器安裝。"
           }
         }
       }

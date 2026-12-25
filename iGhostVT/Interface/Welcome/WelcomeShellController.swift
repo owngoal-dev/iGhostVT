@@ -8,6 +8,7 @@ import UIKit
 /// The second page, on a device with shells of its own: which one new terminals start with.
 final class WelcomeShellController: WelcomePageController {
     private let shells: WelcomeShells
+    private let message = StyledLabel(.body, color: .secondaryLabel)
     /// Holds its place while the helper has yet to answer. Nothing is below it.
     private let slot = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -20,12 +21,10 @@ final class WelcomeShellController: WelcomePageController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        addHeading(
-            String(localized: "Choose a Shell"),
-            message: String(localized: """
-            New terminals on this device start with it. You can change it later in Settings, under Advanced.
-            """)
-        )
+        message.text = String(localized: """
+        New terminals on this device start with it. You can change it later in Settings, under Advanced.
+        """)
+        addHeading(String(localized: "Choose a Shell"), message: message)
         column.addArrangedSubview(slot)
         slot.addSubview(spinner)
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -42,13 +41,25 @@ final class WelcomeShellController: WelcomePageController {
     }
 
     private func show(_ answer: WelcomeShells.Answer?) {
-        guard let answer else { return spinner.startAnimating() }
-        let content = switch answer {
-        case let .shells(choices): list(choices)
-        case .unknown: note(String(localized: """
-            The shells on this device could not be read. You can choose one later in Settings, under Advanced.
-            """))
+        switch answer {
+        case nil: spinner.startAnimating()
+        case let .shells(choices): fill(with: list(choices))
+        case .unknown: showUnknown()
         }
+    }
+
+    /// In place of the message, which is about the choice that is missing here.
+    private func showUnknown() {
+        message.text = String(localized: """
+        The shells on this device could not be read. You can choose one later in Settings, under Advanced.
+        """)
+        guard spinner.isAnimating else { return }
+        spinner.stopAnimating()
+        message.alpha = 0
+        DS.animate(.smooth) { self.message.alpha = 1 }
+    }
+
+    private func fill(with content: UIView) {
         content.translatesAutoresizingMaskIntoConstraints = false
         slot.addSubview(content)
         NSLayoutConstraint.activate([
@@ -83,10 +94,10 @@ final class WelcomeShellController: WelcomePageController {
         list.axis = .vertical
         list.spacing = DS.Padding.m
         if choices.hasOnlyBasicShells {
-            list.addArrangedSubview(note(String(localized: """
-            zsh and bash are easier to work in. Install one with your package manager, then choose it in Settings, under \
-            Advanced.
-            """)))
+            let note = StyledLabel(.detail, color: .secondaryLabel)
+            note.text = String(localized: "zsh and bash are easier to work in. You can install either with your package manager.")
+            note.numberOfLines = 0
+            list.addArrangedSubview(note)
         }
         return list
     }
@@ -96,12 +107,5 @@ final class WelcomeShellController: WelcomePageController {
         for (other, row) in rows {
             row.isSelected = other == path
         }
-    }
-
-    private func note(_ text: String) -> UIView {
-        let label = StyledLabel(.detail, color: .secondaryLabel)
-        label.text = text
-        label.numberOfLines = 0
-        return label
     }
 }

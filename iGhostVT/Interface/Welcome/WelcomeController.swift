@@ -7,7 +7,8 @@ import UIKit
 
 /// The welcome of a first launch, in a sheet: what the app does, the default shell where there are shells, the license.
 final class WelcomeController: UINavigationController {
-    private static let sheetSize = CGSize(width: 520, height: 620)
+    /// High enough for the first page in every language. On its side an iPad may give less.
+    private static let sheetSize = CGSize(width: 520, height: 680)
     private let onClose: () -> Void
     #if !GHOST_REMOTE
         private let shells = WelcomeShells()

@@ -52,8 +52,10 @@ final class WelcomeCardRow: UIControl {
         titleLabel.text = title
         let labels = [titleLabel] + details.map { detail in
             let label = StyledLabel(.detail, color: .secondaryLabel)
+            // The codes of a prompt, “\h:\w”, stay on one line.
+            let text = detail.replacingOccurrences(of: ":\\", with: ":\u{2060}\\")
             // A path reads from the left in Arabic too, its first slash included.
-            label.text = detail.hasPrefix("/") ? "\u{200E}" + detail : detail
+            label.text = text.hasPrefix("/") ? "\u{200E}" + text : text
             return label
         }
         for label in labels {

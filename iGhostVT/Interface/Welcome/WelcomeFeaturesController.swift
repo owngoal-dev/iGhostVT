@@ -8,6 +8,11 @@ import UIKit
 /// The first page: the app's icon and name, and what it does.
 final class WelcomeFeaturesController: WelcomePageController {
     private static let iconSize: CGFloat = 64
+    /// A page lower than this, but at least so wide, has the icon beside the title: an iPhone or a small iPad on its side.
+    private static let lowHeight: CGFloat = 660
+    private static let wideWidth: CGFloat = 500
+    /// The icon and the title.
+    private let heading = UIStackView()
     /// What comes in one after the other as the sheet comes up.
     private var arriving: [UIView] = []
 
@@ -24,8 +29,6 @@ final class WelcomeFeaturesController: WelcomePageController {
         icon.layer.cornerCurve = .continuous
         icon.widthAnchor.constraint(equalToConstant: Self.iconSize).isActive = true
         icon.heightAnchor.constraint(equalToConstant: Self.iconSize).isActive = true
-        // Leading, where the text begins, whichever side that is.
-        let iconRow = UIStackView(arrangedSubviews: [icon, UIView()])
         let title = WelcomeTitleView(EditionText.welcome)
         let subtitle = StyledLabel(.body, color: .secondaryLabel)
         subtitle.text = EditionText.welcomeSubtitle
@@ -35,16 +38,30 @@ final class WelcomeFeaturesController: WelcomePageController {
         rule.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
         let rows = EditionText.welcomeFeatures.map(WelcomeItemView.init)
 
-        arriving = [iconRow, title, subtitle, rule] + rows
-        arriving.forEach(column.addArrangedSubview)
-        column.setCustomSpacing(DS.Padding.xl, after: iconRow)
-        column.setCustomSpacing(DS.Padding.s, after: title)
+        heading.addArrangedSubview(icon)
+        heading.addArrangedSubview(title)
+        arrangeHeading(isBeside: false)
+        ([heading, subtitle, rule] + rows).forEach(column.addArrangedSubview)
+        column.setCustomSpacing(DS.Padding.s, after: heading)
         column.setCustomSpacing(DS.Padding.xl, after: subtitle)
         column.setCustomSpacing(DS.Padding.xl, after: rule)
+        arriving = [icon, title, subtitle, rule] + rows
         for view in arriving {
             view.alpha = 0
             view.transform = CGAffineTransform(translationX: 0, y: DS.Padding.m)
         }
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let isLow = view.bounds.height < Self.lowHeight && view.bounds.width >= Self.wideWidth
+        arrangeHeading(isBeside: isLow && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+    }
+
+    private func arrangeHeading(isBeside: Bool) {
+        heading.axis = isBeside ? .horizontal : .vertical
+        heading.alignment = isBeside ? .center : .leading
+        heading.spacing = isBeside ? DS.Padding.l : DS.Padding.xl
     }
 
     override func viewWillAppear(_ animated: Bool) {

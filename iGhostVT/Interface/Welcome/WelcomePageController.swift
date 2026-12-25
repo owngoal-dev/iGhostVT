@@ -98,7 +98,7 @@ class WelcomePageController: UIViewController {
 
     // MARK: - Heading
 
-    func addHeading(_ title: String, message: String? = nil) {
+    func addHeading(_ title: String, message: UILabel? = nil) {
         let heading = StyledLabel(.heroTitle)
         heading.text = title
         heading.numberOfLines = 0
@@ -108,11 +108,9 @@ class WelcomePageController: UIViewController {
             return column.setCustomSpacing(DS.Padding.xl, after: heading)
         }
         column.setCustomSpacing(DS.Padding.s, after: heading)
-        let text = StyledLabel(.body, color: .secondaryLabel)
-        text.text = message
-        text.numberOfLines = 0
-        column.addArrangedSubview(text)
-        column.setCustomSpacing(DS.Padding.xl, after: text)
+        message.numberOfLines = 0
+        column.addArrangedSubview(message)
+        column.setCustomSpacing(DS.Padding.xl, after: message)
     }
 
     // MARK: - Keyboard
