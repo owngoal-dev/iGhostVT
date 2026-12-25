@@ -281,7 +281,41 @@ func runClipboardCases() async {
     }
 }
 
+@MainActor
+func runEarlyTypingCases() async {
+    print("session-store: typed before the tab has its session")
+    do {
+        let tab = RemoteTab()
+        tab.store.session.send("l")
+        await tab.waitForTransports(1)
+        tab.store.session.send("s")
+        check(tab.transports[0].sent.isEmpty, "nothing is sent ahead of the session")
+        tab.transports[0].report(.connected)
+        tab.store.session.send("\r")
+        _ = await tab.waitForStatus(.connected)
+        check(tab.transports[0].sent.joined() == "ls\r", "all of it arrives, in order and once")
+        tab.transports[0].report(.interrupted(reason: "lost"))
+        tab.store.session.send("x")
+        await tab.waitForTransports(2)
+        tab.transports[1].report(.connected)
+        _ = await tab.waitForStatus(.connected)
+        check(tab.transports[1].sent.isEmpty, "what is typed over a lost connection is not kept")
+    }
+    for refusal in [TerminalTransportState.heldElsewhere(holder: "another device"), .disconnected(reason: "failed")] {
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        tab.store.session.send("x")
+        tab.transports[0].report(refusal)
+        tab.store.takeOver()
+        await tab.waitForTransports(2)
+        tab.transports[1].report(.connected)
+        _ = await tab.waitForStatus(.connected)
+        check(tab.transports[1].sent.isEmpty, "nor is it once the session was refused, \(refusal)")
+    }
+}
+
 Task { @MainActor in
+    await runEarlyTypingCases()
     await runOutputCases()
     await runClipboardCases()
     await runReplacedTransportCases()
