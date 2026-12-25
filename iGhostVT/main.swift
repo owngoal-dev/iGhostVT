@@ -8,6 +8,7 @@ import UIKit
 #if targetEnvironment(macCatalyst)
     // Before any scene exists: it hooks the scene's window creation.
     CatalystWindowChrome.install()
+    CatalystWindowChrome.letAppQuitUnderPages()
     // Before AppKit draws anything in the accent; see `CatalystAccentColor`.
     CatalystAccentColor.install()
     LaunchRequest.install()
