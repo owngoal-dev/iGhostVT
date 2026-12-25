@@ -477,6 +477,18 @@ final class TabManager: ObservableObject {
         return adopt(tab, at: besideActiveTab ? indexAfterActiveTab : nil)
     }
 
+    /// A new shell right after `tab`, on its device and in its directory. Nothing else of the tab comes along.
+    @discardableResult
+    func duplicate(_ tab: TerminalTab) -> TerminalTab? {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return nil }
+        let duplicate = makeTab(
+            inheritDirectoryFrom: tab.sessionID,
+            startDirectory: tab.currentDirectory?.path,
+            remoteHostID: tab.remoteHostID,
+        )
+        return adopt(duplicate, at: index + 1)
+    }
+
     private func makeTab(besideRemote tab: TerminalTab, onHostID hostID: String) -> TerminalTab {
         makeTab(
             inheritDirectoryFrom: tab.remoteSessionID,

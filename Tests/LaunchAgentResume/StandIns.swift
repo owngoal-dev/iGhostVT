@@ -89,30 +89,37 @@ final class TerminalTab: Identifiable {
     }
 
     let id = UUID()
-    let daemonSessionID: UInt64?
+    let sessionID: UInt64?
     let remoteHostID: String?
+    let inheritsDirectoryFrom: UInt64?
+    let startDirectory: String?
     let store = Store(), terminal = Terminal(), attributes = Attributes()
     var onSessionExit: (() -> Void)?
-    var remoteSessionID: UInt64?
     var currentDirectory: Directory?
     var hasRunningProgram = false
-
-    var sessionID: UInt64? {
-        daemonSessionID
-    }
 
     var isRemote: Bool {
         remoteHostID != nil
     }
 
+    var daemonSessionID: UInt64? {
+        isRemote ? nil : sessionID
+    }
+
+    var remoteSessionID: UInt64? {
+        isRemote ? sessionID : nil
+    }
+
     init(
         resumeDaemonSessionID: UInt64?,
         closesIfSessionIsGone _: Bool,
-        inheritDirectoryFrom _: UInt64?,
-        startDirectory _: String?,
+        inheritDirectoryFrom: UInt64?,
+        startDirectory: String?,
         remoteHostID: String?,
     ) {
-        daemonSessionID = resumeDaemonSessionID
+        sessionID = resumeDaemonSessionID
+        inheritsDirectoryFrom = inheritDirectoryFrom
+        self.startDirectory = startDirectory
         self.remoteHostID = remoteHostID
     }
 
