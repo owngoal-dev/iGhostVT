@@ -28,7 +28,7 @@ import UIKit
             [textField.makeCell()],
             [nicknameField.makeCell(), pictureSwitch, deletePicture],
         ]
-        private lazy var saveButton = UIBarButtonItem(
+        private lazy var saveButton = AccentBarButtonItem(
             title: isNew ? String(localized: "Add") : String(localized: "Save"),
             primaryAction: UIAction { [weak self] _ in self?.save() },
         )
@@ -64,9 +64,13 @@ import UIKit
                 title: String(localized: "Cancel"),
                 primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) },
             )
-            saveButton.style = .done
+            // Bold; since iOS 26 it would be a filled button.
+            if #unavailable(iOS 26.0) {
+                saveButton.style = .done
+            }
             navigationItem.rightBarButtonItem = saveButton
             tableView.keyboardDismissMode = .interactive
+            tableView.sectionHeaderTopPadding = 0
 
             nicknameField.placeholder = Self.placeholder
             textField.addAction(UIAction { [weak self] _ in self?.showText() }, for: .editingChanged)
@@ -152,8 +156,12 @@ import UIKit
             cells[indexPath.section][indexPath.row]
         }
 
-        override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
-            section == 0 ? String(localized: "Sends") : String(localized: "Nickname")
+        override func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+            KeyBarCaptionView(
+                section == 0 ? String(localized: "Sends") : String(localized: "Nickname"),
+                isHeader: true,
+                hasSystemSize: true,
+            )
         }
 
         override func tableView(_: UITableView, viewForFooterInSection section: Int) -> UIView? {

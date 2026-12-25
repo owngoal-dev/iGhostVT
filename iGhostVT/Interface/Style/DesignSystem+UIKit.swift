@@ -46,6 +46,16 @@ extension DS {
     }
 }
 
+extension UIColor {
+    /// `share` of the opacity it has: `withAlphaComponent` would replace it, and `.secondaryLabel` is translucent itself.
+    func faded(to share: CGFloat) -> UIColor {
+        UIColor { traits in
+            let color = self.resolvedColor(with: traits)
+            return color.withAlphaComponent(color.cgColor.alpha * share)
+        }
+    }
+}
+
 private extension DS.TextRole {
     var style: UIFont.TextStyle {
         switch self {

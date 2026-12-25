@@ -182,6 +182,6 @@ private final class SetupStepView: UIView {
             attributes.font = DS.font(.controlEmphasis)
             return attributes
         }
-        return UIButton(configuration: configuration, primaryAction: UIAction { _ in action() })
+        return TextSizedButton(configuration: configuration, primaryAction: UIAction { _ in action() })
     }
 }

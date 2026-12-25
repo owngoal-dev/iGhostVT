@@ -281,16 +281,21 @@ import UIKit
         }
     }
 
-    /// The text over or under a section, in the settings pages' own sizes.
+    /// The text over or under a section, in the settings pages' own sizes or, as in a form, the system's.
     final class KeyBarCaptionView: UITableViewHeaderFooterView {
-        init(_ text: String, isHeader: Bool) {
+        init(_ text: String, isHeader: Bool, hasSystemSize: Bool = false) {
             super.init(reuseIdentifier: nil)
             configurationUpdateHandler = { view, state in
                 var content: UIListContentConfiguration = isHeader ? .groupedHeader() : .groupedFooter()
                 content = content.updated(for: state)
                 content.text = text
-                content.textProperties.font = DS.font(isHeader ? .caption : .detail)
-                content.textProperties.transform = .none
+                if !hasSystemSize {
+                    content.textProperties.font = DS.font(isHeader ? .caption : .detail)
+                    content.textProperties.transform = .none
+                } else if #available(iOS 26.0, *) {
+                    // The system's own is bold.
+                    content.textProperties.font = DS.font(.body)
+                }
                 view.contentConfiguration = content
             }
         }

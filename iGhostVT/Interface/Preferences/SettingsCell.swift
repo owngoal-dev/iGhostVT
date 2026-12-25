@@ -150,6 +150,8 @@ class SettingsCell: UITableViewCell {
         if isStacked {
             texts.addArrangedSubview(valueLabel)
         } else {
+            // `texts` is inside `row`, and a stack view leaves a view that is anywhere inside it where it is.
+            valueLabel.removeFromSuperview()
             row.insertArrangedSubview(valueLabel, at: 1)
             row.setCustomSpacing(control == nil ? UIStackView.spacingUseDefault : DS.Padding.s, after: valueLabel)
         }
@@ -163,7 +165,8 @@ class SettingsCell: UITableViewCell {
         if let control {
             if isStacked, movesControl, !texts.isHidden {
                 texts.addArrangedSubview(control)
-            } else {
+            } else if control.superview !== row {
+                control.removeFromSuperview()
                 row.addArrangedSubview(control)
             }
         }
@@ -290,7 +293,7 @@ final class SettingsMenuCell: SettingsCell {
 
     /// `label`: what VoiceOver calls the button, where the title alone says too little.
     init(_ title: String.LocalizationValue, label: String.LocalizationValue? = nil) {
-        let button = UIButton(configuration: .plain())
+        let button = TextSizedButton(configuration: .plain())
         self.button = button
         super.init(title: String(localized: title), control: button, movesControl: true)
         isAccessibilityElement = false

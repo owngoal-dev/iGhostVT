@@ -71,6 +71,7 @@ private final class ConfigurationEditorCell: UITableViewCell, UITextViewDelegate
         selectionStyle = .none
         textView.text = GhosttyAppConfiguration
             .straighteningPunctuation(GhosttyAppConfiguration.customConfiguration)
+        textView.font = DS.font(.code)
         textView.backgroundColor = .clear
         textView.isScrollEnabled = false
         textView.autocapitalizationType = .none
@@ -122,11 +123,10 @@ private final class ConfigurationEditorCell: UITableViewCell, UITextViewDelegate
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func updateConfiguration(using state: UICellConfigurationState) {
-        super.updateConfiguration(using: state)
-        let font = DS.font(.code)
-        if textView.font != font {
-            textView.font = font
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            textView.font = DS.font(.code)
         }
     }
 
@@ -180,7 +180,7 @@ private final class ConfigurationFileCell: UITableViewCell {
         }
     }
 
-    private let countLabel = StyledLabel(.caption, color: .secondaryLabel.withAlphaComponent(0.7))
+    private let countLabel = StyledLabel(.caption, color: .secondaryLabel.faded(to: 0.7))
     private let numbers = UILabel()
     private let code = UITextView()
     private lazy var codeWidth = code.widthAnchor.constraint(equalToConstant: 0)
@@ -235,7 +235,7 @@ private final class ConfigurationFileCell: UITableViewCell {
             attributes.font = DS.font(.captionEmphasis)
             return attributes
         }
-        let copy = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
+        let copy = TextSizedButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             copyToPasteboard(contents)
             CopiedIndicator.present(in: window)
@@ -323,7 +323,7 @@ private final class ConfigurationFileCell: UITableViewCell {
         }
         numbers.attributedText = NSAttributedString(
             string: lines.indices.map { String($0 + 1) }.joined(separator: "\n"),
-            attributes: attributes(.secondaryLabel.withAlphaComponent(0.5), .right)
+            attributes: attributes(.secondaryLabel.faded(to: 0.5), .right)
         )
         let text = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
