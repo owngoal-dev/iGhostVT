@@ -73,6 +73,8 @@ final class TerminalTab: Identifiable {
         func reconnectNowIfWaiting() {}
         func armForegroundTakeover() {}
         func takeOver() {}
+        func noteClipboardRead() {}
+        func deliverClipboardAnswers(until _: Date) {}
     }
 
     @MainActor
