@@ -22,7 +22,8 @@ Ghostty-powered terminal for iOS 15+ custom firmware (roothide & rootless) and m
 - **UI & Platform Judgment Calls**:
   - Never open a throwaway Mac tab at launch and close it for an incoming Apple event/URL: killing zsh mid-history-read leaves `$HISTFILE.LOCK` and stalls the next shell 10 s (use `LaunchRequest`).
   - Keep MCP Settings switch labeled `"MCP Server"` and do not name third-party client apps in its footer.
-  - Ghost Remote ships only as an ad-hoc `.ipa` (never App Store) because pairing uses private CoreCrypto SPAKE2+.
+  - Ghost Remote only connects to other devices and has no terminal of its own. Leave code it has no use for out of its target: whole files by membership first, `#if !GHOST_REMOTE` for the rest. `AppEdition` is for what differs at run time, `EditionText` (one file per app) for texts that name iGhostVT.
+  - Ghost Remote pairs with this project's own SPAKE2+ on public API only (`GhostRemote/PairingSPAKE2Plus.swift`, `Shared/P256`), byte-compatible with the system corecrypto that iGhostVT and its helpers use. Never change one side alone.
   - Do not attempt to pre-grant macOS Local Network permission in `mac-install.sh` (no TCC/MDM exists for LaunchAgents).
   - Do not read hinge/fold reserved regions; trust physical iPhone Duo hardware over 27.1 Simulator status-bar occlusion geometry.
   - App shell pickers must query the daemon's fixed candidate list via `RuntimeEnvironment` (unprefixed paths); never enumerate binary dirs or persist resolved install roots. Never apply `symredirect` to only one side of the app/daemon physical-path boundary.
