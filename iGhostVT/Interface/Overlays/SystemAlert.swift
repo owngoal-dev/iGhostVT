@@ -5,7 +5,7 @@
 
 import UIKit
 
-/// One system alert, over whatever its window shows. A window has one at a time.
+/// One system alert, over whatever its window shows. A window has one at a time, and it has the keyboard to itself.
 final class SystemAlert: UIAlertController {
     /// Posted once it is off screen and what was answered has run.
     static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
@@ -14,6 +14,8 @@ final class SystemAlert: UIAlertController {
     /// place. The cancel button's action unless set.
     var onDismissUnanswered: (() -> Void)?
 
+    private var defaultAction: AlertAction?
+    private var cancelAction: AlertAction?
     private var hasAnswered = false
     private var refusals = 0
 
@@ -27,14 +29,16 @@ final class SystemAlert: UIAlertController {
 
     convenience init(verbatim title: String, message: String = "", actions: [AlertAction]) {
         self.init(title: title, message: message, preferredStyle: .alert)
-        onDismissUnanswered = actions.first { $0.role == .cancel }?.handler
+        defaultAction = actions.defaultAction
+        cancelAction = actions.first { $0.role == .cancel }
+        onDismissUnanswered = cancelAction?.handler
         for action in actions {
             let button = UIAlertAction(title: action.title, style: action.role.style) { [weak self] _ in
                 self?.hasAnswered = true
                 action.handler()
             }
             addAction(button)
-            if action.id == actions.defaultAction?.id {
+            if action.id == defaultAction?.id {
                 preferredAction = button
             }
         }
@@ -114,6 +118,55 @@ final class SystemAlert: UIAlertController {
         }
     }
 
+    // MARK: - Keyboard
+
+    /// Who had the keyboard. A terminal lets go of it before this is presented (`FocusCoordinator.alertWillAppear`).
+    private weak var interrupted: UIView?
+
+    /// Where there is a focus system, as with a hardware keyboard on iOS 27, UIKit's own leaves the keyboard to whoever
+    /// had it, and all that is typed would go on to the terminal behind.
+    override var canBecomeFirstResponder: Bool {
+        true
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        interrupted = presentingViewController?.view.window?.firstResponderView
+        super.viewWillAppear(animated)
+        becomeFirstResponder()
+    }
+
+    /// UIKit's own has none for Return where there is a focus system.
+    override var keyCommands: [UIKeyCommand]? {
+        let commands = [
+            UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(pressDefault)),
+            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(pressCancel)),
+            UIKeyCommand(input: ".", modifierFlags: .command, action: #selector(pressCancel)),
+        ]
+        commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
+        return commands
+    }
+
+    @objc private func pressDefault() {
+        press(defaultAction)
+    }
+
+    @objc private func pressCancel() {
+        press(cancelAction)
+    }
+
+    private func press(_ action: AlertAction?) {
+        guard let action, !hasAnswered, !isBeingDismissed else { return }
+        close(then: action.handler)
+    }
+
+    /// Unless the answer gave it to somebody, or another alert is up.
+    private func returnKeyboard() {
+        guard let interrupted, let window = interrupted.window, window.firstResponderView == nil,
+              !Self.isShowing(in: window)
+        else { return }
+        interrupted.becomeFirstResponder()
+    }
+
     // MARK: - Leaving
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -128,6 +181,7 @@ final class SystemAlert: UIAlertController {
             hasAnswered = true
             onDismissUnanswered?()
         }
+        returnKeyboard()
         NotificationCenter.default.post(name: Self.didDisappear, object: self)
     }
 }
