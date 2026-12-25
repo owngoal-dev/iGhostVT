@@ -358,8 +358,14 @@ final class TerminalSessionStore: ObservableObject {
                 break
             }
             // Replay latest viewport on the transport queue before hopping to main so a stale main-actor size cannot win.
-            if case .state(.connected) = event {
+            switch event {
+            case .state(.connected):
                 relay?.resendLatestViewport()
+                relay?.endHoldingInput(sendsInput: true)
+            case .state(.heldElsewhere), .state(.disconnected):
+                relay?.endHoldingInput(sendsInput: false)
+            default:
+                break
             }
             // Release hop claim so post-state output schedules a fresh main-actor notification after `handle(event)`.
             if case .state = event {
@@ -397,6 +403,7 @@ final class TerminalSessionStore: ObservableObject {
         TransferKeepAwake.update(self, isTransferring: false)
         relay.transport?.disconnect()
         relay.transport = nil
+        relay.endHoldingInput(sendsInput: false)
         status = .idle
     }
 
@@ -774,13 +781,16 @@ final class TerminalSessionStore: ObservableObject {
 }
 
 /// Thread-safe transport indirection and latest-viewport cache across reconnects.
-/// Calls `TerminalTransport.updateViewport` while holding `lock` (must neither block nor re-enter).
+/// Calls `TerminalTransport.updateViewport` and `send` while holding `lock` (must neither block nor re-enter).
 private final class TransportRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var _transport: TerminalTransport?
     private var _latestViewport: (columns: Int, rows: Int)?
     private var _onFirstViewport: (@Sendable () -> Void)?
     private var _isReceivingPaused = false
+    /// What was typed before the tab first had its session. Nil from then on: over a lost connection a Return typed blind
+    /// would run much later.
+    private var heldInput: [Data]? = []
 
     var onFirstViewport: (@Sendable () -> Void)? {
         get { lock.lock(); defer { lock.unlock() }; return _onFirstViewport }
@@ -819,7 +829,23 @@ private final class TransportRelay: @unchecked Sendable {
     }
 
     func send(_ data: Data) {
-        transport?.send(data)
+        lock.lock()
+        defer { lock.unlock() }
+        if heldInput != nil {
+            heldInput?.append(data)
+        } else {
+            _transport?.send(data)
+        }
+    }
+
+    /// The transport has its session, or was refused one and `sendsInput` is false.
+    func endHoldingInput(sendsInput: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if sendsInput {
+            heldInput?.forEach { _transport?.send($0) }
+        }
+        heldInput = nil
     }
 
     func setReceivingPaused(_ paused: Bool) {

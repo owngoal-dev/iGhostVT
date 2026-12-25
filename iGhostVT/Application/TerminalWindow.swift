@@ -318,15 +318,25 @@ final class TerminalWindow: UIWindow, AppCommandResponder {
 
     func showNextTab(_: Any?) {
         tabManager.activateAdjacentTab(offset: 1)
+        handKeyboardOver()
     }
 
     func showPreviousTab(_: Any?) {
         tabManager.activateAdjacentTab(offset: -1)
+        handKeyboardOver()
     }
 
     func selectTab(_ sender: Any?) {
         guard let index = Self.tabIndex(of: sender), let tab = tab(atCommandIndex: index) else { return }
         tabManager.activeTabID = tab.id
+        handKeyboardOver()
+    }
+
+    /// The Mac's `RootView` does so a turn later, and a key typed right behind the command would go to the tab before.
+    private func handKeyboardOver() {
+        #if targetEnvironment(macCatalyst)
+            _ = interface.focusActiveTerminal?()
+        #endif
     }
 
     func toggleTabLock(_: Any?) {
