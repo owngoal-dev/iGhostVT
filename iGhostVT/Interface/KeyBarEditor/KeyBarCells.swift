@@ -50,7 +50,7 @@ import UIKit
         private let glyph = KeyGlyphView(.row)
         private let names = KeyBarNames()
         private let note = StyledLabel(.detail, color: .secondaryLabel)
-        private let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+        private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward"))
         private var onChange: (() -> Void)?
 
         override init(style: CellStyle, reuseIdentifier: String?) {

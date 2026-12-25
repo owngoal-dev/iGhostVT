@@ -52,12 +52,10 @@ func overviewGridTests() {
     check(layout(rows: 3, scrolled: -30).newTabTop, few.newTabTop + 30, "it moves with a list pulled past its top")
 
     let many = layout(rows: 30)
-    let pinned = many.listBottom - 12 - 42
-    check(many.newTabTop, pinned, "with too many rows New Tab waits at the bottom")
-    check(layout(rows: 30, scrolled: 700).newTabTop, pinned, "and stays there while they scroll")
+    check(many.newTabTop, 56 + 12 + 30 * 52, "it covers none of too many rows")
+    check(layout(rows: 30, scrolled: 700).newTabTop, many.newTabTop - 700, "and scrolls with them")
     let end = 11 + 30 * 52 + many.listFooterHeight + many.listBottomInset - (many.listBottom - many.listTop)
-    check(layout(rows: 30, scrolled: end).newTabTop, pinned, "at the end of the list it sits right after the last row")
-    check(layout(rows: 30, scrolled: end + 20).newTabTop, pinned - 20, "and follows it past the end")
+    check(layout(rows: 30, scrolled: end).newTabTop + 42 + 12, many.listBottom, "the end of the list shows all of it")
 
     print("sidebar-layout: under the last row")
     check(many.listFooterHeight, 1 + 42 + 12, "scrolled to the end, the last row leaves room for New Tab")
@@ -90,15 +88,16 @@ func overviewGridTests() {
     print("sidebar-layout: keyboard")
     let lifted = layout(rows: 30) { $0.footerLift = 69; $0.listCover = 69 }
     check(lifted.settingsCenter, plain.settingsCenter - 69, "an accessory bar lifts the button over it")
-    check(lifted.newTabTop, pinned - 69, "New Tab with it")
     check(lifted.listTop, plain.listTop, "the list keeps its top")
     let keyboard = layout(rows: 30) { $0.listCover = 200 }
     check(keyboard.settingsCenter, plain.settingsCenter, "a keyboard covers the button where it is")
     check(keyboard.listBottom, many.listBottom, "the list keeps its size under it")
-    check(keyboard.newTabTop + 42 + 12, 240, "New Tab waits above the keyboard")
-    check(keyboard.listBottomInset, many.listBottom - 240, "and the last row scrolls above both")
-    check(layout(rows: 3) { $0.listCover = 200 }.newTabTop, 186, "a few rows give way as well")
-    check(layout(rows: 3) { $0.listCover = 370 }.newTabTop, 56, "but never go over the header")
+    check(keyboard.listBottomInset, many.listBottom - 240, "and its end scrolls above it")
+    for rows in [2, 30] {
+        let low = layout(rows: rows) { $0.listCover = 370 }
+        check(low.newTabTop, layout(rows: rows).newTabTop, "New Tab stays after \(rows) rows")
+        check(low.listFooterHeight, 1 + 42 + 12, "and all of it scrolls into view")
+    }
     let above = layout(rows: 30) { $0.listCover = 200; $0.safeBottom = 20 }
-    check(above.newTabTop + 42 + 12, 220, "what covers the list is measured from the safe area")
+    check(above.listBottomInset, above.listBottom - 220, "what covers the list is measured from the safe area")
 }
