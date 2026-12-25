@@ -80,6 +80,8 @@ final class RemoteSessionCatalog: ObservableObject {
         // Bonjour had answered.
         RemoteHostDirectory.shared.$hosts
             .combineLatest(RemoteHostDirectory.shared.$paired, RemoteHostDirectory.shared.$relayHosts)
+            // Sent ahead of the write, and `reachablePaired` reads all three back.
+            .receive(on: DispatchQueue.main)
             .map { _, _, _ in RemoteHostDirectory.shared.reachablePaired.map(\.id) }
             .removeDuplicates()
             .dropFirst()
