@@ -205,7 +205,8 @@ final class SidebarListView: UIView {
         let layout = layout
         let side = SidebarLayout.buttonSide
         let nameHeight = DS.font(.title).lineHeight.rounded(.up)
-        let nameStart = 2 * DS.Padding.s + insets.leading
+        // In line with the rows' names, unless something is in the way there.
+        let nameStart = max(2 * DS.Padding.m, 2 * DS.Padding.s + insets.leading)
         name.frame = mirrored(CGRect(
             x: nameStart,
             y: insets.top + (layoutInput.headerHeight - nameHeight) / 2,
