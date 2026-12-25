@@ -33,15 +33,6 @@ final class SettingsHomeController: SettingsPageController {
     }()
 
     private lazy var licenses = link("Licenses") { LicensesController() }
-    #if GHOST_REMOTE
-        private lazy var privacyPolicy: SettingsCell = {
-            let cell = SettingsCell(verbatim: EditionText.privacyPolicy) { openInSystem(PrivacyPolicy.url) }
-            let mark = UIImageView(image: UIImage(systemName: "arrow.up.forward"))
-            mark.tintColor = .tertiaryLabel
-            cell.accessoryView = mark
-            return cell
-        }()
-    #endif
     private lazy var configuration = link("Ghostty Configuration") { GhosttyConfigurationController() }
     private lazy var advanced = link("Advanced") { AdvancedSettingsController() }
 
@@ -61,14 +52,6 @@ final class SettingsHomeController: SettingsPageController {
                 String(SessionKeepAlive.isHeldByRemoteAccess),
             ]
         }
-    }
-
-    private var aboutCells: [SettingsCell] {
-        #if GHOST_REMOTE
-            [version, licenses, privacyPolicy, configuration, advanced]
-        #else
-            [version, licenses, configuration, advanced]
-        #endif
     }
 
     override func makeSections() -> [Section] {
@@ -102,7 +85,7 @@ final class SettingsHomeController: SettingsPageController {
             Section(
                 id: "about",
                 header: String(localized: "About"),
-                cells: aboutCells
+                cells: [version, licenses, configuration, advanced]
             ),
         ]
     }
