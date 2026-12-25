@@ -43,11 +43,12 @@ for directory in /var/mobile /var/mobile/Documents "$app_data"; do
 done
 
 # The daemon id is named once, alone on its line. A rename that swallows the
-# space before a redirect turns `system/<id> 2>/dev/null` into
-# `system/<id>2>/dev/null`: still valid sh, so `sh -n` passes, but launchctl is
-# handed the wrong label and its errors are no longer silenced.
+# space before a redirect turns `"$label" 2>/dev/null` into a word glued to
+# it: still valid sh, so `sh -n` passes, but icli is handed the wrong label
+# and its errors are no longer silenced.
 label=wiki.qaq.ighostvtd
-launch_plist="@PREFIX@/Library/LaunchDaemons/$label.plist"
+launch_daemons="@PREFIX@/Library/LaunchDaemons"
+launch_plist="$launch_daemons/$label.plist"
 
 # A running app is executing the binary dpkg just replaced — kill it so the
 # next launch runs what was installed. Its sessions live in ighostvtd-io and
@@ -83,7 +84,7 @@ fi
 # is kept beside the remote-access switch as the package shipped it, once
 # launchd has taken it, and one that differs is loaded the old way, with
 # every session ending. So is an upgrade off a version that cannot do this,
-# or over helpers that hold nothing. roothide's launchctl rewrites the plist
+# or over helpers that hold nothing. On roothide icli rewrites the plist
 # it loads (the program's path inside the jbroot), so the file as it was
 # before this upgrade, which the old version's prerm kept, is put back over
 # the one dpkg just unpacked.
@@ -101,38 +102,49 @@ if [ "${1:-}" = configure ] && [ -n "${2:-}" ] &&
     fi
 fi
 
-if [ -z "$kept_sessions" ] && launchctl="$(find_tool launchctl)"; then
-    # roothide's launchctl lands jbroot daemons in the per-user domain even
-    # when asked for system, so an upgrade that only boots out system/ leaves
-    # the old instance running and holding the mach service — the fresh one
-    # then crash-loops on a dead listener and the app sees nothing but
-    # "connection lost". Boot out every domain the service can live in.
-    "$launchctl" bootout "system/$label" 2>/dev/null || true
-    "$launchctl" bootout "user/501/$label" 2>/dev/null || true
-    "$launchctl" bootout "gui/501/$label" 2>/dev/null || true
-    # Copied before the bootstrap, which rewrites the file on roothide, and
-    # kept only if the bootstrap takes it: a job launchd still holds from
-    # before would otherwise pass for this plist at the next upgrade.
+# Replaces whatever instance launchd holds with the one just unpacked, through
+# icli. launchctl, which loads it at a jailbreak and did for earlier versions,
+# puts the job in the system domain or the foreground user's: `svc remove`
+# takes the label out of one of them a call, and one not loaded is no error.
+# `svc bootout` returns once the old process is gone and `svc load` once
+# launchd lists the new job, and either fails when that does not happen, so
+# nothing is probed here.
+# icli reads the kernel's paths, which are not the ones roothide shows this
+# shell. The plist therefore goes by name, from the directory it is in.
+load_daemon() {
+    icli="$(find_tool icli)" || {
+        failure="icli is not installed"
+        return 1
+    }
+    attempt=1
+    while :; do
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
+        failure="$(cd "$launch_daemons" && "$icli" svc bootout --human "$label.plist" 2>&1)" &&
+            failure="$(cd "$launch_daemons" && "$icli" svc load --human --enable "$label.plist" 2>&1)" &&
+            return 0
+        [ "$attempt" -lt 3 ] || return 1
+        attempt=$((attempt + 1))
+        sleep 1 2>/dev/null || true
+    done
+}
+
+if [ -z "$kept_sessions" ]; then
+    # The upgrade may have been typed into iGhostVT itself. Its terminal hangs
+    # up as the old daemon goes, and the new one has yet to be loaded then.
+    trap '' HUP
+    # Copied before the load, which rewrites the file on roothide, and kept
+    # only if launchd takes it: a job launchd still holds from before would
+    # otherwise pass for this plist at the next upgrade.
     rm -f "$shipped_plist" "$shipped_plist.new"
     mkdir -p "$remote_access_dir" &&
         chmod 0755 "$remote_access_dir" &&
         cp "$launch_plist" "$shipped_plist.new"
-    # A daemon disabled by an earlier bootout -w (or a failed remove) stays
-    # disabled across bootstrap and fails with EPERM; clear the override
-    # first.
-    "$launchctl" enable "system/$label" 2>/dev/null || true
     bootstrapped=
-    if "$launchctl" bootstrap system "$launch_plist"; then
+    if load_daemon; then
         bootstrapped=1
-    fi
-    # The bootout above races the bootstrap on some launchd builds; confirm
-    # the service actually came up in one of its domains so a broken install
-    # is loud here instead of a silent "connection lost" in the app.
-    if ! "$launchctl" print "system/$label" >/dev/null 2>&1 &&
-        ! "$launchctl" print "user/501/$label" >/dev/null 2>&1 &&
-        ! "$launchctl" print "gui/501/$label" >/dev/null 2>&1; then
-        echo "warning: ighostvtd did not register with launchd; try a reboot" >&2
-        bootstrapped=
+    else
+        echo "warning: ighostvtd did not register with launchd; try a reboot: $failure" >&2
     fi
     if [ -z "$bootstrapped" ] || ! mv -f "$shipped_plist.new" "$shipped_plist"; then
         rm -f "$shipped_plist.new" "$shipped_plist"

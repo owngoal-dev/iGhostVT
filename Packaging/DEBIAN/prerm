@@ -13,6 +13,7 @@ find_tool() {
 # Named once, alone on its line: see postinst for why the id never sits next
 # to a redirect.
 label=wiki.qaq.ighostvtd
+launch_daemons="@PREFIX@/Library/LaunchDaemons"
 
 # Runs only when the package is going away — an upgrade's prerm arrives with
 # "upgrade" and must leave everything running for postinst to restart.
@@ -24,13 +25,15 @@ if [ "${1:-}" = remove ] || [ "${1:-}" = deconfigure ]; then
         "$killall" -9 iGhostVT 2>/dev/null || true
     fi
 
-    if launchctl="$(find_tool launchctl)"; then
-        "$launchctl" bootout "system/$label" 2>/dev/null || true
-        "$launchctl" bootout "user/501/$label" 2>/dev/null || true
-        "$launchctl" bootout "gui/501/$label" 2>/dev/null || true
+    if icli="$(find_tool icli)"; then
+        # Once for each domain the job can be in; see postinst.
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
+        # Returns when the daemon has exited, before dpkg deletes its files.
+        (cd "$launch_daemons" && "$icli" svc bootout "$label.plist") >/dev/null 2>&1 || true
     fi
 
-    # bootout kills the daemon but not the shells it spawned; they are
+    # That stops the daemon but not the shells it spawned; they are
     # orphaned children holding PTYs that no longer lead anywhere.
     if [ -n "$killall" ]; then
         "$killall" -9 ighostvtd 2>/dev/null || true
@@ -38,11 +41,11 @@ if [ "${1:-}" = remove ] || [ "${1:-}" = deconfigure ]; then
     fi
 fi
 
-# The plist as launchctl left it, before dpkg unpacks the next one over it:
+# The plist as it was loaded, before dpkg unpacks the next one over it:
 # the next version's postinst puts it back when it leaves the daemon running.
 if [ "${1:-}" = upgrade ]; then
     state_dir="@PREFIX@/var/lib/ighostvt"
-    launch_plist="@PREFIX@/Library/LaunchDaemons/$label.plist"
+    launch_plist="$launch_daemons/$label.plist"
     rm -f "$state_dir/loaded.plist"
     if [ -s "$launch_plist" ]; then
         { mkdir -p "$state_dir" && chmod 0755 "$state_dir" && cp "$launch_plist" "$state_dir/loaded.plist"; } ||

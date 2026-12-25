@@ -12,9 +12,10 @@ DERIVED_DATA        ?= /private/tmp/ighostvt-deriveddata
 DEVICE_DESTINATION  := generic/platform=iOS
 PRODUCTS_SDK        := iphoneos
 DEB_ARCH_OS         := iphoneos
-# uikittools' triggers register the app; the maintainer scripts run launchctl
-# and killall, and killall ships in shell-cmds.
-DEB_DEPENDS         := firmware (>= 15.0), uikittools, launchctl, shell-cmds
+# uikittools' triggers register the app; the maintainer scripts run icli
+# and killall, and killall ships in shell-cmds. icli 1.2.0 is the first that
+# launchd lets load a system job on iOS 27.3.
+DEB_DEPENDS         := firmware (>= 15.0), uikittools, com.icli.icli (>= 1.2.0), shell-cmds
 PRODUCTS_DIR        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)-$(PRODUCTS_SDK)
 APP_BUNDLE          := $(PRODUCTS_DIR)/iGhostVT.app
 DAEMON_BINARY       := $(PRODUCTS_DIR)/ighostvtd
@@ -227,7 +228,9 @@ check:
 		sh -n "$(ROOT_DIR)/Packaging/DEBIAN/$$script" || { echo "error: Packaging/DEBIAN/$$script does not parse" >&2; exit 65; }; \
 	done
 	@! grep -nE '[A-Za-z0-9_@]2>' "$(ROOT_DIR)"/Packaging/DEBIAN/* \
-		|| { echo "error: a redirect is glued to the word before it above — launchctl would be handed '<label>2' and its errors would show" >&2; exit 65; }
+		|| { echo "error: a redirect is glued to the word before it above — icli would be handed '<label>2' and its errors would show" >&2; exit 65; }
+	@! grep -nE '^[^#]*launchctl' "$(ROOT_DIR)"/Packaging/DEBIAN/* \
+		|| { echo "error: the maintainer scripts go through icli; the package does not depend on launchctl" >&2; exit 65; }
 	@plutil -lint "$(ENTITLEMENTS)"
 	@plutil -lint "$(DAEMON_ENTITLEMENTS)" "$(CLI_ENTITLEMENTS)" "$(APPEX_ENTITLEMENTS)" "$(LAUNCH_DAEMON)" "$(ROOT_DIR)/Packaging/iGhostVTRemote.entitlements"
 	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :SoftResourceLimits:NumberOfFiles' "$(LAUNCH_DAEMON)")" == "10240" ]] || { echo "error: the daemon and its shells require a 10240 soft file-descriptor limit" >&2; exit 65; }

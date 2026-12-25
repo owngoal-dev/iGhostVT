@@ -18,10 +18,10 @@ label=wiki.qaq.ighostvtd
 # failed (--force-remove, a broken earlier state), so everything here has to
 # be safe to repeat and safe when nothing is left to clean.
 if [ "${1:-}" = remove ] || [ "${1:-}" = purge ]; then
-    if launchctl="$(find_tool launchctl)"; then
-        "$launchctl" bootout "system/$label" 2>/dev/null || true
-        "$launchctl" bootout "user/501/$label" 2>/dev/null || true
-        "$launchctl" bootout "gui/501/$label" 2>/dev/null || true
+    # The plist is gone, and icli may be: by label, once for each domain.
+    if icli="$(find_tool icli)"; then
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
+        "$icli" svc remove "$label" >/dev/null 2>&1 || true
     fi
 
     if killall="$(find_tool killall)"; then
