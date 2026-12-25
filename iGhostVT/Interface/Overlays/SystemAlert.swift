@@ -204,6 +204,15 @@ final class SystemAlert: UIAlertController {
                     DispatchQueue.main.async { keys.didShow(sheet) }
                 }
                 .store(in: &windowChanges)
+            center.publisher(for: Notification.Name("NSWindowDidEndSheetNotification"))
+                // After an answer UIKit dismisses this one at once.
+                .delay(for: 1, scheduler: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    // Any other end of the sheet it does not hear of, and every key would go on waiting, Command-Q too.
+                    guard let self, keys?.isSheetGone == true, !isLeaving else { return }
+                    dismiss(animated: false)
+                }
+                .store(in: &windowChanges)
             center.publisher(for: UIScene.didDisconnectNotification, object: scene)
                 .merge(
                     with: center.publisher(for: Notification.Name("NSWindowWillCloseNotification"), object: host),

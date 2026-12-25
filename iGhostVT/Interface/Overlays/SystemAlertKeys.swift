@@ -38,6 +38,11 @@ import UIKit
             shownAt = now
         }
 
+        /// AppKit has taken the sheet away.
+        var isSheetGone: Bool {
+            shownAt < .infinity && sheet?.windowBelow == nil
+        }
+
         /// Typed late, a Return could run a command nobody expects any more. AppKit takes 0.3 s of the 1.5 there are.
         func willLeave() {
             expiresAt = now + 1.2
