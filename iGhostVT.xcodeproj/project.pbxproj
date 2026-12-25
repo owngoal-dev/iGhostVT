@@ -18,6 +18,9 @@
 		AA0000000000000000000109 /* SPIndicator in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000208 /* SPIndicator */; };
 		AA000000000000000000010A /* GhostRemoteWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA000000000000000000030C /* GhostRemoteWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA000000000000000000010B /* zstd.c in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000030D /* zstd.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		AA000000000000000000010C /* GhosttyTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000209 /* GhosttyTerminal */; };
+		AA000000000000000000010D /* GhosttyTheme in Frameworks */ = {isa = PBXBuildFile; productRef = AA000000000000000000020A /* GhosttyTheme */; };
+		AA000000000000000000010E /* Dog in Frameworks */ = {isa = PBXBuildFile; productRef = AA000000000000000000020B /* Dog */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -101,6 +104,7 @@
 		AA000000000000000000030C /* GhostRemoteWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GhostRemoteWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000000000030D /* zstd.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = zstd.c; sourceTree = "<group>"; };
 		AA000000000000000000030E /* ighostvt-mcp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "ighostvt-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000000000000000000030F /* iGhostVT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iGhostVT.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -143,6 +147,20 @@
 				Resources/Info.plist,
 			);
 			target = AA0000000000000000000608 /* GhostRemoteWidgets */;
+		};
+		AA0000000000000000000407 /* Exceptions for "iGhostVT/Resources" folder in "iGhostVTMac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AA000000000000000000060A /* iGhostVTMac */;
+		};
+		AA0000000000000000000408 /* Exceptions for "iGhostVTMac" folder in "iGhostVTMac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AA000000000000000000060A /* iGhostVTMac */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -238,6 +256,27 @@
 			path = iGhostVTMCP;
 			sourceTree = "<group>";
 		};
+		AA0000000000000000000510 /* iGhostVT/Backend */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = iGhostVT/Backend;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000511 /* iGhostVT/Resources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000000000407 /* Exceptions for "iGhostVT/Resources" folder in "iGhostVTMac" target */,
+			);
+			path = iGhostVT/Resources;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000512 /* iGhostVTMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000000000408 /* Exceptions for "iGhostVTMac" folder in "iGhostVTMac" target */,
+			);
+			path = iGhostVTMac;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -263,6 +302,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA0000000000000000000715 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA000000000000000000010C /* GhosttyTerminal in Frameworks */,
+				AA000000000000000000010D /* GhosttyTheme in Frameworks */,
+				AA000000000000000000010E /* Dog in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -270,6 +319,9 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000501 /* iGhostVT */,
+				AA0000000000000000000510 /* iGhostVT/Backend */,
+				AA0000000000000000000511 /* iGhostVT/Resources */,
+				AA0000000000000000000512 /* iGhostVTMac */,
 				AA0000000000000000000503 /* iGhostVTDaemon */,
 				AA000000000000000000050D /* GhostRemote */,
 				AA0000000000000000000506 /* iGhostVTDaemonShared */,
@@ -310,6 +362,7 @@
 				AA0000000000000000000307 /* iGhostVTWidgets.appex */,
 				AA000000000000000000030B /* GhostRemote.app */,
 				AA000000000000000000030C /* GhostRemoteWidgets.appex */,
+				AA000000000000000000030F /* iGhostVT.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -555,6 +608,39 @@
 			productReference = AA000000000000000000030C /* GhostRemoteWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AA000000000000000000060A /* iGhostVTMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA000000000000000000090B /* Build configuration list for PBXNativeTarget "iGhostVTMac" */;
+			buildPhases = (
+				AA0000000000000000000714 /* Sources */,
+				AA0000000000000000000715 /* Frameworks */,
+				AA0000000000000000000716 /* Resources */,
+				AA0000000000000000000717 /* Collect Licenses */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AA0000000000000000000510 /* iGhostVT/Backend */,
+				AA0000000000000000000511 /* iGhostVT/Resources */,
+				AA0000000000000000000512 /* iGhostVTMac */,
+				AA0000000000000000000502 /* Shared/Protocol */,
+				AA0000000000000000000509 /* Shared/Screen */,
+				AA000000000000000000050B /* Shared/Wire */,
+				AA000000000000000000050F /* Shared/Network */,
+				AA000000000000000000050C /* Shared/Remote */,
+			);
+			name = iGhostVTMac;
+			packageProductDependencies = (
+				AA0000000000000000000209 /* GhosttyTerminal */,
+				AA000000000000000000020A /* GhosttyTheme */,
+				AA000000000000000000020B /* Dog */,
+			);
+			productName = iGhostVTMac;
+			productReference = AA000000000000000000030F /* iGhostVT.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -586,6 +672,9 @@
 						CreatedOnToolsVersion = 16.0;
 					};
 					AA0000000000000000000608 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					AA000000000000000000060A = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -622,6 +711,7 @@
 			projectRoot = "";
 			targets = (
 				AA0000000000000000000601 /* iGhostVT */,
+				AA000000000000000000060A /* iGhostVTMac */,
 				AA0000000000000000000602 /* ighostvtd */,
 				AA0000000000000000000604 /* ighostvtd-io */,
 				AA0000000000000000000605 /* ighostvt-cli */,
@@ -663,6 +753,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA0000000000000000000716 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -696,6 +793,35 @@
 			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
 		};
 		AA000000000000000000070F /* Collect Licenses */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/collect-licenses.py",
+				"$(SRCROOT)/LICENSE",
+				"$(SRCROOT)/Licenses",
+				"$(SRCROOT)/Licenses/ghostty/LICENSE",
+				"$(SRCROOT)/Licenses/ghostty/notice.json",
+				"$(SRCROOT)/Licenses/zstd/LICENSE",
+				"$(SRCROOT)/Licenses/zstd/notice.json",
+				"$(SRCROOT)/manifest.json",
+				"$(SRCROOT)/Configuration/Version.xcconfig",
+				"$(SRCROOT)/iGhostVT.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+			);
+			name = "Collect Licenses";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses.json",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/Scripts/collect-licenses.py\" --project \"$SRCROOT\" --build-dir \"$BUILD_DIR\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
+		};
+		AA0000000000000000000717 /* Collect Licenses */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -785,6 +911,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AA0000000000000000000713 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000714 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1310,6 +1443,56 @@
 			};
 			name = Release;
 		};
+		AA0000000000000000000B15 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-Mac";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iGhostVTMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_BUNDLE_IDENTIFIER = wiki.qaq.iGhostVT;
+				PRODUCT_MODULE_NAME = iGhostVT;
+				PRODUCT_NAME = iGhostVT;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000B16 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-Mac";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iGhostVTMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_BUNDLE_IDENTIFIER = wiki.qaq.iGhostVT;
+				PRODUCT_MODULE_NAME = iGhostVT;
+				PRODUCT_NAME = iGhostVT;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1403,6 +1586,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		AA000000000000000000090B /* Build configuration list for PBXNativeTarget "iGhostVTMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000B15 /* Debug */,
+				AA0000000000000000000B16 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -1411,7 +1603,7 @@
 			repositoryURL = "https://github.com/Lakr233/libghostty-spm";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.2.2026122401;
+				minimumVersion = 2.2.2026122402;
 			};
 		};
 		AA0000000000000000000A02 /* XCRemoteSwiftPackageReference "Dog" */ = {
@@ -1468,6 +1660,19 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000A03 /* XCRemoteSwiftPackageReference "SPIndicator" */;
 			productName = SPIndicator;
+		};
+		AA0000000000000000000209 /* GhosttyTerminal */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GhosttyTerminal;
+		};
+		AA000000000000000000020A /* GhosttyTheme */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GhosttyTheme;
+		};
+		AA000000000000000000020B /* Dog */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000A02 /* XCRemoteSwiftPackageReference "Dog" */;
+			productName = Dog;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

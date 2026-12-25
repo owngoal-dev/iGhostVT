@@ -138,7 +138,7 @@ import UIKit
         }
 
         private static func color(_ hex: String) -> UIColor {
-            UIColor(Color(hex: hex))
+            UIColor(hex: hex)
         }
     }
 

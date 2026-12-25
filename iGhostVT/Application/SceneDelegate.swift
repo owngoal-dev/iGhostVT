@@ -4,8 +4,10 @@
 //
 
 import Combine
-import SwiftUI
 import UIKit
+#if targetEnvironment(macCatalyst)
+    import SwiftUI
+#endif
 
 /// One `TabManager` per window scene; scene teardown detaches tabs without killing daemon sessions.
 @objc(SceneDelegate)
@@ -23,7 +25,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var isDiscarded = false
 
     var isOnlyWindow: Bool {
-        ShortcutBridge.tabManagers().allSatisfy { $0 === tabManager }
+        AppWindows.tabManagers().allSatisfy { $0 === tabManager }
     }
 
     func scene(
@@ -70,18 +72,22 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             tabManager: tabManager,
             interface: interface,
         )
-        let host = UIHostingController(
-            rootView: RootView(tabManager: tabManager, interface: interface)
-                .interfaceTextSize()
-                .interfaceAccent()
-                .interfaceAppearance(),
-        )
-        window.rootViewController = host
         #if targetEnvironment(macCatalyst)
+            window.rootViewController = UIHostingController(
+                rootView: RootView(tabManager: tabManager, interface: interface)
+                    .interfaceTextSize()
+                    .interfaceAccent()
+                    .interfaceAppearance(),
+            )
             WindowTranslucency.prepare(window)
+        #else
+            window.rootViewController = TerminalRootController(tabManager: tabManager, interface: interface)
         #endif
         window.makeKeyAndVisible()
         self.window = window
+        // Later changes reach every open window; one that opens takes on what is set now.
+        AppearancePreference.applyToWindows()
+        InterfaceAccent.applyToWindows()
 
         observeLaunchAgent()
         for context in options.urlContexts {
@@ -149,6 +155,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 placeWindowIfPending(windowScene)
             }
         }
+    #else
+        @available(iOS 26.0, *)
+        func windowScene(_: UIWindowScene, didUpdateEffectiveGeometry _: UIWindowScene.Geometry) {
+            geometryDidChange()
+        }
+
+        /// What tells of it before iOS 26.
+        func windowScene(
+            _: UIWindowScene,
+            didUpdate _: UICoordinateSpace,
+            interfaceOrientation _: UIInterfaceOrientation,
+            traitCollection _: UITraitCollection,
+        ) {
+            geometryDidChange()
+        }
+
+        private func geometryDidChange() {
+            (window?.rootViewController as? TerminalRootController)?.windowGeometryDidChange()
+        }
     #endif
 
     private func observeLaunchAgent() {
@@ -179,7 +204,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_: UIScene) {
-        // Break RootView -> WindowInterfaceState -> closure retain cycle.
+        // Nothing in a window that is gone may answer for it, and the Mac's `RootView` is held by these.
         interface.focusActiveTerminal = nil
         interface.willShowSwitcher = nil
         interface.didHideSwitcher = nil

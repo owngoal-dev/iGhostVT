@@ -18,17 +18,22 @@ enum GhosttyAppConfiguration {
 
     static var terminal: TerminalConfiguration {
         TerminalConfiguration { builder in
-            builder.withFontSize(TerminalFontSize.preferred)
+            builder.withFontSize(TerminalFontSize.drawn(TerminalFontSize.size(offset: 0)))
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
-            #if targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 for range in ["U+4E00-U+9FFF", "U+3400-U+4DBF", "U+F900-U+FAFF", "U+3000-U+303F", "U+FF00-U+FFEF"] {
                     builder.withCustom("font-codepoint-map", "\(range)=PingFang SC")
                 }
                 if WindowTranslucency.isEnabled {
                     builder.withCustom("background-opacity", "0")
                     builder.withCustom("alpha-blending", "native")
+                } else {
+                    // Already the engine's default, except in a native Mac build, where it would change how heavy text looks.
+                    builder.withCustom("alpha-blending", "linear-corrected")
                 }
+                // Left unset, a native Mac build sends ⌥ as Alt on a US layout instead of typing the character it makes.
+                builder.withCustom("macos-option-as-alt", "false")
             #endif
         }
     }
@@ -51,6 +56,19 @@ enum GhosttyAppConfiguration {
         return replacements.reduce(text) { text, pair in
             text.replacingOccurrences(of: pair.0, with: pair.1)
         }
+    }
+
+    /// The user set the padding above and below the rows, so the app leaves it alone.
+    static func overridesRowPadding(in custom: String) -> Bool {
+        overrides("window-padding-y", in: custom)
+    }
+
+    static func overridesColumnPadding(in custom: String) -> Bool {
+        overrides("window-padding-x", in: custom)
+    }
+
+    private static func overrides(_ padding: String, in custom: String) -> Bool {
+        customEntries(in: custom).contains { $0.key == padding || $0.key == "window-padding-balance" }
     }
 
     static func customEntries(in text: String) -> [(key: String, value: String)] {

@@ -5,35 +5,6 @@
 
 import SwiftUI
 
-#if !targetEnvironment(macCatalyst)
-    /// Settings ▸ Ghostty Configuration: user custom lines and the final rendered config.
-    struct GhosttyConfigurationView: View {
-        var body: some View {
-            Form {
-                Section {
-                    CustomConfigurationEditor()
-                        .frame(minHeight: 120)
-                } header: {
-                    Text("Custom Configuration")
-                        .font(DS.Font.caption)
-                } footer: {
-                    Text("Only new tabs load the changed configuration.")
-                        .font(DS.Font.detail)
-                }
-                Section {
-                    RenderedConfigurationView()
-                        .listRowInsets(EdgeInsets())
-                } header: {
-                    Text("Configuration")
-                        .font(DS.Font.caption)
-                }
-            }
-            .navigationTitle("Ghostty Configuration")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-#endif
-
 /// Monospace Ghostty config editor; straightens smart punctuation because `TextEditor` cannot disable it.
 struct CustomConfigurationEditor: View {
     @AppStorage(GhosttyAppConfiguration.customConfigurationKey) private var customConfiguration = ""

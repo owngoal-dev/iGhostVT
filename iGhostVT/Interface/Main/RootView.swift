@@ -91,20 +91,7 @@ struct RootView: View {
         .onChange(of: agent.status) { _ in refocus() }
         .onChange(of: tabManager.closeRequest != nil) { _ in refocus() }
         .onChange(of: tabManager.clipboardRequests.isEmpty) { _ in refocus() }
-        .onChange(of: theme.selection) { _ in
-            for tab in tabManager.tabs {
-                tab.terminal.controller.setTheme(
-                    GhosttyAppConfiguration.theme(custom: tab.customConfiguration),
-                )
-            }
-        }
-        // Published on willSet: apply what was sent, not what the store still holds.
-        .onReceive(KeyboardBarStore.shared.$entries) { entries in
-            for tab in tabManager.tabs {
-                KeyboardBarStore.apply(entries, to: tab.terminal)
-            }
-        }
-        .settingsPresentation(isPresented: $interface.showsSettingsSheet, onDismiss: refocus)
+        .settingsPresentation(isPresented: $interface.showsSettingsSheet)
         .closeTabConfirmation(tabManager)
         .clipboardConfirmation(tabManager)
         .relocationPrompt(MacLaunchAgent.shared)
@@ -113,6 +100,8 @@ struct RootView: View {
 
     private var terminalColumn: some View {
         panes
+            // The keyboard reports its final frame up front: resize the grid once, not at every height of the slide.
+            .animation(nil, value: keyboard.overlap)
             // UIKit moves a docked keyboard; animating the bottom gap away as well would resize the grid twice.
             .animation(nil, value: isRegularWidth && keyboard.isVisible)
             .overlay {
@@ -251,7 +240,7 @@ struct RootView: View {
     private func resignInactiveTerminals() {
         let active = tabManager.activeTabID
         for tab in tabManager.tabs where tab.id != active {
-            guard let view = tab.terminal.attachedPlatformView, view.isFirstResponder else {
+            guard let view = tab.terminalView, view.isFirstResponder else {
                 continue
             }
             _ = view.resignFirstResponder()
@@ -287,7 +276,7 @@ struct RootView: View {
     /// Synchronously focuses the active terminal when a key press arrives unfocused (async `requestFocus` would miss the key).
     private func focusActiveTerminalForKeyPress() -> UIResponder? {
         guard let tab = focusableActiveTab,
-              let view = tab.terminal.attachedPlatformView
+              let view = tab.terminalView
         else { return nil }
         focusedTabID = tab.id
         guard view.isFirstResponder || view.becomeFirstResponder() else { return nil }
@@ -426,13 +415,12 @@ private struct TerminalPane: View {
     }
 
     private func gridInsets(height: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
-        guard let bottomGap else { return (0, 0) }
-        return BottomEdgeInset.gridInsets(
+        PaneLayout.gridInsets(
             height: height,
             gap: bottomGap,
-            cellHeightPixels: cellHeightPixels,
             scale: displayScale,
-            customConfiguration: tab.customConfiguration,
+            cellHeightPixels: cellHeightPixels,
+            overridesRowPadding: GhosttyAppConfiguration.overridesRowPadding(in: tab.customConfiguration),
         )
     }
 

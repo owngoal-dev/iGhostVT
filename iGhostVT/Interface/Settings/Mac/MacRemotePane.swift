@@ -39,7 +39,7 @@ import SwiftUI
                     .disabled(!model.hasLoaded || model.status.isUnavailable)
                 } details: {
                     // A problem takes the note's line rather than adding one.
-                    if let problem = RemoteAccessView.problem(model) {
+                    if let problem = RemoteDeviceText.problem(model) {
                         Text(problem)
                             .font(DS.Font.detail)
                             .foregroundColor(.red)
@@ -153,7 +153,7 @@ import SwiftUI
                                     isSelected: device.id == selectedAllowedID,
                                     select: { selectedAllowedID = device.id },
                                 ) {
-                                    Text(verbatim: RemoteAccessView.lastSeenText(device))
+                                    Text(verbatim: RemoteDeviceText.lastSeenText(device))
                                 } accessory: {
                                     MacRowIconButton(
                                         symbol: "trash",
@@ -248,7 +248,7 @@ import SwiftUI
                 }
                 .overlay {
                     if entries.isEmpty {
-                        Text(RemoteAccessView.emptyDirectoryMessage(hasRelay: directory.relay != nil))
+                        Text(RemoteDeviceText.emptyDirectoryMessage(hasRelay: directory.relay != nil))
                             .font(DS.Font.detail)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -265,7 +265,7 @@ import SwiftUI
                     name: host.displayName,
                     address: directory.address(of: host),
                     detail: directory.mismatchedVersion(of: host.id).map(RemoteVersionText.needsUpdate(theirs:))
-                        ?? RemoteAccessView.whereabouts(of: host.id, in: directory, sessions: sessions),
+                        ?? RemoteDeviceText.whereabouts(of: host.id, in: directory, sessions: sessions),
                     index: index,
                     action: .forget(host),
                 ))
@@ -333,7 +333,7 @@ import SwiftUI
                             }
                             .disabled(phase?.isBusy == true || updates.isAsking)
                             MacRowIconButton(symbol: "trash", label: "Forget", isSelected: isSelected) {
-                                RemoteAccessView.confirmForget(host, in: window) {
+                                RemoteDeviceText.confirmForget(host, in: window) {
                                     selectedHostIDs.remove(host.id)
                                 }
                             }
@@ -614,7 +614,7 @@ import SwiftUI
         ) -> some View {
             Button {
                 AlertViewController(
-                    content: AlertViewController.Content(title: title, message: message),
+                    content: AlertContent(title: title, message: message),
                     actions: [AlertAction("Done", kind: .highlighted) {}],
                 ).present(in: window)
             } label: {
