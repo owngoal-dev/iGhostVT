@@ -33,7 +33,7 @@ final class MCPServerModel: ObservableObject {
     }
 
     func pageAppeared() {
-        guard !AppEdition.isRemoteOnly, loop == nil else { return }
+        guard loop == nil else { return }
         loop = Task { [weak self] in
             var renewedAt = Date.distantPast
             var askedStatusAt = Date.distantPast

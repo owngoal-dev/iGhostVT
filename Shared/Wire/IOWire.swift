@@ -18,7 +18,9 @@ enum IOWire {
     static let socketArgument = "--socket-fd"
     /// Starts `ighostvtd-remote` without opening listeners/relay (paired-device queries only).
     static let dormantArgument = "--dormant"
-    static let executableName = "ighostvtd-io"
+    #if !GHOST_REMOTE
+        static let executableName = "ighostvtd-io"
+    #endif
     /// Reserved peer id for supervisor-originated requests.
     static let supervisorPeer = UInt64.max
     /// `<descriptor>:<SHA-256 of its contents>`

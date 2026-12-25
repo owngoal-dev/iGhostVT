@@ -29,9 +29,11 @@ struct LogEntry: Identifiable, Hashable {
 enum LogSource: Hashable {
     /// The app's own journal (`AppLog`, Dog's files under `Documents/Journal`).
     case app
-    /// `ighostvtd` and `ighostvtd-io`, which share one file
-    /// (`iGhostVTProtocol.daemonLogPath`) and a rotated predecessor.
-    case daemon
+    #if !GHOST_REMOTE
+        /// `ighostvtd` and `ighostvtd-io`, which share one file
+        /// (`iGhostVTProtocol.daemonLogPath`) and a rotated predecessor.
+        case daemon
+    #endif
 }
 
 /// One launch of the app: one journal file, named by Dog for the moment it
@@ -114,10 +116,6 @@ enum LogReader {
 
     // MARK: - Reading
 
-    private static var daemonURLs: [URL] {
-        [iGhostVTProtocol.rotatedDaemonLogPath, iGhostVTProtocol.daemonLogPath].map { URL(fileURLWithPath: $0) }
-    }
-
     static func read(_ source: LogSource, launch: URL? = nil) -> LogDocument {
         let location: String
         let urls: [URL]
@@ -128,10 +126,12 @@ enum LogReader {
             location = url?.path ?? AppLog.journalDirectory.path
             urls = url.map { [$0] } ?? []
             parse = parseJournal
-        case .daemon:
-            location = iGhostVTProtocol.daemonLogPath
-            urls = daemonURLs
-            parse = parseDaemon
+        #if !GHOST_REMOTE
+            case .daemon:
+                location = iGhostVTProtocol.daemonLogPath
+                urls = daemonURLs
+                parse = parseDaemon
+        #endif
         }
         var document = LogDocument()
         document.location = location
@@ -154,9 +154,11 @@ enum LogReader {
             urls = [url]
             let stamp = url.deletingPathExtension().lastPathComponent.dropFirst("Dog_".count)
             name = "iGhostVT-\(stamp).log"
-        case .daemon:
-            urls = daemonURLs
-            name = "ighostvtd.log"
+        #if !GHOST_REMOTE
+            case .daemon:
+                urls = daemonURLs
+                name = "ighostvtd.log"
+        #endif
         }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let manager = FileManager.default
@@ -254,43 +256,13 @@ enum LogReader {
         )
     }
 
-    /// `DaemonFileLog` format: `MM-dd HH:mm:ss.SSS [pid process] message`.
-    static func parseDaemon(_ text: String) -> [LogEntry] {
-        parseLines(text) { line, id in
-            parseDaemonLine(line, id: id).map(LineOutcome.entry) ?? .continuation(tag: "ighostvtd")
-        }
-    }
-
-    private static let daemonStampLength = "MM-dd HH:mm:ss.SSS".count
-
-    private static func parseDaemonLine(_ line: Substring, id: Int) -> LogEntry? {
-        guard line.count > daemonStampLength + 2 else { return nil }
-        let stampEnd = line.index(line.startIndex, offsetBy: daemonStampLength)
-        let stamp = line[..<stampEnd]
-        guard stamp.allSatisfy({ $0.isNumber || $0 == "-" || $0 == " " || $0 == ":" || $0 == "." }),
-              line[stampEnd] == " ", line[line.index(after: stampEnd)] == "[",
-              let bracketEnd = line[stampEnd...].firstIndex(of: "]")
-        else { return nil }
-        let inside = line[line.index(stampEnd, offsetBy: 2) ..< bracketEnd]
-        let process = inside.split(separator: " ", maxSplits: 1).last.map(String.init) ?? String(inside)
-        let message = line[line.index(after: bracketEnd)...].drop(while: { $0 == " " })
-        return LogEntry(
-            id: id,
-            timestamp: String(stamp),
-            level: .info,
-            category: process,
-            message: String(message),
-            text: String(line),
-        )
-    }
-
-    private enum LineOutcome {
+    enum LineOutcome {
         case skip
         case entry(LogEntry)
         case continuation(tag: String)
     }
 
-    private static func parseLines(_ text: String, _ classify: (Substring, Int) -> LineOutcome) -> [LogEntry] {
+    static func parseLines(_ text: String, _ classify: (Substring, Int) -> LineOutcome) -> [LogEntry] {
         var entries: [LogEntry] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) where !line.isEmpty {
             switch classify(line, entries.count) {

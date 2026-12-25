@@ -32,7 +32,9 @@ final class MacLaunchAgent: ObservableObject {
 
     @Published private(set) var status: Status
 
-    static let downloadPageURL = URL(string: "https://github.com/owngoal-dev/iGhostVT/releases")!
+    #if !GHOST_REMOTE
+        static let downloadPageURL = URL(string: "https://github.com/owngoal-dev/iGhostVT/releases")!
+    #endif
 
     var isReady: Bool {
         switch status {

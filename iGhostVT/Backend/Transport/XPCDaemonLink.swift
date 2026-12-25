@@ -2,12 +2,14 @@ import Dispatch
 import Foundation
 @preconcurrency import XPC
 
-@_silgen_name("xpc_connection_create_mach_service")
-private func ighostvtCreateMachServiceConnection(
-    _ name: UnsafePointer<CChar>,
-    _ queue: DispatchQueue?,
-    _ flags: UInt64,
-) -> xpc_connection_t?
+#if !GHOST_REMOTE
+    @_silgen_name("xpc_connection_create_mach_service")
+    private func ighostvtCreateMachServiceConnection(
+        _ name: UnsafePointer<CChar>,
+        _ queue: DispatchQueue?,
+        _ flags: UInt64,
+    ) -> xpc_connection_t?
+#endif
 
 // MARK: - Local
 
@@ -22,12 +24,15 @@ final class XPCDaemonLink: DaemonLink, @unchecked Sendable {
 
     init?(queue: DispatchQueue) {
         // Ghost Remote has no local daemon.
-        guard !AppEdition.isRemoteOnly,
-              let connection = iGhostVTProtocol.serviceName.withCString({
-            ighostvtCreateMachServiceConnection($0, queue, 0)
-        }) else { return nil }
-        self.connection = connection
-        self.queue = queue
+        #if GHOST_REMOTE
+            return nil
+        #else
+            guard let connection = iGhostVTProtocol.serviceName.withCString({
+                ighostvtCreateMachServiceConnection($0, queue, 0)
+            }) else { return nil }
+            self.connection = connection
+            self.queue = queue
+        #endif
     }
 
     func activate(_ handler: @escaping @Sendable (DaemonLinkEvent) -> Void) {

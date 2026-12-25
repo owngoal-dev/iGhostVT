@@ -27,7 +27,7 @@ enum NetworkAccess {
 
     static func start() {
         #if os(iOS) && !targetEnvironment(macCatalyst) && !targetEnvironment(simulator)
-            guard !AppEdition.isRemoteOnly, let bundleID = Bundle.main.bundleIdentifier else { return }
+            guard let bundleID = Bundle.main.bundleIdentifier else { return }
             DispatchQueue.global(qos: .utility).async {
                 guard let outcome = allow(bundleID) else { return }
                 if outcome.failed {

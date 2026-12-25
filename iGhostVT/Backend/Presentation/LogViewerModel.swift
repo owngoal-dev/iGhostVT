@@ -56,9 +56,18 @@ final class LogViewerModel: ObservableObject {
         (document.location as NSString).lastPathComponent
     }
 
+    /// The helper's lines carry no level.
+    private var hasLevels: Bool {
+        #if GHOST_REMOTE
+            true
+        #else
+            source != .daemon
+        #endif
+    }
+
     var visibleEntries: [LogEntry] {
         document.entries.filter { entry in
-            (source == .daemon || levels.contains(entry.level))
+            (!hasLevels || levels.contains(entry.level))
                 && (categories.isEmpty || categories.contains(entry.category))
         }
     }
