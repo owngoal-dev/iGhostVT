@@ -52,6 +52,9 @@ struct TabContextMenu: View {
         droppedFiles
         Divider()
         lockMenu
+        Button(action: duplicate) {
+            Label("Duplicate Tab", systemImage: "plus.square.on.square")
+        }
         if TabWindowMove.isAvailable {
             TabMoveButton(tab: tab, tabManager: tabManager)
         }
@@ -119,6 +122,11 @@ struct TabContextMenu: View {
 
     private func clearScreen() {
         tab.clearScreen()
+    }
+
+    private func duplicate() {
+        tabManager.duplicate(tab)
+        (window as? TerminalWindow)?.interface.closeSwitcher()
     }
 
     private func pasteDroppedFile(_ file: DroppedFile) {

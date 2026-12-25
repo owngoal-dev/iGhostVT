@@ -60,7 +60,17 @@ enum TabMenuModel {
                 }),
             ))
         }
-        var placement = [lockItem(for: tab)]
+        var placement = [
+            lockItem(for: tab),
+            TabMenuItem(
+                title: String(localized: "Duplicate Tab"),
+                symbol: "plus.square.on.square",
+                content: .action {
+                    tabManager.duplicate(tab)
+                    interface.closeSwitcher()
+                },
+            ),
+        ]
         if TabWindowMove.canMove(tab, in: tabManager) {
             placement.append(TabMenuItem(
                 title: String(localized: "Move to New Window"),
