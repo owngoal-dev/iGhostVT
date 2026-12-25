@@ -445,6 +445,10 @@ final class TerminalRootController: UIViewController {
         let input = currentInput(of: window)
         guard input != layoutInput else { return }
         let isFirst = layout == nil
+        // The system lays the window out as the status bar takes more or less of its row, but moves nothing itself.
+        var previous = layoutInput
+        previous?.topBar = input.topBar
+        let spring = spring ?? (previous == input ? .smooth : nil)
         let layout = PaneLayout(input)
         layoutInput = input
         layoutCount += 1
