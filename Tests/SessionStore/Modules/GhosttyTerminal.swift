@@ -8,13 +8,15 @@ public struct InMemoryTerminalViewport: Sendable {
 }
 
 public final class InMemoryTerminalSession: @unchecked Sendable {
+    private let write: @Sendable (Data) -> Void
     private let resize: @Sendable (InMemoryTerminalViewport) -> Void
 
     public init(
-        write _: @escaping @Sendable (Data) -> Void,
+        write: @escaping @Sendable (Data) -> Void,
         resize: @escaping @Sendable (InMemoryTerminalViewport) -> Void,
         suppressesPixelOnlyResizes _: Bool,
     ) {
+        self.write = write
         self.resize = resize
     }
 
@@ -27,6 +29,11 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     public func receive(_: Data) {}
 
     public func receive(_: String) {}
+
+    /// What the terminal sends its program: a key, or an answer of its own.
+    public func send(_ text: String) {
+        write(Data(text.utf8))
+    }
 
     /// The surface's first size, which the store waits for to connect.
     public func reportViewport() {

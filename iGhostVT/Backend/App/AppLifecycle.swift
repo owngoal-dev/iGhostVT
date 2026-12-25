@@ -62,6 +62,7 @@ enum AppLifecycle {
     static func willTerminate() {
         GhosttyAppConfiguration.removeTemporaryFiles()
         RemoteTabLedger.save()
+        TabManager.denyClipboardRequestsForQuit(AppWindows.tabManagers())
         guard !AppEdition.isRemoteOnly else { return }
         if SessionKeepAlive.isEnabled {
             AppLog.info(.tabs, "quitting, keeping every session for the next launch to restore")

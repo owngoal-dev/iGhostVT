@@ -34,7 +34,15 @@ final class ScriptedTransport: TerminalTransport, @unchecked Sendable {
     var canReconnectInPlace = false
     private(set) var connectCount = 0
     private(set) var takesOver = false
+    private(set) var flushCount = 0
+    private var held: [String] = []
+    private var isConnected = false
     private let queue = DispatchQueue(label: "session-store.transport")
+
+    /// What has reached the host.
+    var sent: [String] {
+        queue.sync { held }
+    }
 
     func connect(takingOver: Bool) {
         connectCount += 1
@@ -45,18 +53,33 @@ final class ScriptedTransport: TerminalTransport, @unchecked Sendable {
     /// From the transport's queue, as the real one does; returns once the
     /// store's handler has run there, its hop to the main actor still to come.
     func report(_ state: TerminalTransportState) {
-        queue.sync { onEvent?(.state(state)) }
+        queue.sync {
+            isConnected = state == .connected
+            onEvent?(.state(state))
+        }
     }
 
     func output(_ text: String) {
         queue.sync { onEvent?(.received(Data(text.utf8), replay: false)) }
     }
 
-    func send(_: Data) {}
+    func send(_ data: Data) {
+        queue.async { if self.isConnected { self.held.append(String(decoding: data, as: UTF8.self)) } }
+    }
+
+    func flush(_ completion: @escaping @Sendable () -> Void) {
+        queue.async {
+            self.flushCount += 1
+            completion()
+        }
+    }
+
     func updateViewport(columns _: Int, rows _: Int) {}
     func setSessionAttributes(_: [String: String]) {}
     func setReceivingPaused(_: Bool) {}
-    func disconnect() {}
+    func disconnect() {
+        queue.async { self.isConnected = false }
+    }
 }
 
 /// A remote tab, and every transport its store has made.
@@ -209,8 +232,58 @@ func runOutputCases() async {
     check(tab.store.hasOutput, "and still on the next connection")
 }
 
+@MainActor
+func runClipboardCases() async {
+    let answer = "\u{1b}]52;c;\u{1b}\\"
+    func tab(asks: Bool) async -> RemoteTab {
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        tab.transports[0].report(.connected)
+        _ = await tab.waitForStatus(.connected)
+        if asks {
+            tab.store.noteClipboardRead()
+        }
+        return tab
+    }
+    func seconds(_ work: () -> Void) -> TimeInterval {
+        let start = Date()
+        work()
+        return Date().timeIntervalSince(start)
+    }
+
+    print("session-store: a tab goes while its program waits for the clipboard")
+    do {
+        let tab = await tab(asks: true)
+        let session = tab.store.session
+        // The terminal answers from its own thread, while the main one waits.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { session.send(answer) }
+        let took = seconds { tab.store.deliverClipboardAnswers(until: Date(timeIntervalSinceNow: 1)) }
+        tab.store.disconnect()
+        check(tab.transports[0].sent == [answer], "the answer is sent first")
+        check(tab.transports[0].flushCount == 1 && took < 0.5, "and has arrived, with no longer a wait than that")
+    }
+    do {
+        let tab = await tab(asks: true)
+        tab.store.session.send(answer)
+        let took = seconds { tab.store.deliverClipboardAnswers(until: Date(timeIntervalSinceNow: 1)) }
+        check(tab.transports[0].flushCount == 1 && took < 0.5, "one just answered is seen through as well")
+    }
+    do {
+        let tab = await tab(asks: true)
+        tab.store.session.send("x")
+        let took = seconds { tab.store.deliverClipboardAnswers(until: Date(timeIntervalSinceNow: 0.2)) }
+        check(took >= 0.2 && took < 0.5, "a key is no answer, and there is an end to the wait")
+    }
+    do {
+        let tab = await tab(asks: false)
+        let took = seconds { tab.store.deliverClipboardAnswers(until: Date(timeIntervalSinceNow: 1)) }
+        check(tab.transports[0].flushCount == 0 && took < 0.05, "a tab nobody asked in does not wait")
+    }
+}
+
 Task { @MainActor in
     await runOutputCases()
+    await runClipboardCases()
     await runReplacedTransportCases()
     await runTakeoverCases()
     print(failures == 0 ? "session-store: all passed" : "session-store: \(failures) failed")

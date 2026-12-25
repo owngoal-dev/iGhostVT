@@ -131,6 +131,16 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         queue.async { self.afterMove { self.write(data) } }
     }
 
+    /// The host answers in order, so any answer will do.
+    func flush(_ completion: @escaping @Sendable () -> Void) {
+        queue.async {
+            self.afterMove {
+                guard let link = self.attachedLink() else { return completion() }
+                link.connection.send(XPCWire.message(.listSessions)) { _ in completion() }
+            }
+        }
+    }
+
     private func write(_ data: Data) {
         guard let link = attachedLink() else { return }
         let paste = data.count > Self.pasteByteCount ? UInt64.random(in: 1 ... .max) : 0
