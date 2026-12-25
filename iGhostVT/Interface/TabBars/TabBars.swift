@@ -5,7 +5,7 @@
 
 import UIKit
 
-/// What the phone's bottom bar, the top strip and the Duo's side strip have in common.
+/// What the phone's bottom bar and the top strip have in common.
 @MainActor
 enum TabBars {
     /// Placed by its frame, like everything in these bars. It keeps to its side by constraints of its own, so it has

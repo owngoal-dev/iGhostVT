@@ -24,7 +24,9 @@ final class WindowPrompts {
         private var wasUpdated = false
     #endif
 
-    private var current: AlertViewController?
+    private var current: SystemAlert?
+    /// The tab or the clipboard request `current` is about.
+    private var subject: AnyObject?
     private var owesAnswered = false
     private var isReviewScheduled = false
     private var observations: Set<AnyCancellable> = []
@@ -45,7 +47,7 @@ final class WindowPrompts {
             .store(in: &observations)
         tabManager.$clipboardRequests
             .sink { [weak self] requests in
-                self?.clipboardRequest = requests.first
+                self?.clipboardRequest = requests.first?.request
                 self?.reviewSoon()
             }
             .store(in: &observations)
@@ -64,7 +66,7 @@ final class WindowPrompts {
                 }
                 .store(in: &observations)
         #endif
-        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+        NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             .sink { [weak self] _ in self?.reviewSoon() }
             .store(in: &observations)
     }
@@ -81,7 +83,11 @@ final class WindowPrompts {
     }
 
     private func review() {
-        guard current == nil, let window, !AlertViewController.isShowing(in: window) else { return }
+        if let current, let subject, subject !== closingTab, subject !== clipboardRequest {
+            self.subject = nil
+            current.close { [weak self] in self?.release() }
+        }
+        guard current == nil, let window, !SystemAlert.isShowing(in: window) else { return }
         if let alert = nextAlert() {
             current = alert
             alert.present(in: window)
@@ -93,8 +99,9 @@ final class WindowPrompts {
 
     /// An answer frees this window's place first and tells the model second: the model may send the next question at once.
     /// It is told even if the window closed under the alert.
-    private func nextAlert() -> AlertViewController? {
+    private func nextAlert() -> SystemAlert? {
         if let closingTab {
+            subject = closingTab
             return PromptAlerts.closeTab(closingTab, in: tabManager) { [weak self, tabManager] in
                 self?.closingTab = nil
                 self?.release()
@@ -102,10 +109,11 @@ final class WindowPrompts {
             }
         }
         if let clipboardRequest {
+            subject = clipboardRequest
             return PromptAlerts.clipboard(clipboardRequest) { [weak self, tabManager] in
                 self?.clipboardRequest = nil
                 self?.release()
-                tabManager.finishClipboardRequest()
+                tabManager.finish(clipboardRequest)
             }
         }
         #if !GHOST_REMOTE
@@ -128,6 +136,7 @@ final class WindowPrompts {
 
     private func release() {
         current = nil
+        subject = nil
         owesAnswered = true
         reviewSoon()
     }

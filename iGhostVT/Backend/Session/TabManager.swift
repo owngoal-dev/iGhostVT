@@ -81,7 +81,7 @@ final class TabManager: ObservableObject {
     }
 
     @Published var closeRequest: TerminalTab?
-    @Published private(set) var clipboardRequests: [TerminalClipboardConfirmationRequest] = []
+    @Published private(set) var clipboardRequests: [(tab: TerminalTab.ID, request: TerminalClipboardConfirmationRequest)] = []
 
     private var networkSubscription: AnyCancellable?
     private var pairedHostsSubscription: AnyCancellable?
@@ -349,8 +349,8 @@ final class TabManager: ObservableObject {
         if let remoteHostID {
             RemoteTabDefaults.noteOpened(onHostID: remoteHostID)
         }
-        tab.terminal.onClipboardConfirmationRequest = { [weak self] request in
-            self?.clipboardRequests.append(request)
+        tab.terminal.onClipboardConfirmationRequest = { [weak self, id = tab.id] request in
+            self?.clipboardRequests.append((id, request))
         }
         tab.onSessionExit = { [weak self, weak tab] in
             guard let self, let tab else { return }
@@ -396,9 +396,8 @@ final class TabManager: ObservableObject {
         }
     }
 
-    func finishClipboardRequest() {
-        guard !clipboardRequests.isEmpty else { return }
-        clipboardRequests.removeFirst()
+    func finish(_ request: TerminalClipboardConfirmationRequest) {
+        clipboardRequests.removeAll { $0.request === request }
     }
 
     enum Origin {
@@ -483,6 +482,14 @@ final class TabManager: ObservableObject {
     }
 
     private func notifyTabsRemoved() {
+        // Nothing is left to ask about these. A clipboard request let go of without an answer is denied.
+        let open = Set(tabs.map(\.id))
+        if let closeRequest, !open.contains(closeRequest.id) {
+            self.closeRequest = nil
+        }
+        if clipboardRequests.contains(where: { !open.contains($0.tab) }) {
+            clipboardRequests.removeAll { !open.contains($0.tab) }
+        }
         SessionActivityController.shared.refresh()
         RemoteBackgroundGrace.noteTabsChanged()
     }

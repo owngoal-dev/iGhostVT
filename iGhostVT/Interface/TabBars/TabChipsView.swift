@@ -7,7 +7,7 @@ import Combine
 import UIKit
 import UniformTypeIdentifiers
 
-/// A window's tabs in a row (the top strip) or a column (the Duo's side strip), scrolling once they do not fit.
+/// A window's tabs in the top strip's row, scrolling once they do not fit.
 ///
 /// A held chip is carried by a press of the strip's own rather than by system drag and drop, which lifts later and
 /// cannot show on the chip what letting go will do. The tabs change places when it is let go, not on the way: until
@@ -34,7 +34,6 @@ final class TabChipsView: UIView {
     }
 
     private let tabManager: TabManager
-    private let axis: NSLayoutConstraint.Axis
     private let scrollView = UIScrollView()
     private let press = UILongPressGestureRecognizer()
     private var chips: [TerminalTab.ID: TabChipView] = [:]
@@ -44,15 +43,13 @@ final class TabChipsView: UIView {
     private weak var hoveredTab: TerminalTab?
     private var tabChanges: AnyCancellable?
 
-    init(tabManager: TabManager, axis: NSLayoutConstraint.Axis) {
+    init(tabManager: TabManager) {
         self.tabManager = tabManager
-        self.axis = axis
         super.init(frame: .zero)
         clipsToBounds = true
         layer.cornerCurve = .continuous
 
         scrollView.showsHorizontalScrollIndicator = false
-        scrollView.showsVerticalScrollIndicator = false
         scrollView.contentInsetAdjustmentBehavior = .never
         // A tap on the status bar belongs to the terminal.
         scrollView.scrollsToTop = false
@@ -79,12 +76,11 @@ final class TabChipsView: UIView {
 
     /// Everything along the strip is measured from its first tab on: from the right in a right-to-left row.
     private var isMirrored: Bool {
-        axis == .horizontal && effectiveUserInterfaceLayoutDirection == .rightToLeft
+        effectiveUserInterfaceLayoutDirection == .rightToLeft
     }
 
     private var chipLength: CGFloat {
-        guard axis == .horizontal else { return TabChipView.cellSize.height }
-        return TabDragRules.chipLength(
+        TabDragRules.chipLength(
             available: bounds.width - Self.gap * 2,
             count: tabManager.tabs.count,
             spacing: Self.gap,
@@ -101,22 +97,12 @@ final class TabChipsView: UIView {
         CGFloat(max(tabManager.tabs.count, 1)) * step + Self.gap
     }
 
-    private var visibleLength: CGFloat {
-        axis == .horizontal ? bounds.width : bounds.height
-    }
-
     private func start(ofSlot slot: Int) -> CGFloat {
         Self.gap + CGFloat(slot) * step
     }
 
     private func along(_ point: CGPoint, length: CGFloat) -> CGFloat {
-        if axis == .vertical {
-            point.y
-        } else if isMirrored {
-            length - point.x
-        } else {
-            point.x
-        }
+        isMirrored ? length - point.x : point.x
     }
 
     override func didMoveToWindow() {
@@ -128,7 +114,7 @@ final class TabChipsView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.cornerRadius = axis == .horizontal ? bounds.height / 2 : DS.Radius.l
+        layer.cornerRadius = bounds.height / 2
         // A press that ended without a word leaves no chip hanging off its slot.
         if carried != nil, press.state == .possible {
             settle()
@@ -144,9 +130,7 @@ final class TabChipsView: UIView {
         // What a mirrored row has scrolled away lies left of it, and must stay as far away when the row grows.
         let scrolledPast = max(0, scrollView.contentSize.width - scrollView.bounds.maxX)
         scrollView.frame = bounds
-        scrollView.contentSize = axis == .horizontal
-            ? CGSize(width: max(contentLength, bounds.width), height: bounds.height)
-            : CGSize(width: bounds.width, height: contentLength)
+        scrollView.contentSize = CGSize(width: max(contentLength, bounds.width), height: bounds.height)
         if isMirrored {
             let x = max(0, scrollView.contentSize.width - bounds.width - scrolledPast)
             if x != scrollView.contentOffset.x {
@@ -178,25 +162,17 @@ final class TabChipsView: UIView {
 
     /// By center and bounds: a carried chip is scaled, and has no frame to set.
     private func place(_ chip: TabChipView, at start: CGFloat) {
-        let size: CGSize
-        let center: CGPoint
-        if axis == .horizontal {
-            size = CGSize(width: chipLength, height: max(0, bounds.height - Self.gap * 2))
-            let middle = start + size.width / 2
-            center = CGPoint(x: isMirrored ? scrollView.contentSize.width - middle : middle, y: bounds.midY)
-        } else {
-            size = CGSize(width: max(0, bounds.width - Self.gap * 2), height: chipLength)
-            center = CGPoint(x: bounds.midX, y: start + size.height / 2)
-        }
+        let size = CGSize(width: chipLength, height: max(0, bounds.height - Self.gap * 2))
+        let middle = start + size.width / 2
         chip.bounds = CGRect(origin: .zero, size: size)
-        chip.center = center
+        chip.center = CGPoint(x: isMirrored ? scrollView.contentSize.width - middle : middle, y: bounds.midY)
         chip.layoutIfNeeded()
     }
 
     /// Scrolls just far enough to show all of a tab's chip.
     private func reveal(_ tab: TerminalTab?) {
-        guard visibleLength > 0 else { return }
-        if contentLength <= visibleLength {
+        guard bounds.width > 0 else { return }
+        if contentLength <= bounds.width {
             scrollView.contentOffset = .zero
         } else if let chip = tab.flatMap({ chips[$0.id] }) {
             scrollView.scrollRectToVisible(chip.frame.insetBy(dx: -Self.gap, dy: -Self.gap), animated: false)
@@ -209,7 +185,7 @@ final class TabChipsView: UIView {
         let tabs = tabManager.tabs
         let shown = Set(chips.keys)
         let leaving = chips.filter { id, _ in !tabs.contains { $0.id == id } }.map(\.value)
-        let arriving = tabs.filter { !shown.contains($0.id) }.map { TabChipView(tab: $0, in: tabManager, axis: axis) }
+        let arriving = tabs.filter { !shown.contains($0.id) }.map { TabChipView(tab: $0, in: tabManager) }
         for chip in leaving {
             chips[chip.tab.id] = nil
             // The others close up over it.
@@ -225,7 +201,7 @@ final class TabChipsView: UIView {
         }
         // Not for a tab that only left: a strip scrolled along to close several would jump back after each.
         let showsAnother = !arriving.isEmpty || shownActiveID != tabManager.activeTabID
-            || contentLength <= visibleLength
+            || contentLength <= bounds.width
         shownActiveID = tabManager.activeTabID
 
         // The tab ended under the finger.
@@ -338,7 +314,6 @@ final class TabChipsView: UIView {
         carried.along = carried.startAlong - carried.gripAlong
             + along(press.location(in: scrollView), length: scrollView.contentSize.width)
 
-        let pull = axis == .horizontal ? travel.y : travel.x
         let tab = carried.tab
         carried.destination = otherWindow(at: press.location(in: nil))
             .flatMap { TabWindowMove.canMerge(tab) ? $0 : nil }
@@ -351,9 +326,9 @@ final class TabChipsView: UIView {
                 count: tabManager.tabs.count,
             ),
             from: index,
-            crossDistance: pull,
+            crossDistance: travel.y,
             isOverOtherWindow: carried.destination != nil,
-            canMove: abs(pull) > TabDragRules.detachDistance && TabWindowMove.canMove(tab, in: tabManager),
+            canMove: abs(travel.y) > TabDragRules.detachDistance && TabWindowMove.canMove(tab, in: tabManager),
         )
         self.carried = carried
 
@@ -418,18 +393,14 @@ final class TabChipsView: UIView {
         guard let carried, carried.isMoving, !carried.leavesStrip else { return }
         let speed = TabDragRules.autoscrollSpeed(
             at: along(press.location(in: self), length: bounds.width),
-            length: visibleLength,
+            length: bounds.width,
         )
         // Not for a chip merely picked up there and on its way back in.
         guard speed * (carried.along - carried.startAlong) > 0 else { return }
         let travel = speed * CGFloat(link.targetTimestamp - link.timestamp)
         var offset = scrollView.contentOffset
-        if axis == .horizontal {
-            let limit = scrollView.contentSize.width - bounds.width
-            offset.x = min(max(offset.x + (isMirrored ? -travel : travel), 0), max(0, limit))
-        } else {
-            offset.y = min(max(offset.y + travel, 0), max(0, scrollView.contentSize.height - bounds.height))
-        }
+        let limit = scrollView.contentSize.width - bounds.width
+        offset.x = min(max(offset.x + (isMirrored ? -travel : travel), 0), max(0, limit))
         guard offset != scrollView.contentOffset else { return }
         scrollView.contentOffset = offset
         carry()

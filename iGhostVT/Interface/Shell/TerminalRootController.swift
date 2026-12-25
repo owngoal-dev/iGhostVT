@@ -25,7 +25,6 @@ final class TerminalRootController: UIViewController {
     private let findDock = FindDockView()
     private let bottomBar: BottomBarView
     private let topStrip: TabStripView
-    private let sideStrip: SideStripView
     /// Made when it is first shown: a phone held upright never does.
     private var sidebar: SidebarListView?
     private var divider: SidebarDivider?
@@ -33,7 +32,6 @@ final class TerminalRootController: UIViewController {
     private var layout: PaneLayout?
     private var layoutInput: PaneLayout.Input?
     private var layoutCount = 0
-    private var controlInsets = WindowControlInsets()
     /// Set while the window turns, folds or is resized: size class, size and safe area do not change together.
     private var isInTransition = false
 
@@ -52,7 +50,6 @@ final class TerminalRootController: UIViewController {
         sidebarState = interface.sidebar
         bottomBar = BottomBarView(tabManager: tabManager, interface: interface)
         topStrip = TabStripView(tabManager: tabManager, interface: interface)
-        sideStrip = SideStripView(tabManager: tabManager, interface: interface)
         focus = FocusCoordinator(
             tabManager: tabManager,
             interface: interface,
@@ -69,16 +66,24 @@ final class TerminalRootController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    #if !targetEnvironment(macCatalyst)
+        /// Down a side, the status bar would take its column from every row of the terminal.
+        @available(iOS 27.1, *)
+        override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+            .disabled
+        }
+    #endif
+
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for view in [paneHost, noTabs, findDock, bottomBar, topStrip, sideStrip] {
+        for view in [paneHost, noTabs, findDock, bottomBar, topStrip] {
             self.view.addSubview(view)
             // VoiceOver reads each part through before the next, rather than across the window line by line.
             view.shouldGroupAccessibilityChildren = true
         }
-        for view in [noTabs, findDock, topStrip, sideStrip] {
+        for view in [noTabs, findDock, topStrip] {
             view.isHidden = true
         }
         findDock.alpha = 0
@@ -196,7 +201,7 @@ final class TerminalRootController: UIViewController {
                 }
                 .store(in: &cancellables)
         }
-        NotificationCenter.default.publisher(for: AlertViewController.didDisappear)
+        NotificationCenter.default.publisher(for: SystemAlert.didDisappear)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.alertDidDisappear() }
             .store(in: &cancellables)
@@ -406,11 +411,7 @@ final class TerminalRootController: UIViewController {
     /// Reads the window in this one place, for `PaneLayout` to work everything out from.
     private func currentInput(of window: UIWindow) -> PaneLayout.Input {
         let safeArea = window.safeAreaInsets
-        var safeRight = safeArea.right
-        #if DEBUG
-            // A Duo's status bar at the side, on a simulator that takes touches.
-            safeRight += UserDefaults.standard.double(forKey: "UITestTrailingInset")
-        #endif
+        let controls = WindowControlInsets(of: view)
         let isRegular = traitCollection.usesRegularChrome
         let sidebarWidth = draggedSidebarWidth ?? CGFloat(sidebarState.sidebarWidth)
         return PaneLayout.Input(
@@ -418,7 +419,7 @@ final class TerminalRootController: UIViewController {
             safeTop: safeArea.top,
             safeLeft: safeArea.left,
             safeBottom: safeArea.bottom,
-            safeRight: safeRight,
+            safeRight: safeArea.right,
             isRegular: isRegular,
             isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
             sidebarWidth: isRegular && sidebarState.showsSidebar ? sidebarWidth : nil,
@@ -426,7 +427,9 @@ final class TerminalRootController: UIViewController {
             isFinding: isFinding,
             statusBarCrossesTop: window.isCrossedByStatusBar,
             hasHomeIndicator: UIDevice.current.userInterfaceIdiom == .phone && safeArea.bottom > 0,
-            windowControlsTop: controlInsets.top,
+            windowControlsTop: controls.top,
+            windowControlsLeading: controls.leading,
+            topBar: view.topBarInsets,
         )
     }
 
@@ -439,12 +442,13 @@ final class TerminalRootController: UIViewController {
         if layout != nil, window.windowScene?.activationState == .background {
             return
         }
-        let controls = WindowControlInsets(of: view)
-        let controlsMoved = controls != controlInsets
-        controlInsets = controls
         let input = currentInput(of: window)
-        guard input != layoutInput || controlsMoved else { return }
+        guard input != layoutInput else { return }
         let isFirst = layout == nil
+        // The system lays the window out as the status bar takes more or less of its row, but moves nothing itself.
+        var previous = layoutInput
+        previous?.topBar = input.topBar
+        let spring = spring ?? (previous == input ? .smooth : nil)
         let layout = PaneLayout(input)
         layoutInput = input
         layoutCount += 1
@@ -481,9 +485,8 @@ final class TerminalRootController: UIViewController {
         let shown: UIView = switch layout.placement {
         case .bottomBar: bottomBar
         case .topStrip: topStrip
-        case .sideStrip: sideStrip
         }
-        for bar in [bottomBar, topStrip, sideStrip] as [UIView] where bar.isHidden != (bar !== shown) {
+        for bar in [bottomBar, topStrip] as [UIView] where bar.isHidden != (bar !== shown) {
             bar.isHidden = bar !== shown
             if bar === shown {
                 bar.frame = layout.tabBar
@@ -507,12 +510,8 @@ final class TerminalRootController: UIViewController {
             bottomBar.layoutIfNeeded()
         case .topStrip:
             topStrip.frame = layout.tabBar
-            topStrip.leadingInset = layout.sidebar == nil ? controlInsets.leading : 0
+            topStrip.leadingInset = layout.sidebar == nil ? layout.leadingInset : 0
             topStrip.layoutIfNeeded()
-        case .sideStrip:
-            sideStrip.frame = layout.tabBar
-            sideStrip.bottomInset = layout.sideStripBottomInset
-            sideStrip.layoutIfNeeded()
         }
         findDock.layoutIfNeeded()
         placeSidebar(layout, input)
@@ -559,9 +558,9 @@ final class TerminalRootController: UIViewController {
 
     private func sidebarInsets(_ layout: PaneLayout, _ input: PaneLayout.Input) -> SidebarListView.Insets {
         SidebarListView.Insets(
-            top: input.safeTop,
-            leading: controlInsets.leading,
-            safeBottom: layout.sidebarSafeBottom,
+            top: layout.sidebarTop,
+            leading: layout.leadingInset,
+            safeBottom: input.safeBottom,
             bottomGap: layout.sidebarBottomGap,
             footerLift: layout.sidebarFooterLift,
             listCover: layout.sidebarListCover,
@@ -588,7 +587,7 @@ final class TerminalRootController: UIViewController {
         sidebar.isHidden = true
         sidebar.shouldGroupAccessibilityChildren = true
         sidebar.backgroundColor = AppTheme.shared.backgroundColor
-        view.insertSubview(sidebar, aboveSubview: sideStrip)
+        view.insertSubview(sidebar, aboveSubview: topStrip)
         self.sidebar = sidebar
         return sidebar
     }
@@ -661,15 +660,15 @@ final class TerminalRootController: UIViewController {
         animated flag: Bool,
         completion: (() -> Void)? = nil,
     ) {
-        if viewControllerToPresent is AlertViewController {
-            focus.keyboardWillBeTaken()
+        if viewControllerToPresent is SystemAlert {
+            focus.alertWillAppear()
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
 
     /// A turn after the alert left, by when its button did what it does and another alert may be up.
     private func alertDidDisappear() {
-        guard let window = view.window, prompts?.isShowing != true, !AlertViewController.isShowing(in: window) else {
+        guard let window = view.window, prompts?.isShowing != true, !SystemAlert.isShowing(in: window) else {
             return
         }
         focus.keyboardMayReturn()

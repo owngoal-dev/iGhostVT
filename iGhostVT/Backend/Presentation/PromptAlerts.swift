@@ -7,28 +7,28 @@ import Foundation
 import GhosttyTerminal
 
 /// The questions a terminal window asks: closing a tab, the clipboard, moving the app, and an update on disk.
+/// `finish` comes before a tab closes: the next one takes the keyboard as it does, and gets none while a question is open.
 @MainActor
 enum PromptAlerts {
     static func closeTab(
         _ tab: TerminalTab,
         in tabManager: TabManager,
         finish: @escaping () -> Void,
-    ) -> AlertViewController {
+    ) -> SystemAlert {
         if let hostName = tab.remoteHostName {
-            return AlertViewController(
+            return SystemAlert(
                 title: "Close “\(tab.displayTitle)”?",
                 message: "The terminal can keep running on “\(hostName)”.",
-                // Detach leads as Return's default; Cancel stays last as the unanswered-dismissal fallback.
                 actions: [
-                    AlertAction("Detach Session", kind: .highlighted, closesTab: true) {
+                    AlertAction("Detach Session", isDefault: true) {
+                        finish()
                         tabManager.detach(tab)
-                        finish()
                     },
-                    AlertAction("Terminate Session", kind: .filled, closesTab: true) {
+                    AlertAction("Terminate Session", role: .destructive) {
+                        finish()
                         tabManager.close(tab, from: .confirmation)
-                        finish()
                     },
-                    AlertAction("Cancel", handler: finish),
+                    AlertAction("Cancel", role: .cancel, handler: finish),
                 ],
             )
         }
@@ -37,14 +37,14 @@ enum PromptAlerts {
         } else {
             "This closes the tab and stops everything running in it."
         }
-        return AlertViewController(
+        return SystemAlert(
             title: "Close “\(tab.displayTitle)”?",
             message: message,
             actions: [
-                AlertAction("Cancel", handler: finish),
-                AlertAction("Close Tab", kind: .highlighted, closesTab: true) {
-                    tabManager.close(tab, from: .confirmation)
+                AlertAction("Cancel", role: .cancel, handler: finish),
+                AlertAction("Close Tab", role: .destructive, isDefault: true) {
                     finish()
+                    tabManager.close(tab, from: .confirmation)
                 },
             ],
         )
@@ -54,16 +54,16 @@ enum PromptAlerts {
     static func clipboard(
         _ request: TerminalClipboardConfirmationRequest,
         finish: @escaping () -> Void,
-    ) -> AlertViewController {
-        AlertViewController(
+    ) -> SystemAlert {
+        SystemAlert(
             title: title(for: request.kind),
             message: message(for: request),
             actions: [
-                AlertAction("Deny") {
+                AlertAction("Deny", role: .cancel) {
                     request.respond(allow: false)
                     finish()
                 },
-                AlertAction("Allow", kind: .highlighted) {
+                AlertAction("Allow", isDefault: true) {
                     request.respond(allow: true)
                     finish()
                 },

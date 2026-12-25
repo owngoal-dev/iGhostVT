@@ -53,12 +53,12 @@ enum RemoteDeviceText {
         in window: PlatformWindow?,
         onForget: @escaping () -> Void,
     ) {
-        AlertViewController(
+        SystemAlert(
             title: "Forget “\(host.displayName)”?",
             message: "To connect again, pair it again.",
             actions: [
-                AlertAction("Cancel"),
-                AlertAction("Forget", kind: .highlighted) {
+                AlertAction("Cancel", role: .cancel),
+                AlertAction("Forget", role: .destructive, isDefault: true) {
                     PairedRemoteHostStore.remove(id: host.id)
                     onForget()
                 },

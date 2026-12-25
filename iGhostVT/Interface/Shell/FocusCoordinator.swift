@@ -46,7 +46,7 @@ final class FocusCoordinator {
     /// An alert is up, or the next one is about to be.
     private var hasOpenQuestion: Bool {
         tabManager.closeRequest != nil || !tabManager.clipboardRequests.isEmpty
-            || interface.window.map(AlertViewController.isShowing(in:)) == true
+            || interface.window.map(SystemAlert.isShowing(in:)) == true
     }
 
     /// Gives the active terminal the keyboard. On iOS this raises the software keyboard.
@@ -130,6 +130,15 @@ final class FocusCoordinator {
             return
         }
         isOwedKeyboard = focusLeavesKeysAlone || tab.isKeyboardLocked
+    }
+
+    /// UIKit gives the keyboard back as an alert starts to go, and runs what was answered only once it is gone. A terminal
+    /// that lets go of it first gets nothing back: the keys would come up for a tab about to close, then for the next one.
+    func alertWillAppear() {
+        keyboardWillBeTaken()
+        if let terminal = interface.window?.firstResponderView as? LockableTerminalView {
+            _ = terminal.resignFirstResponder()
+        }
     }
 
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before

@@ -25,7 +25,7 @@ final class MCPServerModel: ObservableObject {
 
     private var loop: Task<Void, Never>?
     private weak var window: PlatformWindow?
-    private var shown: (requestID: UInt64, alert: AlertViewController)?
+    private var shown: (requestID: UInt64, alert: SystemAlert)?
     private var answered: Set<UInt64> = []
 
     func setWindow(_ window: PlatformWindow?) {
@@ -101,12 +101,12 @@ final class MCPServerModel: ObservableObject {
         }
         guard let request = waiting.first(where: { !answered.contains($0.id) }), let window else { return }
         let name = request.clientName.isEmpty ? String(localized: "An MCP client") : request.clientName
-        let alert = AlertViewController(
+        let alert = SystemAlert(
             title: "“\(name)” Would Like to Use Your Terminals",
             message: "It could run commands and read what your terminals show. Allow it only if \(name) shows the code \(request.spacedCode).",
             actions: [
-                AlertAction("Don’t Allow") { [weak self] in self?.answer(request.id, allow: false) },
-                AlertAction("Allow", kind: .highlighted) { [weak self] in self?.answer(request.id, allow: true) },
+                AlertAction("Don’t Allow", role: .cancel) { [weak self] in self?.answer(request.id, allow: false) },
+                AlertAction("Allow", isDefault: true) { [weak self] in self?.answer(request.id, allow: true) },
             ],
         )
         shown = (request.id, alert)

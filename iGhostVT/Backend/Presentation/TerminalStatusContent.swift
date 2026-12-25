@@ -67,7 +67,7 @@ enum TerminalStatusContent: Equatable {
                 message: reason,
                 actions: [
                     AlertAction("Close Tab", handler: onCloseTab),
-                    AlertAction("Retry", kind: .highlighted) { store.connect() },
+                    AlertAction("Retry", isDefault: true) { store.connect() },
                 ],
             ))
         case let .elsewhere(holder):
@@ -107,7 +107,7 @@ enum TerminalStatusContent: Equatable {
                 : String(localized: "Use Here moves it to this device."),
             actions: [
                 AlertAction("Close Tab", handler: onCloseTab),
-                AlertAction("Use Here", kind: .highlighted) { store.takeOver() },
+                AlertAction("Use Here", isDefault: true) { store.takeOver() },
             ],
         )
     }

@@ -46,7 +46,7 @@ struct SessionStatusOverlay: View {
             // Window's `relocationPrompt` modal sits over this dim.
             EmptyView()
         case .notRegistered:
-            AlertCardView(
+            StatusCardView(
                 title: String(localized: "Turn On Terminal Helper"),
                 message: String(
                     localized: """
@@ -54,11 +54,11 @@ struct SessionStatusOverlay: View {
                     off. Turn it back on to open a terminal.
                     """,
                 ),
-                actions: [AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() }],
+                actions: [AlertAction("Turn On Helper", isDefault: true) { agent.activate() }],
                 claimsFirstResponder: isActive,
             )
         case .needsApproval:
-            AlertCardView(
+            StatusCardView(
                 title: String(localized: "Allow Terminal Helper"),
                 message: String(
                     localized: """
@@ -69,14 +69,14 @@ struct SessionStatusOverlay: View {
                 ),
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Open Login Items", kind: .highlighted) {
+                    AlertAction("Open Login Items", isDefault: true) {
                         agent.openLoginItemsSettings()
                     },
                 ],
                 claimsFirstResponder: isActive,
             )
         case .brokenInstallation:
-            AlertCardView(
+            StatusCardView(
                 title: String(localized: "Broken Installation"),
                 message: String(
                     localized: """
@@ -86,19 +86,19 @@ struct SessionStatusOverlay: View {
                 ),
                 actions: [
                     AlertAction("Quit") { agent.quit() },
-                    AlertAction("Download", kind: .highlighted) {
+                    AlertAction("Download", isDefault: true) {
                         UIApplication.shared.open(MacLaunchAgent.downloadPageURL)
                     },
                 ],
                 claimsFirstResponder: isActive,
             )
         case let .failed(reason):
-            AlertCardView(
+            StatusCardView(
                 title: String(localized: "Terminal Helper Unavailable"),
                 message: reason,
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() },
+                    AlertAction("Turn On Helper", isDefault: true) { agent.activate() },
                 ],
                 claimsFirstResponder: isActive,
             )
@@ -144,10 +144,15 @@ struct SessionStatusOverlay: View {
     }
 
     private func dimmedCard(@ViewBuilder _ content: () -> some View) -> some View {
-        AlertBackdrop(content: content)
-            // Extend under the glass bars so the dim doesn't stop at their edge.
-            .ignoresSafeArea(.container)
-            .transition(.opacity)
+        ZStack {
+            Color.black.opacity(0.25)
+                .ignoresSafeArea()
+            content()
+                .padding(DS.Padding.l)
+        }
+        // Extend under the glass bars so the dim doesn't stop at their edge.
+        .ignoresSafeArea(.container)
+        .transition(.opacity)
     }
 
     private func transferPill(_ transfer: ZmodemTransferInfo) -> some View {
@@ -189,7 +194,7 @@ struct SessionStatusOverlay: View {
     }
 
     private func elsewhereCard(holder: String?) -> some View {
-        AlertCardView(
+        StatusCardView(
             title: holder.map {
                 String.localizedStringWithFormat(
                     NSLocalizedString(
@@ -206,7 +211,7 @@ struct SessionStatusOverlay: View {
                 AlertAction("Close Tab") {
                     onCloseTab()
                 },
-                AlertAction("Use Here", kind: .highlighted) {
+                AlertAction("Use Here", isDefault: true) {
                     store.takeOver()
                 },
             ],
@@ -215,14 +220,14 @@ struct SessionStatusOverlay: View {
     }
 
     private func alertCard(reason: String) -> some View {
-        AlertCardView(
+        StatusCardView(
             title: String(localized: "Terminal Unavailable"),
             message: reason,
             actions: [
                 AlertAction("Close Tab") {
                     onCloseTab()
                 },
-                AlertAction("Retry", kind: .highlighted) {
+                AlertAction("Retry", isDefault: true) {
                     store.connect()
                 },
             ],

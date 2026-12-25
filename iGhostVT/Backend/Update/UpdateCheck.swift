@@ -34,9 +34,8 @@ final class UpdateCheck: ObservableObject {
     private var work: Task<Void, Never>?
     private var download: URLSessionDownloadTask?
     private var progressObservation: NSKeyValueObservation?
-    /// The alert a check runs under on a device, and what it says.
-    private var progressAlert: AlertViewController?
-    private var progressContent: AlertContent?
+    /// The alert a check runs under on a device.
+    private var progressAlert: SystemAlert?
 
     private nonisolated static let latestReleaseURL = URL(string: "https://api.github.com/repos/owngoal-dev/iGhostVT/releases/latest")!
 
@@ -83,15 +82,10 @@ final class UpdateCheck: ObservableObject {
     private func download(in window: PlatformWindow?) {
         guard work == nil else { return }
         #if os(iOS) && !targetEnvironment(macCatalyst)
-            let content = AlertContent(
-                title: String(localized: "Checking for Updates…"),
-                progress: .indeterminate,
+            let alert = SystemAlert(
+                verbatim: String(localized: "Checking for Updates…"),
+                actions: [AlertAction("Cancel", role: .cancel) { UpdateCheck.shared.cancel() }],
             )
-            let alert = AlertViewController(
-                content: content,
-                actions: [AlertAction("Cancel") { UpdateCheck.shared.cancel() }],
-            )
-            progressContent = content
             progressAlert = alert
             alert.present(in: window)
         #endif
@@ -189,16 +183,14 @@ final class UpdateCheck: ObservableObject {
     }
 
     private func showPhase() {
-        guard let progressContent, case let .downloading(version, fraction) = phase else { return }
-        progressContent.title = String(localized: "Downloading iGhostVT \(version)")
-        progressContent.message = fraction.formatted(.percent.precision(.fractionLength(0)))
-        progressContent.progress = .fraction(fraction)
+        guard let progressAlert, case let .downloading(version, fraction) = phase else { return }
+        progressAlert.title = String(localized: "Downloading iGhostVT \(version)")
+        progressAlert.message = fraction.formatted(.percent.precision(.fractionLength(0)))
     }
 
     private func finish(with outcome: Outcome?, in window: PlatformWindow?) {
         let alert = progressAlert
         progressAlert = nil
-        progressContent = nil
         let next = {
             guard let outcome else { return }
             if case let .downloaded(file) = outcome {
@@ -218,31 +210,31 @@ final class UpdateCheck: ObservableObject {
         }
     }
 
-    private static func alert(for outcome: Outcome) -> AlertViewController {
-        let done = [AlertAction("Done", kind: .highlighted)]
+    private static func alert(for outcome: Outcome) -> SystemAlert {
+        let done = [AlertAction("Done", isDefault: true)]
         switch outcome {
         case let .upToDate(version):
-            return AlertViewController(
+            return SystemAlert(
                 title: "No Update Available",
                 message: "iGhostVT \(version) is the latest version.",
                 actions: done,
             )
         case let .notReady(version):
             #if os(macOS) || targetEnvironment(macCatalyst)
-                return AlertViewController(
+                return SystemAlert(
                     title: "Update Not Ready",
                     message: "iGhostVT \(version) is out, but its notarized Mac download is not ready yet. Try again in a few minutes.",
                     actions: done,
                 )
             #else
-                return AlertViewController(
+                return SystemAlert(
                     title: "Update Not Ready",
                     message: "iGhostVT \(version) is out, but it has no package for this jailbreak.",
                     actions: done,
                 )
             #endif
         case let .failed(reason):
-            return AlertViewController(
+            return SystemAlert(
                 title: "Unable to Check for Updates",
                 message: "\(reason)",
                 actions: done,

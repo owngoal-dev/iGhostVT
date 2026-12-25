@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// UIKit full-screen host for `TabSwitcherView` (avoids SwiftUI `fullScreenCover` stuck-bool bug).
-final class TabSwitcherPanel: OverlayPanelController {
+final class TabSwitcherPanel: UIViewController {
     private let tabManager: TabManager
     private let onClose: () -> Void
     var onAppear: (() -> Void)?
@@ -11,16 +11,31 @@ final class TabSwitcherPanel: OverlayPanelController {
     init(tabManager: TabManager, onClose: @escaping () -> Void) {
         self.tabManager = tabManager
         self.onClose = onClose
-        super.init()
+        super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
         modalTransitionStyle = .coverVertical
     }
 
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        install(TabSwitcherView(tabManager: tabManager) { [weak self] in
+        view.backgroundColor = .clear
+        let switcher = TabSwitcherView(tabManager: tabManager) { [weak self] in
             self?.onClose()
-        })
+        }
+        let host = UIHostingController(
+            rootView: switcher.interfaceTextSize().interfaceAccent().interfaceAppearance()
+        )
+        host.view.backgroundColor = .clear
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addChild(host)
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -157,12 +172,12 @@ struct TabSwitcherView: View {
             tabManager.closeAll()
             return
         }
-        AlertViewController(
+        SystemAlert(
             title: "Close All Tabs?",
             message: "This closes all tabs and stops everything running in them.",
             actions: [
-                AlertAction("Cancel"),
-                AlertAction("Close All", kind: .highlighted) {
+                AlertAction("Cancel", role: .cancel),
+                AlertAction("Close All", role: .destructive, isDefault: true) {
                     tabManager.closeAll()
                 },
             ],

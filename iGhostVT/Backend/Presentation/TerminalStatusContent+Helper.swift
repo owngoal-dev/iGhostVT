@@ -25,7 +25,7 @@ extension TerminalStatusContent {
                     off. Turn it back on to open a terminal.
                     """,
                 ),
-                actions: [AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() }],
+                actions: [AlertAction("Turn On Helper", isDefault: true) { agent.activate() }],
             ))
         case .needsApproval:
             .card(Card(
@@ -39,7 +39,7 @@ extension TerminalStatusContent {
                 ),
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Open Login Items", kind: .highlighted) { agent.openLoginItemsSettings() },
+                    AlertAction("Open Login Items", isDefault: true) { agent.openLoginItemsSettings() },
                 ],
             ))
         case .brokenInstallation:
@@ -53,7 +53,7 @@ extension TerminalStatusContent {
                 ),
                 actions: [
                     AlertAction("Quit") { agent.quit() },
-                    AlertAction("Download", kind: .highlighted) { openInSystem(MacLaunchAgent.downloadPageURL) },
+                    AlertAction("Download", isDefault: true) { openInSystem(MacLaunchAgent.downloadPageURL) },
                 ],
             ))
         case let .failed(reason):
@@ -62,7 +62,7 @@ extension TerminalStatusContent {
                 message: reason,
                 actions: [
                     AlertAction("Check Again") { agent.refresh() },
-                    AlertAction("Turn On Helper", kind: .highlighted) { agent.activate() },
+                    AlertAction("Turn On Helper", isDefault: true) { agent.activate() },
                 ],
             ))
         }

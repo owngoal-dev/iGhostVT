@@ -7,8 +7,8 @@ import Foundation
 
 /// The questions about the installed copy itself, which Ghost Remote never asks.
 extension PromptAlerts {
-    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> AlertViewController {
-        let alert = AlertViewController(
+    static func relocation(_ agent: MacLaunchAgent, finish: @escaping () -> Void) -> SystemAlert {
+        let alert = SystemAlert(
             title: "Move iGhostVT to Applications?",
             message: """
             iGhostVT works from your Applications folder, so your \
@@ -20,28 +20,24 @@ extension PromptAlerts {
                     finish()
                     agent.quit()
                 },
-                AlertAction("Move", kind: .highlighted) {
+                AlertAction("Move", isDefault: true) {
                     finish()
                     agent.moveToApplications()
                 },
             ],
         )
-        // Window close dismisses without an answer; clear the slot instead of running Quit.
+        // Quit is no way to cancel: neither Escape nor closing the window presses it.
         alert.onDismissUnanswered = finish
-        #if os(macOS)
-            // Nor on Escape.
-            alert.cancelAction = nil
-        #endif
         return alert
     }
 
-    static func updated(finish: @escaping () -> Void) -> AlertViewController {
-        AlertViewController(
+    static func updated(finish: @escaping () -> Void) -> SystemAlert {
+        SystemAlert(
             title: "iGhostVT Was Updated",
             message: "This is still the old version. Quit iGhostVT and open it again to use the new one.",
             actions: [
-                AlertAction("Later", handler: finish),
-                AlertAction("Quit", kind: .highlighted) {
+                AlertAction("Later", role: .cancel, handler: finish),
+                AlertAction("Quit", isDefault: true) {
                     finish()
                     AppTermination.terminate()
                 },

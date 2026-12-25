@@ -154,7 +154,9 @@ final class KeyboardState: ObservableObject {
         let bar = accessoryBar(in: window, on: screen)
         guard isSettled else {
             announcedOwnBar = bar.map { abs($0.minY - screenFrame.minY) <= 1 } ?? false
-            return false
+            // Before iOS 27 that is two heights for one dismissal. The bar has no room of its own on the way down.
+            return announcedOwnBar && cover.isVisible && !isSoftwareKeyboard(screenFrame, on: screen)
+                && (window.firstResponderView as? LockableTerminalView)?.isLosingFocus == true
         }
         return announcedOwnBar && bar == nil && !isSoftwareKeyboard(screenFrame, on: screen)
     }

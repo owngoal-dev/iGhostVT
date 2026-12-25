@@ -268,6 +268,7 @@ struct RootView: View {
               !tab.search.isEditing,
               tabManager.closeRequest == nil,
               tabManager.clipboardRequests.isEmpty,
+              window.map(SystemAlert.isShowing(in:)) != true,
               !tab.isCoveredByStatusAlert
         else { return nil }
         return tab

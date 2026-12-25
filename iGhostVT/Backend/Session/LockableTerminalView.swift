@@ -54,6 +54,9 @@
         #endif
         var dictatedText = DictatedText()
 
+        /// While it resigns, before it is no longer the first responder.
+        var isLosingFocus = false
+
         override var canBecomeFirstResponder: Bool {
             !isInteractionLocked && super.canBecomeFirstResponder
         }

@@ -37,7 +37,7 @@ struct WindowControlInsets: Equatable {
 }
 
 extension UIWindow {
-    /// The status bar runs across the top of this window, rather than over a corner of it or down a side.
+    /// The status bar runs across the top of this window, rather than over a corner of it.
     var isCrossedByStatusBar: Bool {
         guard let windowScene, let frame = windowScene.statusBarManager?.statusBarFrame, !frame.isEmpty else {
             return false
@@ -45,5 +45,18 @@ extension UIWindow {
         let overlap = convert(frame, from: windowScene.coordinateSpace).intersection(bounds)
         return !overlap.isNull && overlap.minY <= 0 && overlap.maxY <= safeAreaInsets.top
             && overlap.width >= bounds.width / 2
+    }
+}
+
+extension UIView {
+    /// What the system leaves a bar as high as the top strip beside the status bar. This view has to fill its window.
+    var topBarInsets: TopBarInsets? {
+        #if targetEnvironment(macCatalyst)
+            return nil
+        #else
+            guard #available(iOS 27.1, *), traitCollection.userInterfaceIdiom == .phone else { return nil }
+            let insets = edgeInsets(for: .bar(onEdge: UIRectEdge.top, extent: PaneLayout.topStripHeight))
+            return TopBarInsets(top: insets.top, left: insets.left, right: insets.right)
+        #endif
     }
 }

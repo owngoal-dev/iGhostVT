@@ -15,7 +15,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     let tabManager = TabManager()
     private let interface = WindowInterfaceState()
-    private var agentObserver: AnyCancellable?
+    #if !GHOST_REMOTE
+        private var agentObserver: AnyCancellable?
+    #endif
 
     private static var hasConnectedWindow = false
     #if targetEnvironment(macCatalyst)
@@ -89,7 +91,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         AppearancePreference.applyToWindows()
         InterfaceAccent.applyToWindows()
 
-        observeLaunchAgent()
+        #if !GHOST_REMOTE
+            observeLaunchAgent()
+        #endif
         for context in options.urlContexts {
             open(context.url)
         }
@@ -180,32 +184,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     #endif
 
-    private func observeLaunchAgent() {
-        agentObserver = MacLaunchAgent.shared.$status
-            .removeDuplicates()
-            // Skip initial replay so connecting doesn't begin before scene activation.
-            .dropFirst()
-            .sink { [weak self] status in
-                guard let self else { return }
-                switch status {
-                case .enabled:
-                    #if targetEnvironment(macCatalyst)
-                        if sceneIsActive {
-                            tabManager.noteSceneActive()
-                        }
-                    #else
-                        tabManager.noteSceneActive()
-                    #endif
-                    tabManager.retryFailedTabs()
-                    tabManager.resumeLeftovers()
-                    HostSessionWatcher.shared.check()
-                case .rebinding:
-                    break
-                default:
-                    tabManager.openOwedFreshTab()
-                }
-            }
-    }
+    #if !GHOST_REMOTE
+        private func observeLaunchAgent() {
+            agentObserver = tabManager.followLaunchAgent(isSceneActive: { [weak self] in
+                #if targetEnvironment(macCatalyst)
+                    self?.sceneIsActive == true
+                #else
+                    true
+                #endif
+            })
+        }
+    #endif
 
     func sceneDidDisconnect(_: UIScene) {
         // Nothing in a window that is gone may answer for it, and the Mac's `RootView` is held by these.

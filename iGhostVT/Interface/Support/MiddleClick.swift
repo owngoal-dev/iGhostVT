@@ -114,11 +114,11 @@ private final class MiddleClickReaderView: UIView, UIGestureRecognizerDelegate {
     @MainActor
     private enum MacMiddleClickMonitor {
         private static let readers = NSHashTable<MiddleClickReaderView>.weakObjects()
-        private static var monitor: AnyObject?
+        private static var monitor: CatalystEventMonitor?
         private static weak var pressed: MiddleClickReaderView?
 
-        private static let otherMouseDown = 25
-        private static let otherMouseUp = 26
+        private static let otherMouseDown = CatalystEventMonitor.EventType.otherMouseDown.rawValue
+        private static let otherMouseUp = CatalystEventMonitor.EventType.otherMouseUp.rawValue
         private static let middleButtonNumber = 2
 
         static func add(_ reader: MiddleClickReaderView) {
@@ -131,29 +131,16 @@ private final class MiddleClickReaderView: UIView, UIGestureRecognizerDelegate {
         }
 
         private static func install() {
-            let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
-            guard monitor == nil,
-                  let eventClass = NSClassFromString("NSEvent"),
-                  let method = class_getClassMethod(eventClass, selector)
-            else { return }
-            typealias Handler = @convention(block) (NSObject) -> NSObject?
-            typealias AddMonitor = @convention(c) (AnyClass, Selector, UInt64, Handler) -> AnyObject?
-            let handler: Handler = { event in
-                MainActor.assumeIsolated { handle(event) }
-                return event
+            guard monitor == nil else { return }
+            monitor = CatalystEventMonitor(.otherMouseDown, .otherMouseUp) { event in
+                handle(event)
+                return true
             }
-            let mask: UInt64 = 1 << otherMouseDown | 1 << otherMouseUp
-            monitor = unsafeBitCast(method_getImplementation(method), to: AddMonitor.self)(
-                eventClass,
-                selector,
-                mask,
-                handler
-            )
         }
 
         private static func handle(_ event: NSObject) {
             guard event.value(forKey: "buttonNumber") as? Int == middleButtonNumber,
-                  let type = event.value(forKey: "type") as? Int
+                  let type = event.value(forKey: "type") as? UInt64
             else { return }
             let reader = reader(under: event)
             if type == otherMouseDown {

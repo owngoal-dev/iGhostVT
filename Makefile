@@ -537,9 +537,36 @@ harness:
 		"$(ROOT_DIR)/Tests/SidebarState/main.swift" \
 		-o "$$harness_dir/sidebar-state" && \
 	"$$harness_dir/sidebar-state" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module -module-name GhosttyTerminal \
+		"$(ROOT_DIR)/Tests/WindowPrompts/GhosttyTerminal/ClipboardRequest.swift" \
+		-emit-module-path "$$harness_dir/GhosttyTerminal.swiftmodule" -o "$$harness_dir/libGhosttyTerminal.a" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir" -L "$$harness_dir" -lGhosttyTerminal \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/WindowPrompts.swift" \
+		"$(ROOT_DIR)/Tests/WindowPrompts/main.swift" \
+		-o "$$harness_dir/window-prompts" && \
+	"$$harness_dir/window-prompts" && \
+	xcrun --sdk macosx swiftc -swift-version 6 -I "$$harness_dir" -L "$$harness_dir" -lGhosttyTerminal \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabManager.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabManager+LaunchAgent.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/DaemonSessionDirectory.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/SessionLaunch.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabDrop.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/TabGrouping.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/LaunchRequest.swift" \
+		"$(ROOT_DIR)/Tests/LaunchAgentResume/StandIns.swift" \
+		"$(ROOT_DIR)/Tests/LaunchAgentResume/main.swift" \
+		-o "$$harness_dir/launch-agent-resume" && \
+	"$$harness_dir/launch-agent-resume" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Remote/RemoteSessionCatalog.swift" \
+		"$(ROOT_DIR)/Tests/RemoteSessionCatalog/main.swift" \
+		-o "$$harness_dir/remote-session-catalog" && \
+	"$$harness_dir/remote-session-catalog" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		$$(find "$(ROOT_DIR)/iGhostVT/Backend/Presentation/Rules" "$(ROOT_DIR)/Tests/InterfaceRules" -name '*.swift' | sort) \
 		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/DesignTokens.swift" "$(ROOT_DIR)/iGhostVTMac/Window/WindowLayout.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/App/KeyChord.swift" \
 		-o "$$harness_dir/interface-rules" && \
 	"$$harness_dir/interface-rules" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
@@ -548,13 +575,11 @@ harness:
 		-o "$$harness_dir/window-buttons" && \
 	"$$harness_dir/window-buttons" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
-		"$(ROOT_DIR)"/iGhostVT/Backend/Presentation/{AlertAction,DesignTokens,TextRoleFont}.swift \
-		"$(ROOT_DIR)/iGhostVT/Backend/Theme/TextSize.swift" "$(ROOT_DIR)/iGhostVT/Backend/Session/UserDefaults+ObserveChanges.swift" \
-		"$(ROOT_DIR)"/iGhostVTMac/Overlays/{AlertCard,AlertViewController,GlassPanelView,WrappingLabel}.swift \
-		"$(ROOT_DIR)"/iGhostVTMac/Style/{DesignSystem+AppKit,GlassView,StyledLabel}.swift \
-		$$(find "$(ROOT_DIR)/Tests/AlertKeys" -name '*.swift' | sort) \
-		-o "$$harness_dir/alert-keys" && \
-	"$$harness_dir/alert-keys" && \
+		"$(ROOT_DIR)/iGhostVT/Backend/Presentation/AlertAction.swift" "$(ROOT_DIR)/iGhostVTMac/Overlays/SystemAlert.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
+		$$(find "$(ROOT_DIR)/Tests/SystemAlerts" -name '*.swift' | sort) \
+		-o "$$harness_dir/system-alerts" && \
+	"$$harness_dir/system-alerts" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
 		"$(ROOT_DIR)/iGhostVTMac/Terminal/BlankFrame.swift" \
 		$$(find "$(ROOT_DIR)/Tests/BlankFrame" -name '*.swift' | sort) \

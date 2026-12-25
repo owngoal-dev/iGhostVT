@@ -94,16 +94,13 @@ final class TerminalWindowController: NSWindowController {
         tabManager.didChange.sink { [weak self] _ in
             self?.followActiveTab()
         }.store(in: &subscriptions)
-        MacLaunchAgent.shared.$status
-            .removeDuplicates()
-            .dropFirst()
-            // Sent ahead of the change, which everything below reads.
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] status in
-                self?.agentDidChange(to: status)
-            }.store(in: &subscriptions)
+        tabManager.followLaunchAgent(isSceneActive: { [weak self] in
+            self?.isActive == true
+        }, then: { [weak self] in
+            self?.focus.update()
+        }).store(in: &subscriptions)
         let center = NotificationCenter.default
-        center.publisher(for: AlertViewController.didDisappear)
+        center.publisher(for: SystemAlert.didDisappear)
             // The next alert of a queue comes up in the same turn.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -136,23 +133,6 @@ final class TerminalWindowController: NSWindowController {
 
     // MARK: - The helper, and coming to the front
 
-    private func agentDidChange(to status: MacLaunchAgent.Status) {
-        switch status {
-        case .enabled:
-            if isActive {
-                tabManager.noteSceneActive()
-            }
-            tabManager.retryFailedTabs()
-            tabManager.resumeLeftovers()
-            HostSessionWatcher.shared.check()
-        case .rebinding:
-            break
-        default:
-            tabManager.openOwedFreshTab()
-        }
-        focus.update()
-    }
-
     private var isActive: Bool {
         NSApp.isActive && window?.isVisible == true
     }
@@ -178,7 +158,7 @@ final class TerminalWindowController: NSWindowController {
 
     private var isShowingModal: Bool {
         guard let window else { return true }
-        return interface.isSwitcherShowing || window.attachedSheet != nil || AlertViewController.isShowing(in: window)
+        return interface.isSwitcherShowing || window.attachedSheet != nil || SystemAlert.isShowing(in: window)
     }
 
     private func tab(for sender: Any?) -> TerminalTab? {
@@ -209,6 +189,11 @@ extension TerminalWindowController: NSWindowDelegate {
 
     func windowDidDeminiaturize(_: Notification) {
         noteActive()
+    }
+
+    /// Menu commands such as Paste reach the first responder of a window under an alert.
+    func windowWillBeginSheet(_: Notification) {
+        focus.update()
     }
 
     /// The window can be key again before its sheet is off it.

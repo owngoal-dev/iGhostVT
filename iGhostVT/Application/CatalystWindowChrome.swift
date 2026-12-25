@@ -93,7 +93,7 @@ import UIKit
         }
 
         @MainActor
-        private static func hostWindow(for scene: UIScene) -> NSObject? {
+        static func hostWindow(for scene: UIScene) -> NSObject? {
             guard let windowScene = scene as? UIWindowScene,
                   let uiWindow = windowScene.windows.first,
                   let app = nsApplication,

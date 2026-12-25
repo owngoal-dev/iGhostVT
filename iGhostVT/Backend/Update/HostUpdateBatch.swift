@@ -33,7 +33,7 @@ final class HostUpdateBatch: ObservableObject {
     @Published private(set) var isAsking = false
     private var asking = 0
     /// Retained here because the alert queue only holds a weak reference while waiting for another alert.
-    private var confirmation: AlertViewController?
+    private var confirmation: SystemAlert?
 
     private init() {
         // A device forgotten mid-run takes its row away; its phase goes too,
@@ -185,17 +185,16 @@ final class HostUpdateBatch: ObservableObject {
 
     private func confirm(_ found: [Found], in window: PlatformWindow?, ask: Int) {
         let versions = Set(found.map(\.version))
-        let content: AlertContent
+        let title: String
+        let message: String
         if found.count == 1, let only = found.first {
             let name = Self.name(only.hostID)
-            content = AlertContent(
-                title: EditionText.install(only.version, on: name),
-                message: EditionText.installNote(installed: only.installed, on: name, keepsSessions: only.keepsSessions),
-            )
+            title = EditionText.install(only.version, on: name)
+            message = EditionText.installNote(installed: only.installed, on: name, keepsSessions: only.keepsSessions)
         } else {
             let names = ListFormatter.localizedString(byJoining: found.map { Self.name($0.hostID) })
             // The message names every device, so the title needs no count.
-            let title = if versions.count == 1, let version = versions.first {
+            title = if versions.count == 1, let version = versions.first {
                 EditionText.install(version, on: nil)
             } else {
                 String(
@@ -203,17 +202,15 @@ final class HostUpdateBatch: ObservableObject {
                     comment: "Confirming an update of several paired Macs that found different versions"
                 )
             }
-            content = AlertContent(
-                title: title,
-                message: EditionText.installNote(onEach: names, keepsSessions: found.allSatisfy(\.keepsSessions)),
-            )
+            message = EditionText.installNote(onEach: names, keepsSessions: found.allSatisfy(\.keepsSessions))
         }
-        let alert = AlertViewController(
-            content: content,
+        let alert = SystemAlert(
+            verbatim: title,
+            message: message,
             actions: [
                 // The rows keep saying an update is there.
-                AlertAction("Later") { [self] in finishAsking(ask) },
-                AlertAction("Install", kind: .highlighted) { [self] in
+                AlertAction("Later", role: .cancel) { [self] in finishAsking(ask) },
+                AlertAction("Install", isDefault: true) { [self] in
                     finishAsking(ask)
                     for item in found {
                         install(item)
