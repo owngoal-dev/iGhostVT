@@ -73,7 +73,7 @@ enum RemoteAccessControl {
     ) async -> RemoteAccessStatus {
         await DaemonEndpoint.local.request(
             operation,
-            queueLabel: "wiki.qaq.ighostvt.client.remote-access",
+            queueLabel: "\(AppEdition.identifierPrefix).client.remote-access",
             configure: fill,
             decode: parse,
         ) ?? RemoteAccessStatus(isUnavailable: true)

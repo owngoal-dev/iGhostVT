@@ -13,7 +13,7 @@ enum NewTabControl {
         let control = NewTabButtonState(button: button, tabManager: tabManager, onOpen: onOpen)
         // The action keeps `control` for as long as the button lives. A second attach replaces the first.
         button.addAction(
-            UIAction(identifier: UIAction.Identifier("wiki.qaq.ighostvt.new-tab")) { _ in control.openTab() },
+            UIAction(identifier: UIAction.Identifier("\(AppEdition.identifierPrefix).new-tab")) { _ in control.openTab() },
             for: .primaryActionTriggered,
         )
     }

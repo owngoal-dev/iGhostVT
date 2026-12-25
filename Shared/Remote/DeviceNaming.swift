@@ -15,7 +15,7 @@ enum DeviceNaming {
                 return name
             }
         #endif
-        return marketingName() ?? modelIdentifier() ?? assigned ?? "iGhostVT"
+        return marketingName() ?? modelIdentifier() ?? assigned ?? AppEdition.displayName
     }
 
     /// What the system says in place of a name it will not give.

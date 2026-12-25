@@ -14,7 +14,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>iGhostVT Relay Configuration</string>
+			<string>Ghost Remote Relay Configuration</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -57,7 +57,7 @@
 	<true/>
 	<key>NSUserActivityTypes</key>
 	<array>
-		<string>wiki.qaq.ighostvt.move-tab</string>
+		<string>wiki.qaq.GhostRemote.move-tab</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
@@ -97,7 +97,7 @@
 			<key>UTTypeDescription</key>
 			<string>Ghost Remote tab</string>
 			<key>UTTypeIdentifier</key>
-			<string>wiki.qaq.ighostvt.tab</string>
+			<string>wiki.qaq.GhostRemote.tab</string>
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
@@ -106,7 +106,7 @@
 				<string>public.content</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>iGhostVT Relay Configuration</string>
+			<string>Ghost Remote Relay Configuration</string>
 			<key>UTTypeIdentifier</key>
 			<string>wiki.qaq.ighostvt.relay-config</string>
 			<key>UTTypeTagSpecification</key>

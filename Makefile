@@ -377,6 +377,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemFrame.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemTransfer.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Zmodem/ZmodemEngine.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		$$(find "$(ROOT_DIR)/Tests/Zmodem" -name '*.swift' | sort) \
 		-o "$$harness_dir/zmodem" && \
 	"$$harness_dir/zmodem" && \
@@ -454,6 +455,7 @@ harness:
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/FolderArchive.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Session/ThemeReportMode.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Transport/TerminalTransport.swift" \
+		"$(ROOT_DIR)/Shared/Remote/AppEdition.swift" \
 		"$(ROOT_DIR)/Tests/SessionStore/AppTypes.swift" \
 		"$(ROOT_DIR)/Tests/SessionStore/main.swift" \
 		-o "$$harness_dir/session-store" && \

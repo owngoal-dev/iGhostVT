@@ -17,7 +17,7 @@ enum HostUpdateClient {
     ) async -> HostUpdateStatus? {
         await endpoint.request(
             .hostUpdate,
-            queueLabel: "wiki.qaq.ighostvt.client.update",
+            queueLabel: "\(AppEdition.identifierPrefix).client.update",
             timeout: timeout,
             configure: { request in
                 if check {

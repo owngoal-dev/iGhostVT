@@ -249,7 +249,11 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
 
     private func dial() {
         if let theirs = RemoteHostDirectory.mismatchedVersion(ofHostID: hostID) {
-            AppLog.info(.transport, "remote host \(hostID) runs iGhostVT \(theirs), not \(RemoteAccess.appVersion)")
+            #if GHOST_REMOTE
+                AppLog.info(.transport, "remote host \(hostID) runs version \(theirs), not \(RemoteAccess.appVersion)")
+            #else
+                AppLog.info(.transport, "remote host \(hostID) runs iGhostVT \(theirs), not \(RemoteAccess.appVersion)")
+            #endif
             refusedVersion = theirs
             if isStandingBy {
                 finish(lost: true)
@@ -527,7 +531,7 @@ final class RemoteDaemonLink: DaemonLink, @unchecked Sendable {
     /// the mark (`commit`); a path that is only slower than the relay does
     /// not make it.
     private func askDirectAgain() {
-        let queue = DispatchQueue(label: "wiki.qaq.ighostvt.remote.direct-again")
+        let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).remote.direct-again")
         guard let endpoint = host.lastEndpoint, let link = RemoteDaemonLink(hostID: hostID, queue: queue) else { return }
         AppLog.info(.transport, "remote link to \(host.name): the relay answered first; asking direct again")
         link.pinnedDirect = endpoint

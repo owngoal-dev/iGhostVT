@@ -39,7 +39,7 @@ enum DaemonEndpoint: Sendable, Equatable {
     /// a session list over the host's spare (`RemoteSpareLinks`).
     func request<Value: Sendable>(
         _ operation: iGhostVTOperation,
-        queueLabel: String = "wiki.qaq.ighostvt.client.request",
+        queueLabel: String = "\(AppEdition.identifierPrefix).client.request",
         timeout: TimeInterval = 6,
         configure: (xpc_object_t) -> Void = { _ in },
         onHelloFailure: (@Sendable (xpc_object_t) -> Value?)? = nil,
@@ -135,7 +135,7 @@ enum DaemonEndpoint: Sendable, Equatable {
 
     func request<Value: Sendable>(
         _ operation: iGhostVTOperation,
-        queueLabel: String = "wiki.qaq.ighostvt.client.request",
+        queueLabel: String = "\(AppEdition.identifierPrefix).client.request",
         timeout: TimeInterval = 6,
         configure: (xpc_object_t) -> Void = { _ in },
         onHelloFailure: (@Sendable (xpc_object_t) -> Value?)? = nil,

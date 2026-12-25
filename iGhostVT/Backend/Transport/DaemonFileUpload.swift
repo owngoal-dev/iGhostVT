@@ -17,7 +17,7 @@ final class DaemonFileUpload: @unchecked Sendable {
     private let size: UInt64
     private let progress: @Sendable (UInt64) -> Void
     private let id = UInt64.random(in: 1 ... .max)
-    private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.upload", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "\(AppEdition.identifierPrefix).upload", qos: .userInitiated)
 
     private static let maximumWindow = 8
     private static let replyTimeout: TimeInterval = 30
@@ -308,7 +308,7 @@ final class DaemonFileUpload: @unchecked Sendable {
         let id = id
         endpoint.request(
             .uploadFile,
-            queueLabel: "wiki.qaq.ighostvt.upload.abandon",
+            queueLabel: "\(AppEdition.identifierPrefix).upload.abandon",
             timeout: Self.replyTimeout,
             configure: { message in
                 xpc_dictionary_set_uint64(message, iGhostVTWireKey.upload, id)

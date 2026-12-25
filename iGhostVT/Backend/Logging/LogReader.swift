@@ -153,7 +153,7 @@ enum LogReader {
             guard let url = launch ?? AppLog.currentFile else { return nil }
             urls = [url]
             let stamp = url.deletingPathExtension().lastPathComponent.dropFirst("Dog_".count)
-            name = "iGhostVT-\(stamp).log"
+            name = "\(AppEdition.productName)-\(stamp).log"
         #if !GHOST_REMOTE
             case .daemon:
                 urls = daemonURLs

@@ -79,7 +79,7 @@ final class AlertViewController: OverlayPanelController {
         !hasAnswered
     }
 
-    static let didDisappear = Notification.Name("wiki.qaq.ighostvt.alertDidDisappear")
+    static let didDisappear = Notification.Name("\(AppEdition.identifierPrefix).alertDidDisappear")
 
     /// Alerts on their way into a window that is still clearing what was there. Often nobody else holds them, and a
     /// prompt that took the moment between two alerts for a free window would take the second one down.

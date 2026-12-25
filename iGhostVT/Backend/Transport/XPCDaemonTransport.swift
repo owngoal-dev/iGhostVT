@@ -90,7 +90,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
         let spare = endpoint.remoteHostID.flatMap { RemoteSpareLinks.take(hostID: $0) }
         self.spare = spare?.link
         queue = spare?.queue ?? DispatchQueue(
-            label: "wiki.qaq.ighostvt.client.xpc",
+            label: "\(AppEdition.identifierPrefix).client.xpc",
             qos: .userInitiated,
             autoreleaseFrequency: .workItem,
         )
@@ -295,7 +295,7 @@ final class XPCDaemonTransport: TerminalTransport, @unchecked Sendable {
     static func killSession(_ id: UInt64, at endpoint: DaemonEndpoint = .local) {
         endpoint.request(
             .closeSession,
-            queueLabel: "wiki.qaq.ighostvt.client.kill",
+            queueLabel: "\(AppEdition.identifierPrefix).client.kill",
             // A slow relay takes longer than the default to its hello, and
             // a close that never leaves keeps the shell running.
             timeout: 30,

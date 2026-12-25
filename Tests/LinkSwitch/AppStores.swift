@@ -47,10 +47,6 @@ enum AppLog {
     }
 }
 
-enum AppEdition {
-    static let isRemoteOnly = true
-}
-
 enum RemoteDeviceIdentity {
     static let deviceName = "link-switch"
 }
