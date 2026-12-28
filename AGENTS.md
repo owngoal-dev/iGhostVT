@@ -35,3 +35,8 @@ Ghostty-powered terminal for iOS 15+ custom firmware (roothide & rootless) and m
 - **Debugging blank first terminal**: Run `ighostvt-cli capture` with timestamps first; on busy/post-reboot devices read Dog's on-device journal and `ighostvtd.log` (unified-log relays / `pymobiledevice3 syslog` drop lines).
 - **Upstream sync**: `Scripts/audit-ios-floor.sh` is copied verbatim from `platformize-app-ios`; send fixes upstream there first.
 - **Releases**: Routine releases bump `CURRENT_PROJECT_VERSION` only (`make release`); `MARKETING_VERSION` changes rarely (`make release VERSION=x.y.z`). Write `Documents/Releases/<id>.md` before tagging (one headline, symptom-first bullets, closing package selection & `SHA256SUMS` line). GitHub Pages deploys `Documents/Web/` via GitHub Actions.
+
+## PR Review & Hygiene
+
+- Every pull request must include `## AI assistance` and a `## Self Agent Review Report` covering **Stage 1: Requirement**, **Stage 2: Implementation approach**, and **Stage 3: Code & Verification** (see `.github/pull_request_template.md`), enforced by the `PR hygiene` workflow (`.github/workflows/pr-hygiene.yml`).
+- The automated `PR Review` workflow (`.github/workflows/pr-review.yml`, rules in `.github/prompts/pr-review.md`) runs staged advisory reviews on pull requests and publishes a verdict label (`pr-review:pass`, `:changes`, `:clarify`, `:evidence`, `:error`, or `:limit`).
