@@ -151,6 +151,9 @@ struct SessionSummary {
 
 /// Request target: local `ighostvtd` (`DaemonClient`) or a paired host (`RemoteDaemonClient`).
 protocol DaemonRequester: AnyObject {
+    /// How long a request waits for its answer.
+    var requestTimeout: TimeInterval { get set }
+
     @discardableResult
     func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t
     func cancel()

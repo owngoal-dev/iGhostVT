@@ -9,11 +9,12 @@ import XPC
 /// the relay starts with the last known address instead of after it.
 final class RemoteDaemonClient: DaemonRequester {
     private static let connectTimeout: TimeInterval = 15
-    private static let requestTimeout: TimeInterval = 30
     private static let browseWindow: TimeInterval = 1.5
     private static let relayDelay: TimeInterval = 0.3
     /// For the first path report, which takes well under a millisecond.
     private static let networkWait: TimeInterval = 0.1
+
+    var requestTimeout: TimeInterval = 30
 
     private let host: PairedRemoteHost
     private let relay: RelayConfiguration?
@@ -229,7 +230,7 @@ final class RemoteDaemonClient: DaemonRequester {
         let result = channel.send(
             message,
             on: queue,
-            timeout: Self.requestTimeout,
+            timeout: requestTimeout,
             frames: { self.frames },
             prepare: operation == .hello ? { self.prepareHello(message, over: $0) } : nil,
         )

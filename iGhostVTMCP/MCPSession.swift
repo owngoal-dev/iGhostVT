@@ -56,4 +56,6 @@ struct MCPHostInfo {
 struct MCPSessionListing {
     var sessions: [MCPSessionInfo]
     var hosts: [MCPHostInfo]
+    /// Why `hosts` is empty when it may not be.
+    var hostsFailure: String?
 }

@@ -111,10 +111,12 @@ final class MCPHandler {
 
             case "session_list":
                 let listing = try backend.listSessions(host: Self.host(in: args))
-                text = Self.prettyJSON([
+                var lists: [String: Any] = [
                     "sessions": listing.sessions.map(Self.row),
                     "hosts": listing.hosts.map(Self.row),
-                ])
+                ]
+                lists["hosts_error"] = listing.hostsFailure
+                text = Self.prettyJSON(lists)
 
             case "session_open":
                 let session = try backend.openSession(

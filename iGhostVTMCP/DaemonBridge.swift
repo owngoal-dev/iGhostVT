@@ -13,6 +13,8 @@ struct MCPExecResult {
 enum MCPBackendError: LocalizedError {
     case daemonUnreachable
     case refused(String)
+    /// A command that had started when its device stopped answering, with why and what it had printed.
+    case interrupted(String, output: String)
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +22,8 @@ enum MCPBackendError: LocalizedError {
             "Unable to reach ighostvtd. Open iGhostVT and try again."
         case let .refused(message):
             message
+        case let .interrupted(reason, output):
+            "\(reason) The command had started and may still finish. Its output so far:\n\(output)"
         }
     }
 }
@@ -87,7 +91,16 @@ final class DaemonShellBackend: ShellBackend {
             sessions: Self.withClient(on: nil) { try Self.sessions(over: $0, on: nil) },
             hosts: [],
         )
-        let hosts = PairedHostFile.read(at: AppFiles.pairedHostsURL).hosts
+        let hosts: [PairedRemoteHost]
+        switch PairedHostFile.reading(at: AppFiles.pairedHostsURL) {
+        case let .hosts(read, _):
+            hosts = read
+        case .none:
+            return listing
+        case .unreadable, .damaged:
+            listing.hostsFailure = "The list of paired hosts could not be read, so their sessions are missing here."
+            return listing
+        }
         let answers = Self.sessions(on: hosts)
         for host in hosts {
             var info = MCPHostInfo(id: host.id, name: host.displayName)
@@ -183,60 +196,87 @@ final class DaemonShellBackend: ShellBackend {
     ) throws -> MCPExecResult {
         let host = try selector.map(Self.pairedHost)
         let directory = try cwd.map { try Self.startDirectory($0, on: host) }
-        let boundedTimeout = max(500, min(timeoutMs, 300_000))
-        let boundedOutput = max(1024, min(maxOutputBytes, 256 * 1024))
-
-        let marker = "__IGHOSTVT_MCP_EXIT_\(OAuthStore.randomURLSafeToken(byteCount: 12))__"
-        let shellPath = (shell?.isEmpty == false) ? shell! : "/bin/sh"
-
         return try Self.withClient(on: host) { client in
-            let sessionID = try Self.open(
+            try Self.execute(
+                command,
                 cwd: directory,
-                shell: nil,
-                command: Self.execArguments(shell: shellPath, command: command, marker: marker),
+                shell: (shell?.isEmpty == false) ? shell! : "/bin/sh",
                 env: env,
-                columns: 160,
-                rows: 48,
+                timeout: TimeInterval(max(500, min(timeoutMs, 300_000))) / 1000,
+                maxOutputBytes: max(1024, min(maxOutputBytes, 256 * 1024)),
                 over: client,
+                on: host,
             )
-            defer { Self.end(sessionID, over: client, on: host) }
+        }
+    }
 
-            let deadline = Date().addingTimeInterval(TimeInterval(boundedTimeout) / 1000.0)
-            var lastTranscript = ""
-            // Each look carries the whole transcript, over the network for a host.
-            let longestPause: UInt32 = host == nil ? 200_000 : 500_000
-            var pause: UInt32 = 50000
+    /// Runs `command` in a session of its own and watches the screen for its end. A host that stops answering does not
+    /// hold the caller past `timeout`, and what the command had printed by then is always given.
+    static func execute(
+        _ command: String,
+        cwd: String?,
+        shell: String,
+        env: [String: String]?,
+        timeout: TimeInterval,
+        maxOutputBytes: Int,
+        over client: DaemonRequester,
+        on host: PairedRemoteHost?,
+    ) throws -> MCPExecResult {
+        let marker = "__IGHOSTVT_MCP_EXIT_\(OAuthStore.randomURLSafeToken(byteCount: 12))__"
+        let sessionID = try open(
+            cwd: cwd,
+            shell: nil,
+            command: execArguments(shell: shell, command: command, marker: marker),
+            env: env,
+            columns: 160,
+            rows: 48,
+            over: client,
+        )
+        var isAnswering = true
+        defer { end(sessionID, over: client, on: host, isAnswering: isAnswering) }
 
-            while Date() < deadline {
-                do {
-                    lastTranscript = try Self.text(of: sessionID, full: true, over: client)
-                } catch CLIError.refused {
-                    // Session exited before we saw the marker; return whatever we captured.
-                    return MCPExecResult(
-                        output: Self.truncateUTF8(lastTranscript, maxBytes: boundedOutput),
-                        exitCode: nil,
-                        timedOut: false,
+        let patience = client.requestTimeout
+        let deadline = Date().addingTimeInterval(timeout)
+        var transcript = ""
+        // Each look carries the whole transcript, over the network for a host.
+        let longestPause: UInt32 = host == nil ? 200_000 : 500_000
+        var pause: UInt32 = 50000
+
+        func result(_ output: String, exitCode: Int? = nil, timedOut: Bool = false) -> MCPExecResult {
+            MCPExecResult(
+                output: truncateUTF8(output, maxBytes: maxOutputBytes),
+                exitCode: exitCode,
+                timedOut: timedOut,
+            )
+        }
+
+        while true {
+            // One look more once the time is up, for what came during the last pause.
+            let left = deadline.timeIntervalSinceNow
+            client.requestTimeout = min(patience, max(left, 1))
+            do {
+                transcript = try text(of: sessionID, full: true, over: client)
+            } catch CLIError.refused {
+                // Session exited before we saw the marker; return whatever we captured.
+                return result(transcript)
+            } catch {
+                isAnswering = false
+                guard Date() >= deadline else {
+                    throw MCPBackendError.interrupted(
+                        error.localizedDescription,
+                        output: truncateUTF8(transcript, maxBytes: maxOutputBytes),
                     )
                 }
-                if let parsed = Self.extractMarker(from: lastTranscript, marker: marker) {
-                    return MCPExecResult(
-                        output: Self.truncateUTF8(parsed.output, maxBytes: boundedOutput),
-                        exitCode: parsed.exitCode,
-                        timedOut: false,
-                    )
-                }
-                usleep(pause)
-                pause = min(pause + 25000, longestPause)
+                return result(transcript, timedOut: true)
             }
-
-            if let text = try? Self.text(of: sessionID, full: true, over: client) {
-                lastTranscript = text
+            if let parsed = extractMarker(from: transcript, marker: marker) {
+                return result(parsed.output, exitCode: parsed.exitCode)
             }
-            return MCPExecResult(
-                output: Self.truncateUTF8(lastTranscript, maxBytes: boundedOutput),
-                exitCode: nil,
-                timedOut: true,
-            )
+            guard left > 0 else {
+                return result(transcript, timedOut: true)
+            }
+            usleep(min(pause, UInt32(left * 1_000_000)))
+            pause = min(pause + 25000, longestPause)
         }
     }
 
@@ -372,14 +412,26 @@ final class DaemonShellBackend: ShellBackend {
         }
     }
 
-    /// Closes a command's session. A host whose connection went keeps the session, so it is asked once more on a new one.
-    private static func end(_ sessionID: UInt64, over client: DaemonRequester, on host: PairedRemoteHost?) {
-        do {
-            try close(sessionID, over: client)
-        } catch CLIError.refused {
-            // Gone already.
-        } catch {
-            guard let host else { return }
+    /// Closes a command's session. A host whose connection went keeps the session, so it is asked again on a new one,
+    /// without holding the command's answer up for it.
+    private static func end(
+        _ sessionID: UInt64,
+        over client: DaemonRequester,
+        on host: PairedRemoteHost?,
+        isAnswering: Bool,
+    ) {
+        if isAnswering || host == nil {
+            client.requestTimeout = 5
+            do {
+                try close(sessionID, over: client)
+                return
+            } catch CLIError.refused {
+                // Gone already.
+                return
+            } catch {}
+        }
+        guard let host else { return }
+        DispatchQueue.global().async {
             try? withClient(on: host) { try close(sessionID, over: $0) }
         }
     }

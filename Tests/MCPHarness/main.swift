@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import XPC
 
 private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     if !condition() {
@@ -591,7 +592,94 @@ for shell in ["/bin/sh", "/bin/zsh"] {
     expect(unparsed.map { $0.exitCode != 0 && !$0.output.isEmpty } == true, "\(shell) lost a syntax error")
 }
 
-// 8. End-to-end TCP loopback smoke test via LocalHTTPServer
+/// A host that opens a session, shows some looks at it, then does what `then` says of every request.
+private final class FadingHost: DaemonRequester {
+    enum Fate {
+        /// The link is up but nothing answers.
+        case stalls
+        /// The link is gone.
+        case drops
+        /// The session is gone.
+        case exits
+        /// The command goes on.
+        case answers
+    }
+
+    var requestTimeout: TimeInterval = 30
+    private var looks: Int
+    private let fate: Fate
+    private(set) var isClosed = false
+
+    init(looks: Int, then fate: Fate) {
+        self.looks = looks
+        self.fate = fate
+    }
+
+    func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t {
+        fill(xpc_dictionary_create(nil, nil, 0))
+        let reply = xpc_dictionary_create(nil, nil, 0)
+        switch operation {
+        case .openSession:
+            xpc_dictionary_set_uint64(reply, iGhostVTWireKey.sessionID, 7)
+        case .snapshotSession where looks > 0 || fate == .answers:
+            looks -= 1
+            DaemonClient.setData(Data("partial".utf8), iGhostVTWireKey.data, in: reply)
+        case .snapshotSession:
+            switch fate {
+            case .stalls:
+                usleep(UInt32(requestTimeout * 1_000_000))
+                throw CLIError.hostTimedOut("Studio")
+            case .drops, .answers:
+                throw CLIError.hostLost("Studio")
+            case .exits:
+                throw CLIError.refused(.unknownSession, nil)
+            }
+        case .closeSession:
+            isClosed = true
+        default:
+            break
+        }
+        return reply
+    }
+
+    func cancel() {}
+}
+
+private func execute(over client: FadingHost, timeout: TimeInterval) -> (Result<MCPExecResult, Error>, TimeInterval) {
+    let start = Date()
+    let result = Result {
+        try DaemonShellBackend.execute(
+            "sleep 60",
+            cwd: nil,
+            shell: "/bin/sh",
+            env: nil,
+            timeout: timeout,
+            maxOutputBytes: 1024,
+            over: client,
+            on: nil,
+        )
+    }
+    return (result, Date().timeIntervalSince(start))
+}
+
+// 8. A command whose device goes quiet is answered for in time, with what it had printed.
+for fate in [FadingHost.Fate.stalls, .answers] {
+    let host = FadingHost(looks: 1, then: fate)
+    let (result, elapsed) = execute(over: host, timeout: 1.5)
+    let given = try? result.get()
+    expect(given?.timedOut == true && given?.output == "partial", "\(fate): the output so far was lost: \(result)")
+    expect(elapsed < 3, "\(fate): the command held its caller for \(elapsed) s of the 1.5 asked for")
+    expect(host.isClosed, "\(fate): the command's session was left open")
+}
+if case let (.failure(error), _) = execute(over: FadingHost(looks: 1, then: .drops), timeout: 10) {
+    expect(error.localizedDescription.contains("partial"), "a lost host must not take the output along: \(error)")
+} else {
+    expect(false, "a lost host must be an error, not a finished command")
+}
+let exited = try? execute(over: FadingHost(looks: 1, then: .exits), timeout: 10).0.get()
+expect(exited?.output == "partial" && exited?.timedOut == false && exited?.exitCode == nil, "an exited session gives its output")
+
+// 9. End-to-end TCP loopback smoke test via LocalHTTPServer
 let liveServer = LocalHTTPServer(port: 0) { req in
     router.handle(req)
 }
