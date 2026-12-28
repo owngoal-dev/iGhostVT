@@ -2,7 +2,7 @@ import CoreFoundation
 import Darwin
 import Foundation
 
-/// Shared app files and preferences (paired hosts, relay config, device identity).
+/// The app's files and preferences as its command-line helpers read them (paired hosts, relay config, device identity).
 /// Uses Application Support on macOS and the bootstrap's mobile home on iOS.
 enum AppFiles {
     /// The app's preferences domain, which `RemoteDeviceIdentity` writes.
@@ -12,9 +12,11 @@ enum AppFiles {
         URL(fileURLWithPath: applicationSupport + "/" + PairedHostFile.fileName)
     }
 
+    static let maximumRelayFileByteCount = 64 * 1024
+
     static var relayPath: String {
         #if os(macOS)
-            RelayStoreFile.path
+            home + "/Library/Application Support/" + RelayConfiguration.macStoreSubpath
         #else
             applicationSupport + "/Relay.vtrpsc"
         #endif
@@ -35,9 +37,11 @@ enum AppFiles {
                 ?? NSHomeDirectory()
         #else
             // `<root>/Applications/iGhostVT.app/ighostvt-cli`, the
-            // `/usr/bin` symlink resolved: `<root>` is the jbroot under
-            // roothide and what `/var/jb` resolves to under rootless.
-            let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
+            // `/usr/bin` symlink resolved, or `<root>/usr/libexec/ighostvt-mcp`:
+            // `<root>` is the jbroot under roothide and what `/var/jb`
+            // resolves to under rootless. Never `argv[0]`: from a shell that
+            // is the bare name typed, or a path only a roothide shell sees.
+            let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? "").resolvingSymlinksInPath()
             let root = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let rootless = URL(fileURLWithPath: "/var/jb").resolvingSymlinksInPath()
             if root.standardizedFileURL.path == rootless.standardizedFileURL.path {
@@ -49,7 +53,7 @@ enum AppFiles {
 
     static func relay() -> RelayConfiguration? {
         guard let data = FileManager.default.contents(atPath: relayPath),
-              data.count <= RelayStoreFile.maximumFileByteCount
+              data.count <= maximumRelayFileByteCount
         else { return nil }
         return try? RelayConfiguration(data: data)
     }

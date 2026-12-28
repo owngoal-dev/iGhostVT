@@ -20229,84 +20229,84 @@
         }
       }
     },
-    "It could run commands and read what your terminals show. Allow it only if %@ shows the code %@." : {
+    "It could run commands, and read and type in every terminal, here and on paired devices. Allow it only if %@ shows the code %@." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سيتمكن من تشغيل الأوامر وقراءة ما تعرضه الطرفيات لديك. لا تسمح بذلك إلا إذا كان %1$@ يعرض الرمز %2$@."
+            "value" : "سيتمكن من تشغيل الأوامر، ومن القراءة والكتابة في كل الطرفيات، هنا وعلى الأجهزة المقترنة. لا تسمح بذلك إلا إذا كان %1$@ يعرض الرمز %2$@."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die App könnte Befehle ausführen und lesen, was Ihre Terminals anzeigen. Erlauben Sie das nur, wenn %1$@ den Code %2$@ anzeigt."
+            "value" : "Die App könnte Befehle ausführen sowie in allen Terminals lesen und schreiben, hier und auf gekoppelten Geräten. Erlauben Sie das nur, wenn %1$@ den Code %2$@ anzeigt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It could run commands and read what your terminals show. Allow it only if %@ shows the code %@."
+            "value" : "It could run commands, and read and type in every terminal, here and on paired devices. Allow it only if %@ shows the code %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Podría ejecutar comandos y leer lo que muestran tus terminales. Permítelo solo si %1$@ muestra el código %2$@."
+            "value" : "Podría ejecutar comandos, y leer y escribir en todos los terminales, aquí y en los dispositivos enlazados. Permítelo solo si %1$@ muestra el código %2$@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elle pourrait exécuter des commandes et lire ce qu’affichent vos terminaux. N’autorisez que si %1$@ affiche le code %2$@."
+            "value" : "Elle pourrait exécuter des commandes, et lire et écrire dans tous les terminaux, ici et sur les appareils jumelés. N’autorisez que si %1$@ affiche le code %2$@."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potrebbe eseguire comandi e leggere ciò che mostrano i tuoi terminali. Consenti solo se %1$@ mostra il codice %2$@."
+            "value" : "Potrebbe eseguire comandi, e leggere e scrivere in tutti i terminali, qui e sui dispositivi abbinati. Consenti solo se %1$@ mostra il codice %2$@."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コマンドを実行したり、ターミナルに表示されている内容を読み取ったりできるようになります。%1$@に表示されているコードが%2$@の場合にのみ許可してください。"
+            "value" : "コマンドの実行に加え、このデバイスとペアリングしたデバイスのすべてのターミナルで、表示内容の読み取りと入力ができるようになります。%1$@に表示されているコードが%2$@の場合にのみ許可してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "명령을 실행하고 터미널에 표시된 내용을 읽을 수 있게 됩니다. %1$@에 코드 %2$@이(가) 표시된 경우에만 허용하십시오."
+            "value" : "명령을 실행하고, 이 기기와 페어링된 기기의 모든 터미널에서 내용을 읽고 입력할 수 있게 됩니다. %1$@에 코드 %2$@이(가) 표시된 경우에만 허용하십시오."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ele poderá executar comandos e ler o que seus terminais mostram. Permita somente se %1$@ mostrar o código %2$@."
+            "value" : "Ele poderá executar comandos, além de ler e digitar em todos os terminais, aqui e nos dispositivos pareados. Permita somente se %1$@ mostrar o código %2$@."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Оно сможет выполнять команды и читать то, что показывают ваши терминалы. Разрешайте, только если %1$@ показывает код %2$@."
+            "value" : "Оно сможет выполнять команды, а также читать и вводить текст во всех терминалах — здесь и на сопряжённых устройствах. Разрешайте, только если %1$@ показывает код %2$@."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ứng dụng này có thể chạy lệnh và đọc nội dung terminal của bạn hiển thị. Chỉ cho phép nếu %1$@ hiển thị mã %2$@."
+            "value" : "Ứng dụng này có thể chạy lệnh, đọc và nhập vào mọi terminal, tại đây và trên các thiết bị đã ghép đôi. Chỉ cho phép nếu %1$@ hiển thị mã %2$@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它将能运行命令，并读取终端显示的内容。只有在 %1$@ 显示的代码为 %2$@ 时才允许。"
+            "value" : "它将能运行命令，并读取和操作所有终端，包括已配对设备上的终端。只有在 %1$@ 显示的代码为 %2$@ 时才允许。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它將能執行指令，並讀取終端機顯示的內容。只有在 %1$@ 顯示的代碼為 %2$@ 時才允許。"
+            "value" : "它將能執行指令，並讀取和操作所有終端機，包括已配對裝置上的終端機。只有在 %1$@ 顯示的代碼為 %2$@ 時才允許。"
           }
         }
       }
@@ -21472,84 +21472,84 @@
         }
       }
     },
-    "Lets AI apps on this device and on your local network use your terminals. Keep this page open while you connect a new app, so you can approve it." : {
+    "Lets AI apps on this device and on your local network use your terminals, here and on paired devices. Keep this page open while you connect a new app, so you can approve it." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتيح لتطبيقات الذكاء الاصطناعي على هذا الجهاز وعلى شبكتك المحلية استخدام الطرفيات لديك. أبقِ هذه الصفحة مفتوحة أثناء ربط تطبيق جديد لتتمكن من الموافقة عليه."
+            "value" : "يتيح لتطبيقات الذكاء الاصطناعي على هذا الجهاز وعلى شبكتك المحلية استخدام الطرفيات لديك، هنا وعلى الأجهزة المقترنة. أبقِ هذه الصفحة مفتوحة أثناء ربط تطبيق جديد لتتمكن من الموافقة عليه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ermöglicht KI-Apps auf diesem Gerät und im lokalen Netzwerk, Ihre Terminals zu verwenden. Lassen Sie diese Seite geöffnet, während Sie eine neue App verbinden, damit Sie sie erlauben können."
+            "value" : "Ermöglicht KI-Apps auf diesem Gerät und im lokalen Netzwerk, Ihre Terminals zu verwenden, hier und auf gekoppelten Geräten. Lassen Sie diese Seite geöffnet, während Sie eine neue App verbinden, damit Sie sie erlauben können."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets AI apps on this device and on your local network use your terminals. Keep this page open while you connect a new app, so you can approve it."
+            "value" : "Lets AI apps on this device and on your local network use your terminals, here and on paired devices. Keep this page open while you connect a new app, so you can approve it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite que las apps de IA de este dispositivo y de tu red local usen tus terminales. Mantén esta página abierta mientras conectas una app nueva para poder aprobarla."
+            "value" : "Permite que las apps de IA de este dispositivo y de tu red local usen tus terminales, aquí y en los dispositivos enlazados. Mantén esta página abierta mientras conectas una app nueva para poder aprobarla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permet aux apps d’IA de cet appareil et de votre réseau local d’utiliser vos terminaux. Laissez cette page ouverte pendant que vous connectez une nouvelle app, afin de pouvoir l’approuver."
+            "value" : "Permet aux apps d’IA de cet appareil et de votre réseau local d’utiliser vos terminaux, ici et sur les appareils jumelés. Laissez cette page ouverte pendant que vous connectez une nouvelle app, afin de pouvoir l’approuver."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consente alle app di IA su questo dispositivo e sulla rete locale di usare i tuoi terminali. Tieni aperta questa pagina mentre colleghi una nuova app, così potrai approvarla."
+            "value" : "Consente alle app di IA su questo dispositivo e sulla rete locale di usare i tuoi terminali, qui e sui dispositivi abbinati. Tieni aperta questa pagina mentre colleghi una nuova app, così potrai approvarla."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデバイスとローカルネットワーク上のAIアプリがターミナルを使用できるようにします。新しいアプリを接続するときは、許可できるようにこのページを開いたままにしてください。"
+            "value" : "このデバイスとローカルネットワーク上のAIアプリが、このデバイスとペアリングしたデバイスのターミナルを使用できるようにします。新しいアプリを接続するときは、許可できるようにこのページを開いたままにしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 기기와 로컬 네트워크에 있는 AI 앱이 터미널을 사용할 수 있게 합니다. 새 앱을 연결할 때는 허용할 수 있도록 이 페이지를 열어 두십시오."
+            "value" : "이 기기와 로컬 네트워크에 있는 AI 앱이 이 기기와 페어링된 기기의 터미널을 사용할 수 있게 합니다. 새 앱을 연결할 때는 허용할 수 있도록 이 페이지를 열어 두십시오."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite que apps de IA neste dispositivo e na sua rede local usem seus terminais. Mantenha esta página aberta enquanto conecta um novo app para poder aprová-lo."
+            "value" : "Permite que apps de IA neste dispositivo e na sua rede local usem seus terminais, aqui e nos dispositivos pareados. Mantenha esta página aberta enquanto conecta um novo app para poder aprová-lo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Позволяет приложениям ИИ на этом устройстве и в локальной сети использовать ваши терминалы. Не закрывайте эту страницу при подключении нового приложения, чтобы разрешить ему доступ."
+            "value" : "Позволяет приложениям ИИ на этом устройстве и в локальной сети использовать ваши терминалы — здесь и на сопряжённых устройствах. Не закрывайте эту страницу при подключении нового приложения, чтобы разрешить ему доступ."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cho phép các ứng dụng AI trên thiết bị này và trong mạng cục bộ sử dụng terminal của bạn. Hãy giữ trang này mở khi kết nối ứng dụng mới để có thể chấp thuận."
+            "value" : "Cho phép các ứng dụng AI trên thiết bị này và trong mạng cục bộ sử dụng terminal của bạn, tại đây và trên các thiết bị đã ghép đôi. Hãy giữ trang này mở khi kết nối ứng dụng mới để có thể chấp thuận."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许此设备及本地网络上的 AI 应用使用你的终端。连接新应用时，请保持此页面打开，以便批准。"
+            "value" : "允许此设备及本地网络上的 AI 应用使用你的终端，包括已配对设备上的终端。连接新应用时，请保持此页面打开，以便批准。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許此裝置及區域網路上的 AI App 使用你的終端機。連接新的 App 時，請保持此頁面開啟，以便核准。"
+            "value" : "允許此裝置及區域網路上的 AI App 使用你的終端機，包括已配對裝置上的終端機。連接新的 App 時，請保持此頁面開啟，以便核准。"
           }
         }
       }

@@ -19,7 +19,8 @@ private func usageText() -> String {
 
     The MCP server iGhostVT runs while Settings, Advanced, MCP Server is on.
     It serves this device and the local network, and a client is let in only
-    when the iGhostVT app allows it.
+    when the iGhostVT app allows it. One that is let in reaches every session
+    on this device and on the hosts paired with it.
 
     options:
       --forget               Forget every authorized client before serving
@@ -150,7 +151,7 @@ private func run() -> Int32 {
     let oauth = OAuthStore(stateURL: stateURL, authority: backend)
     let router = MCPRouter(
         oauth: oauth,
-        mcp: MCPHandler(backend: backend, allowAllSessions: false),
+        mcp: MCPHandler(backend: backend),
         port: config.port,
     )
     let server = LocalHTTPServer(port: config.port) { request in

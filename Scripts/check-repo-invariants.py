@@ -539,7 +539,7 @@ def check_11_logging_bootstrap_variadic_and_packaging(repo: RepoCache, violation
     allowed_bootstrap = {
         'iGhostVTDaemonShared/System/RuntimeEnvironment.swift',
         'iGhostVT/Backend/Update/UpdateCheck.swift',
-        'iGhostVTCLI/AppFiles.swift',
+        'Shared/Client/AppFiles.swift',
     }
     bootstrap_literal = re.compile(r'"(?:/var/jb|/rootfs)(?:/|")')
     for path in repo.swift_files(*PRODUCTION_SWIFT_ROOTS):

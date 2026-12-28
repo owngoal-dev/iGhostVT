@@ -6,11 +6,9 @@ final class MCPHandler {
     private static let defaultProtocolVersion = "2025-03-26"
 
     private let backend: ShellBackend
-    private let allowAllSessions: Bool
 
-    init(backend: ShellBackend, allowAllSessions: Bool) {
+    init(backend: ShellBackend) {
         self.backend = backend
-        self.allowAllSessions = allowAllSessions
     }
 
     func handle(_ request: HTTPRequest) -> HTTPResponse {
@@ -96,6 +94,7 @@ final class MCPHandler {
                     throw MCPBackendError.refused("command is required")
                 }
                 let result = try backend.execCommand(
+                    host: Self.host(in: args),
                     command: command,
                     cwd: args["cwd"] as? String,
                     shell: args["shell"] as? String,
@@ -111,23 +110,17 @@ final class MCPHandler {
                 text = Self.prettyJSON(obj)
 
             case "session_list":
-                let sessions = try backend.listSessions(allowAll: allowAllSessions)
-                let rows: [[String: Any]] = sessions.map { s in
-                    [
-                        "session_id": s.id,
-                        "title": s.title,
-                        "process": s.processName ?? "",
-                        "cwd": s.currentDirectory ?? "",
-                        "columns": s.columns,
-                        "rows": s.rows,
-                        "attached": s.isAttached,
-                        "mcp_owned": s.isMCPOwned,
-                    ]
-                }
-                text = Self.prettyJSON(["sessions": rows])
+                let listing = try backend.listSessions(host: Self.host(in: args))
+                var lists: [String: Any] = [
+                    "sessions": listing.sessions.map(Self.row),
+                    "hosts": listing.hosts.map(Self.row),
+                ]
+                lists["hosts_error"] = listing.hostsFailure
+                text = Self.prettyJSON(lists)
 
             case "session_open":
-                let sid = try backend.openSession(
+                let session = try backend.openSession(
+                    host: Self.host(in: args),
                     cwd: args["cwd"] as? String,
                     shell: args["shell"] as? String,
                     command: args["command"] as? [String],
@@ -136,33 +129,26 @@ final class MCPHandler {
                     rows: Self.uint16Value(args["rows"]),
                     showInApp: (args["show_in_app"] as? Bool) ?? false,
                 )
-                text = Self.prettyJSON(["session_id": sid])
+                text = Self.prettyJSON(["session_id": session.text])
 
             case "session_send":
-                guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.refused("session_id is required")
-                }
+                let session = try Self.session(in: args)
                 try backend.sendInput(
-                    sessionID: sid,
+                    session: session,
                     text: args["text"] as? String,
                     keys: args["keys"] as? [String],
-                    allowAll: allowAllSessions,
                 )
-                text = Self.prettyJSON(["ok": true, "session_id": sid])
+                text = Self.prettyJSON(["ok": true, "session_id": session.text])
 
             case "session_read":
-                guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.refused("session_id is required")
-                }
+                let session = try Self.session(in: args)
                 let full = (args["full"] as? Bool) ?? false
-                text = try backend.readSession(sessionID: sid, full: full, allowAll: allowAllSessions)
+                text = try backend.readSession(session, full: full)
 
             case "session_close":
-                guard let sid = Self.uint64Value(args["session_id"]) else {
-                    throw MCPBackendError.refused("session_id is required")
-                }
-                try backend.closeSession(sessionID: sid, allowAll: allowAllSessions)
-                text = Self.prettyJSON(["closed": true, "session_id": sid])
+                let session = try Self.session(in: args)
+                try backend.closeSession(session)
+                text = Self.prettyJSON(["closed": true, "session_id": session.text])
 
             default:
                 return rpcError(id: id, code: -32602, message: "Unknown tool: \(name)")
@@ -217,25 +203,62 @@ final class MCPHandler {
         return UInt16(n)
     }
 
-    private static func uint64Value(_ raw: Any?) -> UInt64? {
-        if let n = raw as? UInt64 { return n }
-        if let n = raw as? Int, n >= 0 { return UInt64(n) }
-        if let n = raw as? NSNumber, n.int64Value >= 0 { return n.uint64Value }
-        if let s = raw as? String { return UInt64(s) }
-        return nil
+    private static func host(in args: [String: Any]) -> String? {
+        (args["host"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private static func session(in args: [String: Any]) throws -> MCPSessionReference {
+        guard var session = MCPSessionReference(argument: args["session_id"]) else {
+            throw MCPBackendError.refused("session_id is required, as session_list gives it")
+        }
+        // A client that took the id apart still means the host's session, not the one with that number here.
+        session.host = session.host ?? host(in: args)
+        return session
+    }
+
+    private static func row(_ session: MCPSessionInfo) -> [String: Any] {
+        var row: [String: Any] = [
+            "session_id": session.reference.text,
+            "title": session.title,
+            "process": session.processName ?? "",
+            "cwd": session.currentDirectory ?? "",
+            "columns": session.columns,
+            "rows": session.rows,
+            "attached": session.isAttached,
+            "mcp_owned": session.isMCPOwned,
+        ]
+        row["host"] = session.hostName
+        return row
+    }
+
+    private static func row(_ host: MCPHostInfo) -> [String: Any] {
+        var row: [String: Any] = ["host_id": host.id, "name": host.name, "reachable": host.failure == nil]
+        row["error"] = host.failure
+        return row
     }
 
     // MARK: - Tool Schemas
 
+    private static let hostSchema: [String: Any] = [
+        "type": "string",
+        "description": "Paired host to use, by its host_id or name from session_list. Leave out for this device.",
+    ]
+
+    private static let sessionSchema: [String: Any] = [
+        "type": "string",
+        "description": "Session ID exactly as session_list or session_open gave it; one on a paired host includes the host.",
+    ]
+
     private static let toolDefinitions: [[String: Any]] = [
         [
             "name": "shell_exec",
-            "description": "Execute a shell command in a temporary iGhostVT PTY session and return its rendered output and exit code.",
+            "description": "Execute a shell command in a temporary iGhostVT PTY session, on this device or a paired host, and return its rendered output and exit code.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
                     "command": ["type": "string", "description": "Shell command to run."],
-                    "cwd": ["type": "string", "description": "Optional working directory path."],
+                    "host": hostSchema,
+                    "cwd": ["type": "string", "description": "Optional working directory path; a full path on a host."],
                     "shell": ["type": "string", "description": "Optional shell binary path (default: /bin/sh)."],
                     "env": [
                         "type": "object",
@@ -256,19 +279,25 @@ final class MCPHandler {
         ],
         [
             "name": "session_list",
-            "description": "List accessible iGhostVT terminal sessions.",
+            "description": "List every iGhostVT terminal session, the person's own tabs included: those on this device, then those on each paired host, whose rows carry the host's name. hosts lists the paired hosts, with the reason for each one that could not be reached.",
             "inputSchema": [
                 "type": "object",
-                "properties": [:],
+                "properties": [
+                    "host": [
+                        "type": "string",
+                        "description": "List only this paired host, by its host_id or name.",
+                    ],
+                ],
             ],
         ],
         [
             "name": "session_open",
-            "description": "Open a persistent interactive iGhostVT terminal session.",
+            "description": "Open a persistent interactive iGhostVT terminal session on this device or a paired host.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
-                    "cwd": ["type": "string", "description": "Starting working directory."],
+                    "host": hostSchema,
+                    "cwd": ["type": "string", "description": "Starting working directory; a full path on a host."],
                     "shell": ["type": "string", "description": "Shell executable path."],
                     "command": [
                         "type": "array",
@@ -282,7 +311,7 @@ final class MCPHandler {
                     ],
                     "columns": ["type": "integer", "description": "Terminal width in columns."],
                     "rows": ["type": "integer", "description": "Terminal height in rows."],
-                    "show_in_app": ["type": "boolean", "description": "Bring the new session forward in iGhostVT."],
+                    "show_in_app": ["type": "boolean", "description": "Bring the new session forward in iGhostVT. This device only."],
                 ],
             ],
         ],
@@ -292,7 +321,7 @@ final class MCPHandler {
             "inputSchema": [
                 "type": "object",
                 "properties": [
-                    "session_id": ["type": "integer", "description": "Target session ID."],
+                    "session_id": sessionSchema,
                     "text": ["type": "string", "description": "Literal text to type."],
                     "keys": [
                         "type": "array",
@@ -309,7 +338,7 @@ final class MCPHandler {
             "inputSchema": [
                 "type": "object",
                 "properties": [
-                    "session_id": ["type": "integer", "description": "Target session ID."],
+                    "session_id": sessionSchema,
                     "full": [
                         "type": "boolean",
                         "description": "Return full retained transcript instead of only the visible screen."
@@ -324,7 +353,7 @@ final class MCPHandler {
             "inputSchema": [
                 "type": "object",
                 "properties": [
-                    "session_id": ["type": "integer", "description": "Target session ID."],
+                    "session_id": sessionSchema,
                 ],
                 "required": ["session_id"],
             ],

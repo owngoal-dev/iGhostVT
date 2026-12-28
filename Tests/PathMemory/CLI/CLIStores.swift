@@ -20,14 +20,6 @@ enum AppFiles {
     static func deviceName() -> String? {
         nil
     }
-
-    static func requireUser() throws {}
-}
-
-enum HostSelector {
-    static func resolve(_: String, in hosts: [PairedRemoteHost]) throws -> PairedRemoteHost {
-        hosts[0]
-    }
 }
 
 final class HostBrowser {

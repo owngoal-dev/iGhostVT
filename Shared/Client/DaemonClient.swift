@@ -140,6 +140,9 @@ struct SessionSummary {
     /// `@jb`-prefixed path for directories inside a jailbreak bootstrap.
     var displayDirectory: String?
     var lock: String?
+    /// What the app shows on the session's tab; nil until a tab has shown it.
+    var tabTitle: String?
+    var isMCPOwned: Bool
 
     var listedDirectory: String {
         displayDirectory ?? currentDirectory ?? "-"
@@ -148,6 +151,9 @@ struct SessionSummary {
 
 /// Request target: local `ighostvtd` (`DaemonClient`) or a paired host (`RemoteDaemonClient`).
 protocol DaemonRequester: AnyObject {
+    /// How long a request waits for its answer.
+    var requestTimeout: TimeInterval { get set }
+
     @discardableResult
     func request(_ operation: iGhostVTOperation, _ fill: (xpc_object_t) -> Void) throws -> xpc_object_t
     func cancel()
@@ -163,6 +169,9 @@ extension DaemonRequester {
 /// Synchronous one-shot client of `ighostvtd`. Never call from `queue` (replies land there).
 final class DaemonClient: DaemonRequester {
     var requestTimeout: TimeInterval = 6
+
+    /// Called on `queue` once the daemon is gone. Set before `connect`; `cancel` does not call it.
+    var onLost: (() -> Void)?
 
     private let queue = DispatchQueue(label: "wiki.qaq.ighostvt.cli.xpc")
     private var connection: xpc_connection_t?
@@ -185,19 +194,27 @@ final class DaemonClient: DaemonRequester {
         }) else {
             throw CLIError.daemonUnreachable
         }
-        xpc_connection_set_event_handler(connection) { _ in }
+        xpc_connection_set_event_handler(connection) { [weak self] event in
+            guard xpc_get_type(event) == iGhostVTXPC.typeError else { return }
+            self?.onLost?()
+        }
         xpc_connection_activate(connection)
         self.connection = connection
         do {
             _ = try request(.hello)
-        } catch CLIError.refused, CLIError.timedOut {
-            throw CLIError.daemonUnreachable
+        } catch {
+            cancel()
+            switch error {
+            case CLIError.refused, CLIError.timedOut: throw CLIError.daemonUnreachable
+            default: throw error
+            }
         }
     }
 
     func cancel() {
         guard let connection else { return }
         self.connection = nil
+        queue.sync { onLost = nil }
         xpc_connection_cancel(connection)
     }
 
@@ -287,6 +304,8 @@ final class DaemonClient: DaemonRequester {
         var summaries: [SessionSummary] = []
         for index in 0 ..< xpc_array_get_count(array) {
             let row = xpc_array_get_value(array, index)
+            let attributes = xpc_dictionary_get_value(row, iGhostVTWireKey.attributes)
+                .flatMap { xpc_get_type($0) == iGhostVTXPC.typeDictionary ? $0 : nil }
             summaries.append(
                 SessionSummary(
                     id: xpc_dictionary_get_uint64(row, iGhostVTWireKey.sessionID),
@@ -297,12 +316,9 @@ final class DaemonClient: DaemonRequester {
                     processName: string(row, iGhostVTWireKey.processName),
                     currentDirectory: string(row, iGhostVTWireKey.currentDirectory),
                     displayDirectory: string(row, iGhostVTWireKey.displayDirectory),
-                    lock: xpc_dictionary_get_value(row, iGhostVTWireKey.attributes)
-                        .flatMap { attributes in
-                            xpc_get_type(attributes) == iGhostVTXPC.typeDictionary
-                                ? string(attributes, iGhostVTSessionAttribute.lock)
-                                : nil
-                        },
+                    lock: attributes.flatMap { string($0, iGhostVTSessionAttribute.lock) },
+                    tabTitle: attributes.flatMap { string($0, iGhostVTSessionAttribute.title) },
+                    isMCPOwned: attributes.flatMap { string($0, iGhostVTSessionAttribute.mcp) } != nil,
                 ),
             )
         }

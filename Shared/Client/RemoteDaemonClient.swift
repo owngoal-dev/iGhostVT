@@ -3,34 +3,18 @@ import Foundation
 import Network
 import XPC
 
-/// Where the command's requests go: `--host`, else this device's daemon.
-enum DaemonTarget {
-    /// The `--host` given, or `IGHOSTVT_HOST`; nil for this device.
-    nonisolated(unsafe) static var hostSelector: String?
-
-    static func connect() throws -> DaemonRequester {
-        guard let selector = hostSelector else {
-            let client = DaemonClient()
-            try client.connect()
-            return client
-        }
-        try AppFiles.requireUser()
-        let host = try HostSelector.resolve(selector, in: PairedHostFile.read(at: AppFiles.pairedHostsURL).hosts)
-        return try RemoteDaemonClient.connect(to: host)
-    }
-}
-
 /// One-shot remote client over `ighostvtd-remote` (same TLS-PSK and hello proof as the app).
 /// Races last known address, Bonjour, and the relay; first ready handshake wins. Where direct
 /// failed or lost to the relay on this network before (`RemotePathFile`, shared with the app),
 /// the relay starts with the last known address instead of after it.
 final class RemoteDaemonClient: DaemonRequester {
     private static let connectTimeout: TimeInterval = 15
-    private static let requestTimeout: TimeInterval = 30
     private static let browseWindow: TimeInterval = 1.5
     private static let relayDelay: TimeInterval = 0.3
     /// For the first path report, which takes well under a millisecond.
     private static let networkWait: TimeInterval = 0.1
+
+    var requestTimeout: TimeInterval = 30
 
     private let host: PairedRemoteHost
     private let relay: RelayConfiguration?
@@ -246,7 +230,7 @@ final class RemoteDaemonClient: DaemonRequester {
         let result = channel.send(
             message,
             on: queue,
-            timeout: Self.requestTimeout,
+            timeout: requestTimeout,
             frames: { self.frames },
             prepare: operation == .hello ? { self.prepareHello(message, over: $0) } : nil,
         )

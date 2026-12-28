@@ -18,6 +18,7 @@ Ghostty-powered terminal for iOS 15+ custom firmware (roothide & rootless) and m
 - **Remote access & Relay (`Relay/`)**:
   - A patch release (`x.y.z`) must NEVER add a new remote operation or break wire compatibility within the `x.y` release line.
   - Drop zone files are intentionally NOT end-to-end encrypted (plaintext control + zstd on disk); never describe drop as E2E encrypted.
+  - `ighostvt-mcp` reaches every session on this device and on its paired hosts by design; the app's consent is the only gate. Session ids repeat between devices, so a host's is always given as `<id>@<host id>`, never bare. It dials hosts with the client `ighostvt-cli` uses (`Shared/Client`).
   - Relay wire types live in `Relay/internal/protocol/`; vendored zstd update steps live in `Shared/Zstd/README.md`.
 - **UI & Platform Judgment Calls**:
   - Never open a throwaway Mac tab at launch and close it for an incoming Apple event/URL: killing zsh mid-history-read leaves `$HISTFILE.LOCK` and stalls the next shell 10 s (use `LaunchRequest`).
