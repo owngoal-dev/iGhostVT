@@ -37,6 +37,7 @@ final class FocusCoordinator {
               let tab = tabManager.activeTab,
               !tab.isLocked,
               !tab.search.isEditing,
+              !tab.isComposing,
               !tab.isCoveredByStatusAlert,
               !hasOpenQuestion
         else { return nil }
@@ -51,7 +52,14 @@ final class FocusCoordinator {
 
     /// Gives the active terminal the keyboard. On iOS this raises the software keyboard.
     func restore() {
-        focusableTab?.focusTerminal()
+        guard let tab = focusableTab else { return }
+        #if !targetEnvironment(macCatalyst)
+            // An open message field is where the typing goes.
+            if tab.composer.isPresented {
+                return tab.composer.requestFocus()
+            }
+        #endif
+        tab.focusTerminal()
     }
 
     /// A switch of tabs keeps the keyboard as it was: `passesFocus` is what `passesFocusOnTabSwitch` said before it.
@@ -112,7 +120,11 @@ final class FocusCoordinator {
 
     /// Closing a tab takes it from the list before its terminal leaves the window, so the window is asked.
     var isKeyboardInUse: Bool {
-        isKeyboardUp() || interface.window?.firstResponderView is LockableTerminalView && focusLeavesKeysAlone
+        isKeyboardUp() || holdsFocus && focusLeavesKeysAlone
+    }
+
+    private var holdsFocus: Bool {
+        interface.window?.firstResponderView is LockableTerminalView || tabManager.activeTab?.isComposing == true
     }
 
     // MARK: - Interruptions
@@ -121,7 +133,7 @@ final class FocusCoordinator {
     /// by the next the terminal has lost the keyboard already.
     func keyboardWillBeTaken() {
         guard isOwedKeyboard == nil else { return }
-        guard let tab = tabManager.activeTab, tab.hasTerminalFocus || tab.search.isEditing else {
+        guard let tab = tabManager.activeTab, tab.hasTerminalFocus || tab.search.isEditing || tab.isComposing else {
             isOwedKeyboard = false
             return
         }

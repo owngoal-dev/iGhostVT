@@ -17,6 +17,9 @@ final class TerminalTab: ObservableObject, Identifiable {
     let customConfiguration: String
     let store: TerminalSessionStore
     let search: TerminalSearch
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+        let composer = MessageComposer()
+    #endif
     let fontSize: TabFontSize
     let attributes: TabAttributes
     let lockedTouches = PassthroughSubject<Void, Never>()
@@ -254,6 +257,15 @@ final class TerminalTab: ObservableObject, Identifiable {
         search.terminalHasFocus = { [weak self] in
             self?.hasTerminalFocus ?? false
         }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            composer.isAvailable = { [weak self] in
+                guard let self else { return false }
+                return !isLocked && !isKeyboardLocked && !isCoveredByStatusAlert
+            }
+            composer.terminalView = { [weak self] in
+                self?.terminalView
+            }
+        #endif
         fontSize.currentFontSize = { [weak self] in
             self?.terminalView?.fontSize
         }
@@ -541,6 +553,9 @@ extension TerminalTab {
             .sink { [weak view] in view?.setSurfaceVisible($0) }
             .store(in: &viewObservations)
         #if os(iOS) && !targetEnvironment(macCatalyst)
+            view.onCompose = { [weak self] in
+                self?.composer.toggle()
+            }
             terminal.$inputAccessoryItems
                 .map { $0 ?? TerminalInputAccessoryItem.defaultItems }
                 .removeDuplicates()
@@ -558,6 +573,15 @@ extension TerminalTab {
             return window.makeFirstResponder(terminalView)
         #else
             return hasTerminalFocus || terminalView.becomeFirstResponder()
+        #endif
+    }
+
+    /// The message field has the keyboard.
+    var isComposing: Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            composer.isPresented && composer.isEditing
+        #else
+            false
         #endif
     }
 

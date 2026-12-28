@@ -24,26 +24,15 @@ final class TerminalDropDelegate: NSObject {
         Payload(provider: provider) != nil
     }
 
-    static func deliver(_ providers: [NSItemProvider], to terminal: LockableTerminalView) {
+    /// The task ends once the items are pasted, or given up on.
+    @discardableResult
+    static func deliver(_ providers: [NSItemProvider], to terminal: LockableTerminalView) -> Task<Void, Never>? {
         let payloads = providers.compactMap(Payload.init(provider:))
-        guard !payloads.isEmpty else { return }
+        guard !payloads.isEmpty else { return nil }
         let directory = TerminalFileStaging.directory
         TerminalFileStaging.removeStaleFiles()
-        Task { [weak terminal] in
-            var resolved = await withTaskGroup(of: (Int, Resolved?).self) { group in
-                for (index, payload) in payloads.enumerated() {
-                    group.addTask {
-                        let resolved = await payload.resolve(stagingIn: directory)
-                        return (index, resolved)
-                    }
-                }
-                var results = [Resolved?](repeating: nil, count: payloads.count)
-                for await pair in group {
-                    let (index, result) = pair
-                    results[index] = result
-                }
-                return results.compactMap(\.self)
-            }
+        return Task { [weak terminal] in
+            var resolved = await resolve(payloads, stagingIn: directory)
             guard let terminal, !resolved.isEmpty else {
                 AppLog.info(.drop, "drop skipped: nothing resolved from \(payloads.count) item(s)")
                 return
@@ -61,6 +50,32 @@ final class TerminalDropDelegate: NSObject {
             AppLog.info(.drop, "drop pasting \(resolved.count) of \(payloads.count) item(s)")
             terminal.pasteWithProtection(text: text + trailer)
             terminal.onDroppedPaths?(resolved.compactMap(\.path))
+        }
+    }
+
+    /// Only copies the files among `providers`, for whoever is to hand them over later.
+    static func stage(_ providers: [NSItemProvider]) async -> [String] {
+        TerminalFileStaging.removeStaleFiles()
+        return await resolve(
+            providers.compactMap(Payload.init(provider:)),
+            stagingIn: TerminalFileStaging.directory,
+        ).compactMap(\.path)
+    }
+
+    private static func resolve(_ payloads: [Payload], stagingIn directory: URL) async -> [Resolved] {
+        await withTaskGroup(of: (Int, Resolved?).self) { group in
+            for (index, payload) in payloads.enumerated() {
+                group.addTask {
+                    let resolved = await payload.resolve(stagingIn: directory)
+                    return (index, resolved)
+                }
+            }
+            var results = [Resolved?](repeating: nil, count: payloads.count)
+            for await pair in group {
+                let (index, result) = pair
+                results[index] = result
+            }
+            return results.compactMap(\.self)
         }
     }
 
@@ -209,7 +224,10 @@ final class TerminalDropDelegate: NSObject {
                         ? (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
                             .flatMap { $0.conforms(to: type) ? $0 : nil }
                         : nil
-                    let name = Self.fileName(suggested: suggested ?? url.lastPathComponent, type: actual ?? type)
+                    // The file's own name is whole as it is: a Makefile has no extension to add.
+                    let name = suggested == url.lastPathComponent
+                        ? Self.sanitized(url.lastPathComponent)
+                        : Self.fileName(suggested: suggested ?? url.lastPathComponent, type: actual ?? type)
                     continuation.resume(returning: Self.store(name: name, in: directory) {
                         try FileManager.default.copyItem(at: url, to: $0)
                     })
@@ -320,18 +338,24 @@ final class TerminalDropDelegate: NSObject {
         static func fileName(suggested: String?, type: UTType) -> String {
             let fallback = type.conforms(to: .image) ? "image" : type.conforms(to: .directory) ? "folder" : "file"
             let raw = (suggested?.isEmpty == false ? suggested : nil) ?? fallback
-            let safe = String(
-                raw.map {
-                    $0 == "/" || $0.isNewline || TerminalDropDelegate.containsControlCharacter(String($0)) ? "_" : $0
-                },
-            )
+            let safe = sanitized(raw)
             guard !type.conforms(to: .directory),
                   !extensionMatches((safe as NSString).pathExtension, type),
-                  let ext = type.preferredFilenameExtension
+                  let ext = type.preferredFilenameExtension,
+                  // One the system does not know matches no type, not even that of the file it came from.
+                  (safe as NSString).pathExtension.caseInsensitiveCompare(ext) != .orderedSame
             else {
                 return safe
             }
             return "\(safe).\(ext)"
+        }
+
+        private static func sanitized(_ name: String) -> String {
+            String(
+                name.map {
+                    $0 == "/" || $0.isNewline || TerminalDropDelegate.containsControlCharacter(String($0)) ? "_" : $0
+                },
+            )
         }
 
         static func extensionMatches(_ ext: String, _ type: UTType) -> Bool {

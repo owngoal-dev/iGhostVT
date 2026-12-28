@@ -93,8 +93,21 @@
             if isSoftwareKeyboardLocked || barHiddenForHardwareKeyboard {
                 return nil
             }
-            return super.inputAccessoryView
+            #if targetEnvironment(macCatalyst)
+                return super.inputAccessoryView
+            #else
+                guard let keys = super.inputAccessoryView else { return nil }
+                composeKey.join(keys, style: inputAccessoryStyle)
+                return keys
+            #endif
         }
+
+        #if !targetEnvironment(macCatalyst)
+            /// Opens the message field, or closes it.
+            var onCompose: (() -> Void)?
+
+            private lazy var composeKey = ComposeKeyButton { [weak self] in self?.onCompose?() }
+        #endif
 
         /// Tracks whether onscreen keys are actually visible (a folded iPad folio still reports `GCKeyboard.coalesced != nil`).
         /// A terminal in front keeps this up to date; with none there it stays at what the last one saw.
@@ -394,7 +407,22 @@
                 let selectAll = items.firstIndex { ($0 as? UIAction)?.identifier.rawValue == "terminal.selectAll" }
                 let beforeSystemItems = max(0, items.count - context.systemMenuItems.count)
                 items.insert(find, at: selectAll.map { $0 + 1 } ?? beforeSystemItems)
+                let paste = items.firstIndex { ($0 as? UIAction)?.identifier.rawValue == "terminal.paste" }
+                items.insert(attachMenu(), at: paste.map { $0 + 1 } ?? 0)
                 return items
+            }
+
+            private func attachMenu() -> UIMenu {
+                UIMenu(
+                    title: AttachmentPicker.menuTitle,
+                    image: UIImage(systemName: AttachmentPicker.menuSymbol),
+                    children: AttachmentPicker.Source.allCases.map { source in
+                        UIAction(title: source.title, image: UIImage(systemName: source.symbol)) { [weak self] _ in
+                            guard let self else { return }
+                            AttachmentPicker.present(source, for: self)
+                        }
+                    },
+                )
             }
 
             override func touchSelectionMenuItems(for context: TerminalTouchSelectionMenuContext) -> [UIMenuElement] {

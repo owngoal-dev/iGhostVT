@@ -7,6 +7,7 @@ func paneLayoutTests() {
     homeButtonPhoneTests()
     landscapePhoneTests()
     fullScreenPadTests()
+    composerTests()
     smallPadWindowTests()
     unfoldedDuoTests()
     besideStatusBarTests()
@@ -185,6 +186,31 @@ private func fullScreenPadTests() {
             check(PaneLayout(input).leadingInset, 0, "a corner of the screen is clear of the strip, said to take \(corner)")
         }
     }
+}
+
+private func composerTests() {
+    print("pane-layout: the message field")
+    func layout(_ current: CGFloat?, regular: Bool = false, keyboard: KeyboardCover = softKeyboard(400)) -> PaneLayout {
+        var input = regular
+            ? window(1180, 820, top: 24, bottom: 20, regular: true, sidebar: 300, keyboard: keyboard)
+            : window(402, 874, top: 62, bottom: 34, regular: false, keyboard: keyboard)
+        input.composer = current.map { PaneLayout.ComposerHeight(resting: 100, current: $0) }
+        return PaneLayout(input)
+    }
+    for regular in [false, true] {
+        for keyboard in [softKeyboard(400), noKeyboard] {
+            let closed = layout(nil, regular: regular, keyboard: keyboard)
+            let open = layout(100, regular: regular, keyboard: keyboard)
+            let long = layout(220, regular: regular, keyboard: keyboard)
+            check(closed.composer == nil, true, "closed, it has no place")
+            check(open.terminalArea.maxY <= open.composer!.minY, true, "the terminal ends above it")
+            check(open.terminalArea.maxY < closed.terminalArea.maxY, true, "which takes from the terminal")
+            check(long.terminalArea, open.terminalArea, "a longer message does not resize the terminal")
+            check(long.composer!.maxY, open.composer!.maxY, "and grows upwards")
+        }
+    }
+    let phone = layout(100)
+    check(phone.composer!, rect(8, 874 - 34 - 400 - 8 - 100, 386, 100), "8 from the keyboard and both sides")
 }
 
 private func smallPadWindowTests() {

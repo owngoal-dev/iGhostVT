@@ -40,6 +40,11 @@ final class TerminalRootController: UIViewController {
     private var draggedSidebarWidth: CGFloat?
     private var isFinding = false
     private var findObservation: AnyCancellable?
+    #if !targetEnvironment(macCatalyst)
+        private let composerDock = ComposerDockView()
+        private var isComposing = false
+        private var composerObservations: Set<AnyCancellable> = []
+    #endif
     private var rowCheck: DispatchWorkItem?
     private var settings: UIViewController?
     private var cancellables: Set<AnyCancellable> = []
@@ -87,6 +92,14 @@ final class TerminalRootController: UIViewController {
             view.isHidden = true
         }
         findDock.alpha = 0
+        #if !targetEnvironment(macCatalyst)
+            view.insertSubview(composerDock, belowSubview: findDock)
+            composerDock.isHidden = true
+            composerDock.alpha = 0
+            composerDock.shouldGroupAccessibilityChildren = true
+            composerDock.keyBar = { [weak self] in self?.frontPane?.terminal.inputAccessoryView }
+            composerDock.onHeightChange = { [weak self] in self?.view.setNeedsLayout() }
+        #endif
         view.addInteraction(UIDropInteraction(delegate: self))
         makeDivider()
         applyTheme()
@@ -245,6 +258,9 @@ final class TerminalRootController: UIViewController {
         for view in [findDock, bottomBar, topStrip] {
             view.followThemeLook(traitCollection)
         }
+        #if !targetEnvironment(macCatalyst)
+            composerDock.followThemeLook(traitCollection)
+        #endif
         panes.values.forEach { $0.showTheme() }
     }
 
@@ -268,6 +284,9 @@ final class TerminalRootController: UIViewController {
         frontPane = front
         if front !== previous {
             observeFind(in: front?.tab.search)
+            #if !targetEnvironment(macCatalyst)
+                observeComposer(of: front?.tab)
+            #endif
             show(front, fading: mounted.contains { $0 === front } ? spring : nil)
         }
         let open = Set(tabManager.tabs.map(\.id))
@@ -435,6 +454,63 @@ final class TerminalRootController: UIViewController {
         }
     }
 
+    #if !targetEnvironment(macCatalyst)
+        // MARK: - Message
+
+        /// Find and the message field want the same place: the one opened last has it.
+        private func observeComposer(of tab: TerminalTab?) {
+            composerObservations = []
+            composerDock.composer = tab?.composer
+            showComposer(tab?.composer.isPresented == true, animated: false)
+            guard let tab else { return }
+            tab.composer.$isPresented
+                .dropFirst()
+                .removeDuplicates()
+                .sink { [weak self, weak tab] isPresented in
+                    if isPresented {
+                        tab?.search.dismiss()
+                    }
+                    self?.showComposer(isPresented, animated: true)
+                }
+                .store(in: &composerObservations)
+            tab.composer.dismissals
+                .sink { [weak self] terminalTakesFocus in
+                    guard terminalTakesFocus else { return }
+                    self?.focus.restore()
+                }
+                .store(in: &composerObservations)
+            tab.search.$isPresented
+                .filter(\.self)
+                .sink { [weak tab] _ in tab?.composer.dismiss() }
+                .store(in: &composerObservations)
+        }
+
+        private func showComposer(_ isShown: Bool, animated: Bool) {
+            isComposing = isShown
+            view.setNeedsLayout()
+            if isShown {
+                composerDock.isHidden = false
+            }
+            guard animated, layout != nil else {
+                composerDock.alpha = isShown ? 1 : 0
+                composerDock.isHidden = !isShown
+                return
+            }
+            DS.animate(.snappy) {
+                self.composerDock.alpha = isShown ? 1 : 0
+            } completion: { [weak self] in
+                guard let self else { return }
+                composerDock.isHidden = !isComposing
+            }
+        }
+
+        private func composerHeight(columnWidth: CGFloat, isRegular: Bool) -> PaneLayout.ComposerHeight? {
+            guard isComposing else { return nil }
+            let width = PaneLayout.composerWidth(columnWidth: columnWidth, isRegular: isRegular)
+            return .init(resting: composerDock.restingHeight, current: composerDock.height(width: width))
+        }
+    #endif
+
     // MARK: - Layout
 
     /// Reads the window in this one place, for `PaneLayout` to work everything out from.
@@ -443,7 +519,7 @@ final class TerminalRootController: UIViewController {
         let controls = WindowControlInsets(of: view)
         let isRegular = traitCollection.usesRegularChrome
         let sidebarWidth = draggedSidebarWidth ?? CGFloat(sidebarState.sidebarWidth)
-        return PaneLayout.Input(
+        var input = PaneLayout.Input(
             windowSize: window.bounds.size,
             safeTop: safeArea.top,
             safeLeft: safeArea.left,
@@ -460,6 +536,11 @@ final class TerminalRootController: UIViewController {
             windowControlsLeading: controls.leading,
             topBar: view.topBarInsets,
         )
+        #if !targetEnvironment(macCatalyst)
+            let column = window.bounds.width - safeArea.left - safeArea.right - (input.sidebarWidth ?? 0)
+            input.composer = composerHeight(columnWidth: column, isRegular: isRegular)
+        #endif
+        return input
     }
 
     /// Terminals take their final size at once; `spring` moves what is around them. Without one, that follows whatever
@@ -524,6 +605,13 @@ final class TerminalRootController: UIViewController {
         if !isFinding {
             findDock.frame = layout.findDock
         }
+        #if !targetEnvironment(macCatalyst)
+            // Comes in at its own place, whatever it had when it was last open.
+            if let frame = layout.composer, composerDock.alpha == 0 || composerDock.frame.isEmpty {
+                composerDock.frame = frame
+                composerDock.layoutIfNeeded()
+            }
+        #endif
     }
 
     private func placeChrome(_ layout: PaneLayout, _ input: PaneLayout.Input) {
@@ -543,6 +631,12 @@ final class TerminalRootController: UIViewController {
             topStrip.layoutIfNeeded()
         }
         findDock.layoutIfNeeded()
+        #if !targetEnvironment(macCatalyst)
+            if let frame = layout.composer {
+                composerDock.frame = frame
+                composerDock.layoutIfNeeded()
+            }
+        #endif
         placeSidebar(layout, input)
     }
 

@@ -359,6 +359,11 @@ final class TabManager: ObservableObject {
             }
             self?.clipboardRequests.append((id, request))
         }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            tab.composer.hasOpenQuestion = { [weak self, id = tab.id] in
+                self?.clipboardRequests.contains { $0.tab == id } ?? false
+            }
+        #endif
         tab.onSessionExit = { [weak self, weak tab] in
             guard let self, let tab else { return }
             close(tab, from: .sessionEnded)

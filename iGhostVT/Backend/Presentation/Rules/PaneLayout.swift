@@ -52,6 +52,15 @@ struct PaneLayout: Equatable {
         var windowControlsLeading: CGFloat
         /// For a bar as high as the top strip. Nil where the system cannot say.
         var topBar: TopBarInsets?
+        /// Nil while no message is being written.
+        var composer: ComposerHeight?
+    }
+
+    struct ComposerHeight: Equatable {
+        /// With one line and nothing attached: the terminal makes room for this much and no more, or each new line of
+        /// a message would resize it.
+        var resting: CGFloat
+        var current: CGFloat
     }
 
     enum TabPlacement: Equatable {
@@ -81,6 +90,8 @@ struct PaneLayout: Equatable {
     /// What the top strip, or the sidebar's header while that is open, leaves free at its leading end.
     var leadingInset: CGFloat
     var findDock: CGRect
+    /// Nil while closed.
+    var composer: CGRect?
 
     static let bottomBarHeight: CGFloat = 52
     static let topStripHeight: CGFloat = 56
@@ -93,6 +104,7 @@ struct PaneLayout: Equatable {
     /// The Home indicator's own height above the edge of the screen, plus the gap the bar leaves over it.
     private static let aboveHomeIndicator: CGFloat = 13 + 8
     private static let sideMargin: CGFloat = 16
+    private static let composerMargin: CGFloat = 8
 
     init(_ input: Input) {
         let window = input.windowSize
@@ -155,6 +167,17 @@ struct PaneLayout: Equatable {
             if input.isFinding {
                 bottom = min(bottom, findDock.minY - 8)
             }
+            if let composer = input.composer {
+                // Over the bar while no keyboard hides that.
+                let foot = bottom - Self.composerMargin
+                self.composer = CGRect(
+                    x: columnLeft + Self.composerMargin,
+                    y: foot - composer.current,
+                    width: max(0, column.width - 2 * Self.composerMargin),
+                    height: composer.current,
+                )
+                bottom = foot - composer.resting - Self.composerMargin
+            }
             terminalArea = Self.area(in: column, top: input.safeTop + input.windowControlsTop, bottom: bottom)
             sidebarFooterLift = 0
             sidebarListCover = 0
@@ -178,7 +201,19 @@ struct PaneLayout: Equatable {
             leadingInset = input.windowControlsTop > 0 ? input.windowControlsLeading : 0
         }
         sidebarTop = tabBar.minY
-        terminalArea = Self.area(in: column, top: max(input.safeTop, tabBar.maxY), bottom: clearBottom)
+        var bottom = clearBottom
+        if let composer = input.composer {
+            let width = Self.findWidth(columnWidth: column.width)
+            let foot = clearBottom - Self.composerMargin
+            self.composer = CGRect(
+                x: column.midX - width / 2,
+                y: foot - composer.current,
+                width: width,
+                height: composer.current,
+            )
+            bottom = foot - composer.resting
+        }
+        terminalArea = Self.area(in: column, top: max(input.safeTop, tabBar.maxY), bottom: bottom)
 
         let restingGap: CGFloat = input.statusBarCrossesTop && beside == nil ? 16 : 8
         bottomGap = overlap > 0 ? nil : restingGap
@@ -251,6 +286,10 @@ struct PaneLayout: Equatable {
         guard columns > 0, cellWidthPixels > 0, scale > 0, !overridesColumnPadding else { return 0 }
         let grid = ghosttyPaddingPixels(scale: scale) + CGFloat(columns) * CGFloat(cellWidthPixels)
         return max(0, CGFloat(widthPixels) - grid) / scale
+    }
+
+    static func composerWidth(columnWidth: CGFloat, isRegular: Bool) -> CGFloat {
+        isRegular ? findWidth(columnWidth: columnWidth) : max(0, columnWidth - 2 * composerMargin)
     }
 
     static func findWidth(columnWidth: CGFloat) -> CGFloat {

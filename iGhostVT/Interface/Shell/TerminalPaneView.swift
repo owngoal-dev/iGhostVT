@@ -72,7 +72,14 @@ final class TerminalPaneView: UIView {
         tab.attributes.$lock
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.onLockChange?() }
+            .sink { [weak self] lock in
+                #if !targetEnvironment(macCatalyst)
+                    if lock != nil {
+                        self?.tab.composer.dismiss()
+                    }
+                #endif
+                self?.onLockChange?()
+            }
             .store(in: &cancellables)
         tab.store.$status
             .dropFirst()
@@ -100,7 +107,11 @@ final class TerminalPaneView: UIView {
 
     private func statusDidChange(_ status: TerminalSessionStore.Status) {
         switch status {
-        case .failed, .elsewhere: tab.search.dismiss()
+        case .failed, .elsewhere:
+            tab.search.dismiss()
+            #if !targetEnvironment(macCatalyst)
+                tab.composer.dismiss()
+            #endif
         case .idle, .connecting, .connected: break
         }
         onStatusChange?(status)
@@ -141,7 +152,8 @@ final class TerminalPaneView: UIView {
         status.contentInsets = UIEdgeInsets(
             top: layout.terminalArea.minY,
             left: 0,
-            bottom: layout.column.maxY - layout.terminalArea.maxY,
+            // A long message lies over the terminal, and is not to cover how its own upload is going.
+            bottom: layout.column.maxY - min(layout.terminalArea.maxY, layout.composer?.minY ?? .infinity),
             right: 0,
         )
         lockHintTop.constant = layout.terminalArea.minY + DS.Padding.m

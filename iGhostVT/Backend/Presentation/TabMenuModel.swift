@@ -45,6 +45,19 @@ enum TabMenuModel {
                 content: .action { tab.clearScreen() },
             ),
         ]
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            contents.insert(contentsOf: [
+                attachMenu(for: tab, in: tabManager, interface: interface),
+                TabMenuItem(
+                    title: String(localized: "Compose…"),
+                    symbol: "square.and.pencil",
+                    isEnabled: tab.composer.isAvailable?() ?? true,
+                    content: .action {
+                        bringForward(tab, in: tabManager, interface: interface) { tab.composer.present() }
+                    },
+                ),
+            ], at: 2)
+        #endif
         // Comes and goes with the files, so it sits last and moves no other row of the group.
         let files = tab.attributes.droppedFiles.filter(\.isAvailable)
         if !files.isEmpty {
@@ -198,6 +211,29 @@ enum TabMenuModel {
             },
         )
     }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+        /// Also here for iOS 15, where a terminal has no touch menu.
+        private static func attachMenu(
+            for tab: TerminalTab,
+            in tabManager: TabManager,
+            interface: WindowInterfaceState,
+        ) -> TabMenuItem {
+            let isEnabled = !tab.isLocked && !tab.isCoveredByStatusAlert
+            return TabMenuItem(
+                title: AttachmentPicker.menuTitle,
+                symbol: AttachmentPicker.menuSymbol,
+                content: .submenu(title: nil, items: AttachmentPicker.Source.allCases.map { source in
+                    TabMenuItem(title: source.title, symbol: source.symbol, isEnabled: isEnabled, content: .action {
+                        bringForward(tab, in: tabManager, interface: interface) {
+                            guard let terminal = tab.terminalView else { return }
+                            AttachmentPicker.present(source, for: terminal)
+                        }
+                    })
+                }),
+            )
+        }
+    #endif
 
     /// `action` waits for the overview to go: a field behind it cannot keep the keyboard.
     private static func bringForward(
