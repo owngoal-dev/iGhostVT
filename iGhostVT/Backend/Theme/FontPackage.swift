@@ -20,7 +20,7 @@ struct FontPackage: Equatable {
 
     let folder: URL
     let identifier: String
-    /// The family every file was found to have. It goes into the configuration, so the manifest's word is not enough.
+    /// The family every file was found to have. It goes into the configuration as it is, on one line.
     let family: String
     let version: String
     let files: [URL]
@@ -59,6 +59,9 @@ struct FontPackage: Equatable {
         }
         guard Self.isName(manifest.identifier) else {
             throw Invalid.damaged("\(manifest.identifier.debugDescription) cannot be its name")
+        }
+        guard manifest.family.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else {
+            throw Invalid.damaged("\(manifest.family.debugDescription) cannot be a Family")
         }
         guard !manifest.files.isEmpty else {
             throw Invalid.damaged("it lists no Files")

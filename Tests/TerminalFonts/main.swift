@@ -98,10 +98,20 @@ for name in ["../Menlo.ttc", menlo, "..", "Gone.ttf", "LICENSE.txt", "Link.ttc",
     try check(refusal(changing: ["Files": ["Menlo.ttc", name]]) != nil, "\(name) among its files is refused")
 }
 
-try check(
-    refusal(changing: ["Family": "Menlo\nbackground = ff0000"]) != nil,
-    "a Family that would write a line of its own into the configuration is refused"
-)
+do {
+    let folder = try makePackage(in: fresh(), changing: ["Family": "Mon\nco", "Files": ["Monaco.ttf"]])
+    let font = folder.appendingPathComponent("Monaco.ttf")
+    var data = try Data(contentsOf: font)
+    while let name = data.range(of: Data("Monaco".utf8)) {
+        data.replaceSubrange(name, with: Data("Mon\nco".utf8))
+    }
+    try data.write(to: font)
+    let manifest = try Data(contentsOf: folder.appendingPathComponent("manifest.plist"))
+    check(
+        (try? FontPackage(at: folder, manifest: manifest)) == nil,
+        "a family that would write a line of its own into the configuration is refused, though its file has that name"
+    )
+}
 
 // MARK: - What the app does with them
 
