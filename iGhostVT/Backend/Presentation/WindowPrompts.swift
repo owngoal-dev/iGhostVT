@@ -110,10 +110,10 @@ final class WindowPrompts {
         }
         if let clipboardRequest {
             subject = clipboardRequest
-            return PromptAlerts.clipboard(clipboardRequest) { [weak self, tabManager] in
+            return PromptAlerts.clipboard(clipboardRequest) { [weak self, tabManager] allowed in
                 self?.clipboardRequest = nil
                 self?.release()
-                tabManager.finish(clipboardRequest)
+                tabManager.finish(clipboardRequest, allowed: allowed)
             }
         }
         #if !GHOST_REMOTE

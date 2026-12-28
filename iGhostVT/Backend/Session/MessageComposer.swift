@@ -38,7 +38,9 @@
         var isEditing = false
 
         var isAvailable: (() -> Bool)?
-        var hasOpenQuestion: (() -> Bool)?
+        /// Whether the user is being asked about a paste into this tab, and what they said to the last one.
+        var asksAboutPaste: (() -> Bool)?
+        var pasteWasAllowed = false
         var terminalView: (() -> LockableTerminalView?)?
 
         private var wantsFieldFocus = false
@@ -47,6 +49,7 @@
         /// take for a part of it. One that makes an attachment of an image's path reads the file meanwhile.
         private static let pasteInterval: UInt64 = 120_000_000
         private static let fileInterval: UInt64 = 500_000_000
+        private static let answerInterval: UInt64 = 100_000_000
 
         var canSend: Bool {
             !isSending && loadingCount == 0
@@ -103,7 +106,8 @@
 
         // MARK: - Sending
 
-        /// What was typed goes only once it is in the terminal: a failed upload leaves the draft as it was.
+        /// What was typed goes only once it is in the terminal: a failed upload, or a paste the user was asked about and
+        /// refused, leaves the draft as it was.
         func send() async {
             guard canSend, isAvailable?() ?? true, let terminal = terminalView?() else { return }
             isSending = true
@@ -138,9 +142,6 @@
             attachments = []
             text = ""
             textDidReset.send()
-            try? await Task.sleep(nanoseconds: Self.pasteInterval)
-            // Several lines for a program without bracketed paste are asked about first, and that answer decides.
-            guard hasOpenQuestion?() != true else { return }
             terminal.sendKey(TerminalKeyPress(.enter))
         }
 
@@ -157,15 +158,24 @@
                 pieces.append(message)
             }
             for (index, piece) in pieces.enumerated() {
-                if index > 0 {
-                    let isAfterPath = !index.isMultiple(of: 2)
-                    try? await Task.sleep(nanoseconds: isAfterPath ? Self.fileInterval : Self.pasteInterval)
-                }
+                let isPath = index.isMultiple(of: 2) && index < 2 * paths.count
+                pasteWasAllowed = false
                 guard terminal.pasteWithProtection(text: piece) else { return false }
+                try? await Task.sleep(nanoseconds: isPath ? Self.fileInterval : Self.pasteInterval)
+                guard await isAllowed() else { return false }
             }
-            if message.isEmpty {
-                try? await Task.sleep(nanoseconds: Self.fileInterval)
+            return true
+        }
+
+        /// Several lines for a program without bracketed paste are asked about first: the paste lands, or not, with the
+        /// answer. A question that goes away with its tab counts as refused.
+        private func isAllowed() async -> Bool {
+            guard asksAboutPaste?() == true else { return true }
+            while asksAboutPaste?() == true {
+                try? await Task.sleep(nanoseconds: Self.answerInterval)
             }
+            guard pasteWasAllowed else { return false }
+            try? await Task.sleep(nanoseconds: Self.pasteInterval)
             return true
         }
     }

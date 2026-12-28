@@ -360,8 +360,8 @@ final class TabManager: ObservableObject {
             self?.clipboardRequests.append((id, request))
         }
         #if os(iOS) && !targetEnvironment(macCatalyst)
-            tab.composer.hasOpenQuestion = { [weak self, id = tab.id] in
-                self?.clipboardRequests.contains { $0.tab == id } ?? false
+            tab.composer.asksAboutPaste = { [weak self, id = tab.id] in
+                self?.clipboardRequests.contains { $0.tab == id && $0.request.kind == .paste } ?? false
             }
         #endif
         tab.onSessionExit = { [weak self, weak tab] in
@@ -408,7 +408,12 @@ final class TabManager: ObservableObject {
         }
     }
 
-    func finish(_ request: TerminalClipboardConfirmationRequest) {
+    func finish(_ request: TerminalClipboardConfirmationRequest, allowed: Bool) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+            if request.kind == .paste, let id = clipboardRequests.first(where: { $0.request === request })?.tab {
+                tabs.first { $0.id == id }?.composer.pasteWasAllowed = allowed
+            }
+        #endif
         clipboardRequests.removeAll { $0.request === request }
     }
 

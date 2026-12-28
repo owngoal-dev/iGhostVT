@@ -71,7 +71,7 @@ final class TabManager {
         }))
     }
 
-    func finish(_ request: TerminalClipboardConfirmationRequest) {
+    func finish(_ request: TerminalClipboardConfirmationRequest, allowed _: Bool) {
         clipboardRequests.removeAll { $0.request === request }
     }
 
@@ -108,11 +108,11 @@ enum PromptAlerts {
 
     static func clipboard(
         _ request: TerminalClipboardConfirmationRequest,
-        finish: @escaping () -> Void,
+        finish: @escaping (_ allowed: Bool) -> Void,
     ) -> SystemAlert {
         SystemAlert("clipboard \(request.name)", answers: ["Allow": {
             request.respond(allow: true)
-            finish()
+            finish(true)
         }])
     }
 

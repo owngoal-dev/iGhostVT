@@ -53,7 +53,7 @@ enum PromptAlerts {
     /// Confirms libghostty's OSC 52 clipboard and unsafe-paste requests; libghostty denies unanswered ones silently.
     static func clipboard(
         _ request: TerminalClipboardConfirmationRequest,
-        finish: @escaping () -> Void,
+        finish: @escaping (_ allowed: Bool) -> Void,
     ) -> SystemAlert {
         SystemAlert(
             title: title(for: request.kind),
@@ -62,11 +62,11 @@ enum PromptAlerts {
             actions: [
                 AlertAction("Deny", role: .cancel) {
                     request.respond(allow: false)
-                    finish()
+                    finish(false)
                 },
                 AlertAction("Allow", isDefault: true) {
                     request.respond(allow: true)
-                    finish()
+                    finish(true)
                 },
             ],
         )

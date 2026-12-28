@@ -5,9 +5,9 @@ extension View {
         modifier(WindowAlertPresenter(
             requests: tabManager.$clipboardRequests.map(\.first?.request),
             makeAlert: { request, finish in
-                PromptAlerts.clipboard(request) {
+                PromptAlerts.clipboard(request) { allowed in
                     finish()
-                    tabManager.finish(request)
+                    tabManager.finish(request, allowed: allowed)
                 }
             },
         ))
