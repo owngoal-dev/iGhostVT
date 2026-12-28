@@ -13,7 +13,7 @@ final class MCPServerModel: ObservableObject {
     /// Under the switch on both platforms.
     static var note: String {
         String(localized: """
-        Lets AI apps on this device and on your local network use your terminals. \
+        Lets AI apps on this device and on your local network use your terminals, here and on paired devices. \
         Keep this page open while you connect a new app, so you can approve it.
         """)
     }
@@ -103,7 +103,7 @@ final class MCPServerModel: ObservableObject {
         let name = request.clientName.isEmpty ? String(localized: "An MCP client") : request.clientName
         let alert = SystemAlert(
             title: "“\(name)” Would Like to Use Your Terminals",
-            message: "It could run commands and read what your terminals show. Allow it only if \(name) shows the code \(request.spacedCode).",
+            message: "It could run commands, and read and type in every terminal, here and on paired devices. Allow it only if \(name) shows the code \(request.spacedCode).",
             isUnasked: true,
             actions: [
                 AlertAction("Don’t Allow", role: .cancel) { [weak self] in self?.answer(request.id, allow: false) },

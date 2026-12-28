@@ -524,8 +524,8 @@ harness:
 	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
-		"$(ROOT_DIR)/iGhostVTCLI/RemoteDaemonClient.swift" \
-		"$(ROOT_DIR)/iGhostVTCLI/DaemonClient.swift" \
+		"$(ROOT_DIR)/Shared/Client/RemoteDaemonClient.swift" \
+		"$(ROOT_DIR)/Shared/Client/DaemonClient.swift" \
 		"$$harness_dir/RemoteAccess.swift" \
 		$$(find "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" "$(ROOT_DIR)/Tests/Common" "$(ROOT_DIR)/Tests/PathMemory/Common" "$(ROOT_DIR)/Tests/PathMemory/CLI" -name '*.swift' ! -name RemoteAccess.swift | sort) \
 		-o "$$harness_dir/path-memory-cli" && \
@@ -644,12 +644,12 @@ harness:
 		"$(ROOT_DIR)/Tests/SessionRowLayout/main.swift" \
 		-o "$$harness_dir/session-row-layout" && \
 	"$$harness_dir/session-row-layout" && \
-	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" \
+	xcrun --sdk macosx swiftc -swift-version 5 -I "$(XPC_SHIM_DIR)" -I "$(CORECRYPTO_SHIM_DIR)" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTProtocol.swift" \
 		"$(ROOT_DIR)/Shared/Protocol/iGhostVTXPC.swift" \
 		"$(ROOT_DIR)/Shared/Screen/ScreenRenderer.swift" \
 		"$(ROOT_DIR)/Shared/Screen/KeyNames.swift" \
-		"$(ROOT_DIR)/Shared/Network/RemoteNetwork.swift" \
+		$$(find "$(ROOT_DIR)/Shared/Client" "$(ROOT_DIR)/Shared/Wire" "$(ROOT_DIR)/Shared/Network" "$(ROOT_DIR)/Shared/Remote" -name '*.swift' | sort) \
 		$$(find "$(ROOT_DIR)/iGhostVTMCP" -name '*.swift' ! -name 'main.swift' | sort) \
 		"$(ROOT_DIR)/Tests/MCPHarness/main.swift" \
 		-o "$$harness_dir/mcp-harness" && \

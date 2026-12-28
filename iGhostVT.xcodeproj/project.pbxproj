@@ -319,6 +319,11 @@
 			path = iGhostVTMac;
 			sourceTree = "<group>";
 		};
+		AA0000000000000000000513 /* Shared/Client */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Client;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -373,6 +378,7 @@
 				AA000000000000000000050A /* iGhostVTRemote */,
 				AA0000000000000000000504 /* iGhostVTWidgets */,
 				AA0000000000000000000505 /* Shared/Activity */,
+				AA0000000000000000000513 /* Shared/Client */,
 				AA0000000000000000000502 /* Shared/Protocol */,
 				AA000000000000000000050F /* Shared/Network */,
 				AA000000000000000000050C /* Shared/Remote */,
@@ -532,6 +538,7 @@
 			fileSystemSynchronizedGroups = (
 				AA0000000000000000000502 /* Shared/Protocol */,
 				AA0000000000000000000508 /* iGhostVTCLI */,
+				AA0000000000000000000513 /* Shared/Client */,
 				AA0000000000000000000509 /* Shared/Screen */,
 				AA000000000000000000050B /* Shared/Wire */,
 				AA000000000000000000050F /* Shared/Network */,
@@ -558,7 +565,10 @@
 				AA000000000000000000050F /* Shared/Network */,
 				AA0000000000000000000502 /* Shared/Protocol */,
 				AA000000000000000000050E /* iGhostVTMCP */,
+				AA0000000000000000000513 /* Shared/Client */,
 				AA0000000000000000000509 /* Shared/Screen */,
+				AA000000000000000000050B /* Shared/Wire */,
+				AA000000000000000000050C /* Shared/Remote */,
 			);
 			name = "ighostvt-mcp";
 			packageProductDependencies = (

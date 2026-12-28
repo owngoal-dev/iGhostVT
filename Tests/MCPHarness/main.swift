@@ -9,88 +9,98 @@ private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 }
 
+/// This device and one paired host, each with a session 1 of its own, and a host that is off.
 final class MockBackend: ShellBackend {
-    var sessions: [UInt64: (info: MCPSessionInfo, buffer: String)] = [
-        1: (
+    static let hostID = "HOST-A"
+
+    var sessions: [MCPSessionReference: (info: MCPSessionInfo, buffer: String)] = [:]
+    var nextID: UInt64 = 10
+
+    init() {
+        add(MCPSessionReference(id: 1), title: "user-tab", buffer: "user screen", isMCPOwned: false)
+        add(MCPSessionReference(id: 1, host: Self.hostID), title: "host-tab", buffer: "host screen", isMCPOwned: false)
+    }
+
+    private func add(_ reference: MCPSessionReference, title: String, buffer: String, isMCPOwned: Bool) {
+        sessions[reference] = (
             MCPSessionInfo(
-                id: 1,
-                title: "user-tab",
+                reference: reference,
+                hostName: reference.host == nil ? nil : "Studio@Home",
+                title: title,
                 columns: 80,
                 rows: 24,
                 isAttached: true,
                 processName: "zsh",
                 currentDirectory: "/Users/test",
-                isMCPOwned: false,
+                isMCPOwned: isMCPOwned,
             ),
-            "private user screen",
-        ),
-    ]
-    var nextID: UInt64 = 10
+            buffer,
+        )
+    }
 
-    func listSessions(allowAll: Bool) throws -> [MCPSessionInfo] {
-        let all = sessions.values.map(\.info).sorted { $0.id < $1.id }
-        return allowAll ? all : all.filter(\.isMCPOwned)
+    private func resolve(_ host: String?) throws -> String? {
+        guard let host else { return nil }
+        guard [Self.hostID, "Studio@Home"].contains(host) else { throw CLIError.hostNotPaired(host) }
+        return Self.hostID
+    }
+
+    private func resolve(_ session: MCPSessionReference) throws -> MCPSessionReference {
+        let resolved = try MCPSessionReference(id: session.id, host: resolve(session.host))
+        guard sessions[resolved] != nil else { throw CLIError.refused(.unknownSession, nil) }
+        return resolved
+    }
+
+    func listSessions(host: String?) throws -> MCPSessionListing {
+        let only = try resolve(host)
+        return MCPSessionListing(
+            sessions: sessions.values.map(\.info)
+                .filter { only == nil || $0.reference.host == only }
+                .sorted { ($0.reference.host ?? "", $0.reference.id) < ($1.reference.host ?? "", $1.reference.id) },
+            hosts: [MCPHostInfo(id: Self.hostID, name: "Studio@Home")]
+                + (only == nil ? [MCPHostInfo(id: "HOST-B", name: "Laptop", failure: "it is off")] : []),
+        )
     }
 
     func openSession(
-        cwd: String?,
-        shell: String?,
-        command: [String]?,
-        env: [String: String]?,
-        columns: UInt16?,
-        rows: UInt16?,
-        showInApp: Bool,
-    ) throws -> UInt64 {
-        let id = nextID
+        host: String?,
+        cwd _: String?,
+        shell _: String?,
+        command _: [String]?,
+        env _: [String: String]?,
+        columns _: UInt16?,
+        rows _: UInt16?,
+        showInApp _: Bool,
+    ) throws -> MCPSessionReference {
+        let reference = try MCPSessionReference(id: nextID, host: resolve(host))
         nextID += 1
-        sessions[id] = (
-            MCPSessionInfo(
-                id: id,
-                title: shell ?? "zsh",
-                columns: columns ?? 80,
-                rows: rows ?? 24,
-                isAttached: showInApp,
-                processName: command?.first ?? "zsh",
-                currentDirectory: cwd ?? "/tmp",
-                isMCPOwned: true,
-            ),
-            "ready> ",
-        )
-        return id
+        add(reference, title: "zsh", buffer: "ready> ", isMCPOwned: true)
+        return reference
     }
 
-    func sendInput(sessionID: UInt64, text: String?, keys: [String]?, allowAll: Bool) throws {
-        guard var entry = sessions[sessionID], allowAll || entry.info.isMCPOwned else {
-            throw MCPBackendError.sessionNotAccessible(sessionID)
-        }
-        if let text { entry.buffer += text }
-        if let keys { entry.buffer += "[\(keys.joined(separator: ","))]" }
-        sessions[sessionID] = entry
+    func sendInput(session: MCPSessionReference, text: String?, keys: [String]?) throws {
+        let session = try resolve(session)
+        sessions[session]?.buffer += (text ?? "") + (keys.map { "[\($0.joined(separator: ","))]" } ?? "")
     }
 
-    func readSession(sessionID: UInt64, full: Bool, allowAll: Bool) throws -> String {
-        guard let entry = sessions[sessionID], allowAll || entry.info.isMCPOwned else {
-            throw MCPBackendError.sessionNotAccessible(sessionID)
-        }
-        return full ? "FULL:\(entry.buffer)" : entry.buffer
+    func readSession(_ session: MCPSessionReference, full: Bool) throws -> String {
+        let buffer = try sessions[resolve(session)]?.buffer ?? ""
+        return full ? "FULL:\(buffer)" : buffer
     }
 
-    func closeSession(sessionID: UInt64, allowAll: Bool) throws {
-        guard let entry = sessions[sessionID], allowAll || entry.info.isMCPOwned else {
-            throw MCPBackendError.sessionNotAccessible(sessionID)
-        }
-        sessions.removeValue(forKey: sessionID)
+    func closeSession(_ session: MCPSessionReference) throws {
+        try sessions.removeValue(forKey: resolve(session))
     }
 
     func execCommand(
+        host: String?,
         command: String,
-        cwd: String?,
-        shell: String?,
-        env: [String: String]?,
-        timeoutMs: Int,
-        maxOutputBytes: Int,
+        cwd _: String?,
+        shell _: String?,
+        env _: [String: String]?,
+        timeoutMs _: Int,
+        maxOutputBytes _: Int,
     ) throws -> MCPExecResult {
-        MCPExecResult(output: "ran:\(command)", exitCode: 0, timedOut: false)
+        try MCPExecResult(output: "ran:\(command)@\(resolve(host) ?? "here")", exitCode: 0, timedOut: false)
     }
 }
 
@@ -209,7 +219,7 @@ final class FakeAuthority: ConsentAuthority {
 let authority = FakeAuthority()
 let oauth = OAuthStore(stateURL: stateFile, authority: authority)
 let backend = MockBackend()
-let mcp = MCPHandler(backend: backend, allowAllSessions: false)
+let mcp = MCPHandler(backend: backend)
 let router = MCPRouter(oauth: oauth, mcp: mcp, port: 18765)
 expect(authority.reports(settlingOn: [0]) == [0], "a fresh store must report no authorized clients")
 
@@ -440,7 +450,7 @@ expect(
     "a token must report one authorized client, and a refresh no change"
 )
 
-// 6. Authenticated MCP calls + session isolation
+// 6. Authenticated MCP calls, over every session on this device and the paired hosts
 let authHeader = ["Authorization": "Bearer \(newAccessToken)"]
 
 let initResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
@@ -460,51 +470,73 @@ let listToolsResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authH
 let tools = (jsonBody(listToolsResp)["result"] as! [String: Any])["tools"] as! [[String: Any]]
 expect(tools.count == 6, "expected 6 MCP tools, got \(tools.count)")
 
-// Private user session 1 must NOT be readable when allowAllSessions == false
-let readPrivate = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
-    "jsonrpc": "2.0",
-    "id": 3,
-    "method": "tools/call",
-    "params": ["name": "session_read", "arguments": ["session_id": 1]],
-]))
-let readPrivateResult = jsonBody(readPrivate)["result"] as! [String: Any]
-expect((readPrivateResult["isError"] as? Bool) == true, "non-MCP session must be denied by default")
+func call(_ tool: String, _ arguments: [String: Any]) -> (text: String, isError: Bool) {
+    let response = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": ["name": tool, "arguments": arguments],
+    ]))
+    let result = jsonBody(response)["result"] as! [String: Any]
+    let content = result["content"] as! [[String: Any]]
+    return (content[0]["text"] as! String, result["isError"] as! Bool)
+}
 
-// Open MCP session, send input, read, close
-let openResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
-    "jsonrpc": "2.0",
-    "id": 4,
-    "method": "tools/call",
-    "params": ["name": "session_open", "arguments": ["cwd": "/tmp"]],
-]))
-let openResult = jsonBody(openResp)["result"] as! [String: Any]
-expect((openResult["isError"] as? Bool) == false, "session_open should succeed")
+func object(_ reply: (text: String, isError: Bool)) -> [String: Any] {
+    expect(!reply.isError, "a tool failed: \(reply.text)")
+    return (try? JSONSerialization.jsonObject(with: Data(reply.text.utf8))) as? [String: Any] ?? [:]
+}
 
-let sendResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
-    "jsonrpc": "2.0",
-    "id": 5,
-    "method": "tools/call",
-    "params": ["name": "session_send", "arguments": ["session_id": 10, "text": "ls", "keys": ["Enter"]]],
-]))
-expect(((jsonBody(sendResp)["result"] as! [String: Any])["isError"] as? Bool) == false, "session_send should succeed")
+// The list holds the person's own tabs and the hosts', each under an id of its own.
+let listed = object(call("session_list", [:]))
+let rows = listed["sessions"] as! [[String: Any]]
+expect(rows.map { $0["session_id"] as? String } == ["1", "1@HOST-A"], "session_list lost a session: \(rows)")
+expect(rows.map { $0["title"] as? String } == ["user-tab", "host-tab"], "session_list lost a title: \(rows)")
+expect(rows[0]["host"] == nil && rows[1]["host"] as? String == "Studio@Home", "a host's rows must name it, and only they")
+let hosts = listed["hosts"] as! [[String: Any]]
+expect(hosts.map { $0["host_id"] as? String } == ["HOST-A", "HOST-B"], "session_list lost a host: \(hosts)")
+expect(
+    hosts[0]["reachable"] as? Bool == true && hosts[0]["error"] == nil
+        && hosts[1]["reachable"] as? Bool == false && hosts[1]["error"] as? String == "it is off",
+    "a host that is off must be said to be, not left out: \(hosts)",
+)
+let onHost = object(call("session_list", ["host": "Studio@Home"]))["sessions"] as! [[String: Any]]
+expect(onHost.map { $0["session_id"] as? String } == ["1@HOST-A"], "session_list must keep to the host asked for")
+let unpaired = call("session_list", ["host": "Nowhere"])
+expect(unpaired.isError && unpaired.text.contains("session_list"), "an unpaired host must be refused in the tools' terms")
 
-let readResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
-    "jsonrpc": "2.0",
-    "id": 6,
-    "method": "tools/call",
-    "params": ["name": "session_read", "arguments": ["session_id": 10]],
-]))
-let readContent = ((jsonBody(readResp)["result"] as! [String: Any])["content"] as! [[String: Any]])[0]["text"] as! String
-expect(readContent.contains("ls[Enter]"), "session_read should contain sent input")
+// The same number on two devices is two sessions, however the client puts the id.
+for (arguments, screen) in [
+    (["session_id": "1"], "user screen"),
+    (["session_id": 1], "user screen"),
+    (["session_id": "1@HOST-A"], "host screen"),
+    (["session_id": "1@Studio@Home"], "host screen"),
+    (["session_id": 1, "host": "HOST-A"], "host screen"),
+] as [([String: Any], String)] {
+    let read = call("session_read", arguments)
+    expect(!read.isError && read.text == screen, "session_read \(arguments) read \(read.text)")
+}
+for id in ["", "@HOST-A", "1@", "x@HOST-A", "-1", -1, 2, "2@HOST-A"] as [Any] {
+    expect(call("session_read", ["session_id": id]).isError, "session_id \(id) must be refused")
+}
 
-let execResp = router.handle(makeJSONRequest("POST", "/mcp", headers: authHeader, json: [
-    "jsonrpc": "2.0",
-    "id": 7,
-    "method": "tools/call",
-    "params": ["name": "shell_exec", "arguments": ["command": "echo hi"]],
-]))
-let execText = ((jsonBody(execResp)["result"] as! [String: Any])["content"] as! [[String: Any]])[0]["text"] as! String
-expect(execText.contains("ran:echo hi"), "shell_exec should return output")
+// Open, send input, read and close, here and on the host.
+for (host, id) in [(nil, "10"), ("HOST-A", "11@HOST-A")] as [(String?, String)] {
+    var arguments: [String: Any] = ["cwd": "/tmp"]
+    arguments["host"] = host
+    expect(object(call("session_open", arguments))["session_id"] as? String == id, "session_open must return \(id)")
+    _ = object(call("session_send", ["session_id": id, "text": "ls", "keys": ["Enter"]]))
+    expect(call("session_read", ["session_id": id]).text.contains("ls[Enter]"), "session_read should contain sent input")
+    _ = object(call("session_close", ["session_id": id]))
+    expect(call("session_read", ["session_id": id]).isError, "a closed session must be gone")
+}
+expect(call("session_read", ["session_id": "1"]).text == "user screen", "the host's input reached this device's session")
+
+expect(call("shell_exec", ["command": "echo hi"]).text.contains("ran:echo hi@here"), "shell_exec should return output")
+expect(
+    call("shell_exec", ["command": "echo hi", "host": "HOST-A"]).text.contains("ran:echo hi@HOST-A"),
+    "shell_exec must run on the host asked for",
+)
 
 // Revoke token and verify 401
 let revokeResp = router.handle(makeFormRequest("POST", "/revoke", form: ["token": newAccessToken]))

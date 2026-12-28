@@ -4,19 +4,11 @@ import notify
 
 /// Reads `.vtrpsc` relay configs and (on macOS) writes the app's canonical copy.
 enum RelayStoreFile {
-    static let maximumFileByteCount = 64 * 1024
-
-    #if os(macOS)
-        static var path: String {
-            AppFiles.home + "/Library/Application Support/" + RelayConfiguration.macStoreSubpath
-        }
-    #endif
-
     /// Reads and validates a user-specified config without logging its private key.
     static func read(from path: String) throws -> RelayConfiguration {
         let url = URL(fileURLWithPath: path)
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size > 0, size <= maximumFileByteCount, let data = try? Data(contentsOf: url) else {
+        guard size > 0, size <= AppFiles.maximumRelayFileByteCount, let data = try? Data(contentsOf: url) else {
             throw CLIError.usage("Unable to read \(path).")
         }
         do {
@@ -29,6 +21,7 @@ enum RelayStoreFile {
     #if os(macOS)
         /// Atomically replaces the app's file via `mkstemp` (0600) + `rename`.
         static func save(_ configuration: RelayConfiguration) throws {
+            let path = AppFiles.relayPath
             let directory = (path as NSString).deletingLastPathComponent
             do {
                 try FileManager.default.createDirectory(
@@ -55,6 +48,7 @@ enum RelayStoreFile {
         }
 
         static func remove() throws {
+            let path = AppFiles.relayPath
             guard unlink(path) == 0 || errno == ENOENT else {
                 throw CLIError.storeFailed(path)
             }

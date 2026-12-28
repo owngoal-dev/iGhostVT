@@ -146,6 +146,8 @@ enum iGhostVTSessionAttribute {
     static let title = "title"
     /// Signed point offset from the device's Text Size setting; absent at zero.
     static let fontOffset = "fontoffset"
+    /// Present on a session an MCP client opened.
+    static let mcp = "mcp"
 }
 
 /// Daemon-initiated pushes on an attached connection (no reply).
