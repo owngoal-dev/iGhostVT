@@ -196,6 +196,10 @@ final class TerminalFonts: ObservableObject {
         guard renamex_np(staged.folder.path, place.path, isReplacing ? UInt32(RENAME_SWAP) : 0) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        // Left from a package of the bootstrap that is gone, the choice would put this one in use unasked.
+        if family == nil, defaults.string(forKey: Self.key) == staged.family {
+            defaults.removeObject(forKey: Self.key)
+        }
     }
 
     /// The choice goes too: installed again, the font waits to be chosen.

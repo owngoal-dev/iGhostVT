@@ -101,6 +101,9 @@ struct FontPackage: Equatable {
 
     /// For this process alone, all of the files or none.
     func register() throws {
+        // CoreText does not let go of a file that is already deleted, as when `dpkg` removes a package, and would
+        // refuse the next one at its path.
+        unregister()
         for (index, file) in files.enumerated() {
             var error: Unmanaged<CFError>?
             guard CTFontManagerRegisterFontsForURL(file as CFURL, .process, &error) else {
