@@ -110,7 +110,7 @@ enum AppWindows {
             SettingsWindow.open(showing: .remote)
         #else
             let scene = (tabManager ?? tabManagers().first)?.windowScene
-            scene?.windows.lazy.compactMap { $0 as? TerminalWindow }.first?.interface.showRemoteAccess()
+            scene?.windows.lazy.compactMap { $0 as? TerminalWindow }.first?.interface.showSettings(.remoteAccess)
         #endif
     }
 

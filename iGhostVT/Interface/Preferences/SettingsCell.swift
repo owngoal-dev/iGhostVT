@@ -22,6 +22,11 @@ class SettingsCell: UITableViewCell {
         didSet { updateTitleColor() }
     }
 
+    /// The one in use among rows to choose from.
+    var isChosen = false {
+        didSet { accessoryType = isChosen ? .checkmark : .none }
+    }
+
     /// Whether the value takes more lines when it does not fit beside the title, or the title does. The other one keeps
     /// to one line and its own width: left to itself, a stack view gives labels that wrap half the row each.
     var wrapsValue = false {
@@ -201,7 +206,8 @@ class SettingsCell: UITableViewCell {
     override var accessibilityTraits: UIAccessibilityTraits {
         get {
             guard onSelect != nil else { return .staticText }
-            return isEnabled ? .button : [.button, .notEnabled]
+            guard isEnabled else { return [.button, .notEnabled] }
+            return isChosen ? [.button, .selected] : .button
         }
         set {}
     }

@@ -143,6 +143,10 @@
 				Backend/Shortcuts/ShortcutEntities.swift,
 				Backend/Shortcuts/TerminalLink.swift,
 				Backend/Shortcuts/WindowIntents.swift,
+				Backend/Theme/ConfigurationExport.swift,
+				Backend/Theme/FontImport.swift,
+				Backend/Theme/FontPackage.swift,
+				Backend/Theme/TerminalFonts.swift,
 				Backend/Update/PackageArchitecture.swift,
 				Backend/Update/UpdateCheck.swift,
 				Interface/Alert/RelocationPrompt.swift,
@@ -151,6 +155,7 @@
 				Interface/Main/RootView.swift,
 				Interface/Main/SessionStatusOverlay.swift,
 				Interface/Main/StatusCardView.swift,
+				Interface/Preferences/FontListController.swift,
 				Interface/Preferences/MCPAddressCell.swift,
 				Interface/Preferences/Remote/RemotePairingCodeController.swift,
 				Interface/Settings/MCPServerViews.swift,
@@ -1157,6 +1162,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iGhostVT/Resources/Info.plist;
+				INFOPLIST_OTHER_PREPROCESSOR_FLAGS = "-traditional";
+				INFOPLIST_PREPROCESS = YES;
+				"INFOPLIST_PREPROCESSOR_DEFINITIONS[sdk=iphone*]" = IGHOSTVT_FONT_PACKAGES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1187,6 +1195,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iGhostVT/Resources/Info.plist;
+				INFOPLIST_OTHER_PREPROCESSOR_FLAGS = "-traditional";
+				INFOPLIST_PREPROCESS = YES;
+				"INFOPLIST_PREPROCESSOR_DEFINITIONS[sdk=iphone*]" = IGHOSTVT_FONT_PACKAGES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

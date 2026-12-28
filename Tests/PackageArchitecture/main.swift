@@ -106,6 +106,27 @@ check(
     "container copy via /var-style symlink alias returns iphoneos-arm64",
 )
 
+print("package architecture: install root")
+for (bundle, root, layout) in [
+    (rootlessApp, rootlessPrefix, "rootless"),
+    (containerApp, rootlessPrefix, "rootless container copy"),
+    (roothideApp, URL(fileURLWithPath: roothideApp).resolvingSymlinksInPath().deletingLastPathComponent()
+        .deletingLastPathComponent().path, "roothide"),
+    ("\(containerRoot)/\(validUUID)", nil, "no package"),
+] {
+    let found = PackageArchitecture.installRoot(
+        bundlePath: bundle,
+        rootlessPrefix: rootlessPrefix,
+        containerAppsRoot: containerRoot,
+        trustedOwner: myUID,
+    )
+    check(
+        found.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+            == root.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
+        "\(layout) finds its install root",
+    )
+}
+
 print("package architecture: sideload / TrollStore / untrusted rejections")
 check(
     PackageArchitecture.detect(

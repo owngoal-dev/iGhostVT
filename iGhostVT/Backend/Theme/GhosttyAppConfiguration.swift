@@ -16,8 +16,17 @@ enum GhosttyAppConfiguration {
         }
     }
 
-    static var terminal: TerminalConfiguration {
+    @MainActor
+    static func terminal(custom: String = customConfiguration) -> TerminalConfiguration {
         TerminalConfiguration { builder in
+            #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+                // Ghostty adds up `font-family` lines, so one of the user's would only be the fallback for this one.
+                if let family = TerminalFonts.shared.family,
+                   !customEntries(in: custom).contains(where: { $0.key == "font-family" })
+                {
+                    builder.withFontFamily(family)
+                }
+            #endif
             builder.withFontSize(TerminalFontSize.drawn(TerminalFontSize.size(offset: 0)))
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
@@ -106,7 +115,7 @@ enum GhosttyAppConfiguration {
         let themeConfiguration = colorScheme == .dark ? theme.dark : theme.light
         return [
             TerminalConfiguration.default.rendered,
-            terminal.rendered,
+            terminal().rendered,
             themeConfiguration.rendered,
         ]
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -5,10 +5,12 @@
 
 import CommonCrypto
 import Darwin
+import Foundation
 
 /// Detects the Debian package architecture (`iphoneos-arm64` for rootless, `iphoneos-arm64e` for roothide)
 /// from the running app bundle path, including a root-owned container copy mirroring the rootless bundle.
 enum PackageArchitecture {
+    static let defaultRootlessPrefix = "/var/jb"
     static let defaultContainerAppsRoot = "/private/var/containers/Bundle/Application"
 
     private static let appBundleName = "iGhostVT.app"
@@ -45,6 +47,28 @@ enum PackageArchitecture {
         else { return nil }
 
         return "iphoneos-arm64"
+    }
+
+    /// Where the package put its files: `rootlessPrefix`, or the jbroot under roothide.
+    static func installRoot(
+        bundlePath: String,
+        rootlessPrefix: String,
+        containerAppsRoot: String = defaultContainerAppsRoot,
+        trustedOwner: uid_t = 0,
+    ) -> String? {
+        switch detect(
+            bundlePath: bundlePath,
+            rootlessPrefix: rootlessPrefix,
+            containerAppsRoot: containerAppsRoot,
+            trustedOwner: trustedOwner,
+        ) {
+        case "iphoneos-arm64":
+            rootlessPrefix
+        case "iphoneos-arm64e":
+            canonicalPath(bundlePath).map { deletingLastPathComponent(deletingLastPathComponent($0)) }
+        default:
+            nil
+        }
     }
 
     private static func isTrustedContainerCopy(
@@ -263,3 +287,24 @@ enum PackageArchitecture {
         return String(cString: resolved)
     }
 }
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    extension PackageArchitecture {
+        /// Nil when the app did not come from a package, as in the Simulator.
+        static let installRoot = installRoot(
+            bundlePath: Bundle.main.bundlePath,
+            rootlessPrefix: defaultRootlessPrefix,
+        )
+
+        /// The app's folder in the home its shells have, where other programs look. `FileManager` may answer with the
+        /// app's data container.
+        static let sharedFolder: URL = {
+            let home = switch installRoot {
+            case nil: NSHomeDirectory()
+            case defaultRootlessPrefix?: "/var/mobile"
+            case let jbroot?: jbroot + "/var/mobile"
+            }
+            return URL(fileURLWithPath: home + "/Library/Application Support/iGhostVT", isDirectory: true)
+        }()
+    }
+#endif

@@ -109,13 +109,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if RelayImport.isConfiguration(url) {
             RelayImport.open(url, in: window)
             LaunchRequest.settle()
-        } else {
-            #if GHOST_REMOTE
-                LaunchRequest.settle()
-            #else
-                ShortcutBridge.handle(url)
-            #endif
+            return
         }
+        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            if FontImport.isPackage(url) {
+                FontImport.open(url, in: window)
+                LaunchRequest.settle()
+                return
+            }
+        #endif
+        #if GHOST_REMOTE
+            LaunchRequest.settle()
+        #else
+            ShortcutBridge.handle(url)
+        #endif
     }
 
     #if targetEnvironment(macCatalyst)

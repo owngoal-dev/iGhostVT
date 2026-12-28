@@ -620,6 +620,12 @@ harness:
 		"$(ROOT_DIR)/Tests/PackageArchitecture/main.swift" \
 		-o "$$harness_dir/package-architecture" && \
 	"$$harness_dir/package-architecture" && \
+	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Theme/FontPackage.swift" \
+		"$(ROOT_DIR)/iGhostVT/Backend/Theme/TerminalFonts.swift" \
+		"$(ROOT_DIR)/Tests/TerminalFonts/main.swift" \
+		-o "$$harness_dir/terminal-fonts" && \
+	"$$harness_dir/terminal-fonts" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/Protocol/ReleaseVersion.swift" \
 		"$(ROOT_DIR)/Tests/ReleaseVersion/main.swift" \

@@ -67,8 +67,8 @@ final class WindowInterfaceState: ObservableObject {
     }
 
     @MainActor
-    func showRemoteAccess() {
-        SettingsRequest.remoteAccess.send(true)
+    func showSettings(_ page: SettingsRequest) {
+        SettingsRequest.pending.send(page)
         showsSettingsSheet = true
     }
 

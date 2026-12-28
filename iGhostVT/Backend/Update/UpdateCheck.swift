@@ -352,7 +352,7 @@ final class UpdateCheck: ObservableObject {
 
         private nonisolated static let detectedPackageArchitecture: String? = PackageArchitecture.detect(
             bundlePath: Bundle.main.bundlePath,
-            rootlessPrefix: "/var/jb",
+            rootlessPrefix: PackageArchitecture.defaultRootlessPrefix,
         )
     #endif
 
