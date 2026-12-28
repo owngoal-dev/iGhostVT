@@ -211,9 +211,10 @@ do {
     fonts.rescan()
     check(fonts.family == "Menlo", "installed again, it is used again")
     try files.removeItem(at: package)
-    fonts.rescan()
 
-    try fonts.install(fonts.stage(makePackage(in: fresh())))
+    let next = try fonts.stage(makePackage(in: fresh()))
+    check(!fonts.isInstalledElsewhere(next), "a package opened right after that one went can be installed")
+    try fonts.install(next)
     check(fonts.fonts.count == 1 && fonts.family == nil, "the choice left from that package does not put an opened one in use")
     try clear(fonts)
 

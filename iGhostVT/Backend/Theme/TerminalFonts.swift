@@ -159,6 +159,8 @@ final class TerminalFonts: ObservableObject {
     /// Takes a copy of an opened package, of nothing but what belongs in one. It waits for `install` or `discard`, so
     /// that what is installed is what was checked.
     func stage(_ source: URL) throws -> FontPackage {
+        // An opened file comes before the app is active, and the answer depends on what is there now.
+        rescan()
         let manifest = try manifest(of: source)
         let opened = try FontPackage(at: source, manifest: manifest)
         let folder = try makeStagingFolder()
