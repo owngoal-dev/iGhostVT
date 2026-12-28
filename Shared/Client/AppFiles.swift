@@ -39,8 +39,9 @@ enum AppFiles {
             // `<root>/Applications/iGhostVT.app/ighostvt-cli`, the
             // `/usr/bin` symlink resolved, or `<root>/usr/libexec/ighostvt-mcp`:
             // `<root>` is the jbroot under roothide and what `/var/jb`
-            // resolves to under rootless.
-            let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
+            // resolves to under rootless. Never `argv[0]`: from a shell that
+            // is the bare name typed, or a path only a roothide shell sees.
+            let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? "").resolvingSymlinksInPath()
             let root = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let rootless = URL(fileURLWithPath: "/var/jb").resolvingSymlinksInPath()
             if root.standardizedFileURL.path == rootless.standardizedFileURL.path {
