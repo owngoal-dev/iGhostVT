@@ -93,8 +93,146 @@
             if isSoftwareKeyboardLocked || barHiddenForHardwareKeyboard {
                 return nil
             }
-            return super.inputAccessoryView
+            let bar = super.inputAccessoryView
+            #if !targetEnvironment(macCatalyst)
+                if let bar {
+                    rebindAccessoryButtons(in: bar)
+                }
+            #endif
+            return bar
         }
+
+        #if !targetEnvironment(macCatalyst)
+            /// Rebuilt whenever the bar's items change; the arrow buttons come back plain and need rebinding.
+            override var inputAccessoryItems: [TerminalInputAccessoryItem] {
+                didSet {
+                    if let bar = super.inputAccessoryView {
+                        rebindAccessoryButtons(in: bar)
+                    }
+                }
+            }
+
+            // MARK: - Accessory bar arrow hold-to-repeat
+
+            private static let accessoryArrowRepeatActionID = UIAction.Identifier("ighostvt.accessory.arrowRepeat")
+            /// The library names each bar button by its item's `title` as its accessibility label.
+            private static let accessoryArrowKeys: [String: TerminalKey] = Dictionary(
+                uniqueKeysWithValues: [
+                    (TerminalInputAccessoryItem.arrowLeft.title, TerminalKey.arrowLeft),
+                    (TerminalInputAccessoryItem.arrowUp.title, TerminalKey.arrowUp),
+                    (TerminalInputAccessoryItem.arrowDown.title, TerminalKey.arrowDown),
+                    (TerminalInputAccessoryItem.arrowRight.title, TerminalKey.arrowRight),
+                ].compactMap { title, key in title.map { ($0, key) } },
+            )
+
+            private var accessoryArrowRepeatTask: Task<Void, Never>?
+            private var accessoryArrowDidRepeat = false
+
+            /// Holding an arrow button fires it after 350 ms and then every 50 ms, until the finger lifts or leaves the button.
+            private func rebindAccessoryButtons(in root: UIView) {
+                if let button = root as? UIButton,
+                   let label = button.accessibilityLabel,
+                   let arrowKey = Self.accessoryArrowKeys[label]
+                {
+                    var isBound = false
+                    var existingActions: [UIAction] = []
+                    button.enumerateEventHandlers { action, _, event, _ in
+                        guard let action else { return }
+                        if action.identifier == Self.accessoryArrowRepeatActionID {
+                            isBound = true
+                        } else if event.contains(.touchUpInside) {
+                            existingActions.append(action)
+                        }
+                    }
+                    if !isBound {
+                        for action in existingActions {
+                            button.removeAction(action, for: .touchUpInside)
+                        }
+                        // Replace the library's send-once action with a tap on release, or a repeat while held.
+                        button.addAction(UIAction(identifier: Self.accessoryArrowRepeatActionID) { [weak self, weak button] _ in
+                            guard let self, let button else { return }
+                            accessoryArrowRepeatTask?.cancel()
+                            accessoryArrowDidRepeat = false
+                            accessoryArrowRepeatTask = Task { [weak self, weak button] in
+                                try? await Task.sleep(nanoseconds: 350_000_000)
+                                guard !Task.isCancelled,
+                                      let self,
+                                      let button,
+                                      button.isTracking,
+                                      button.isTouchInside,
+                                      window != nil
+                                else { return }
+                                accessoryArrowDidRepeat = true
+                                // One snapshot for the whole hold, as on a hardware keyboard.
+                                let modifiers = currentStickyModifiers()
+                                while !Task.isCancelled,
+                                      button.isTracking,
+                                      button.isTouchInside,
+                                      window != nil
+                                {
+                                    _ = sendKey(arrowKey, modifiers: modifiers)
+                                    try? await Task.sleep(nanoseconds: 50_000_000)
+                                }
+                            }
+                        }, for: .touchDown)
+                        button.addAction(UIAction { [weak self] _ in
+                            guard let self else { return }
+                            let shouldSendTap = !accessoryArrowDidRepeat
+                            cancelAccessoryArrowRepeat()
+                            if shouldSendTap {
+                                _ = sendKey(arrowKey)
+                            }
+                        }, for: .touchUpInside)
+                        button.addAction(UIAction { [weak self] _ in
+                            self?.accessoryArrowRepeatTask?.cancel()
+                            self?.accessoryArrowRepeatTask = nil
+                        }, for: .touchDragExit)
+                        button.addAction(UIAction { [weak self] _ in
+                            self?.cancelAccessoryArrowRepeat()
+                        }, for: [.touchUpOutside, .touchCancel])
+                    }
+                }
+                for subview in root.subviews {
+                    rebindAccessoryButtons(in: subview)
+                }
+            }
+
+            private func cancelAccessoryArrowRepeat() {
+                accessoryArrowRepeatTask?.cancel()
+                accessoryArrowRepeatTask = nil
+                accessoryArrowDidRepeat = false
+            }
+
+            /// What the next key would carry: armed or locked sticky Ctrl/Alt/Cmd, captured once per hold.
+            private func currentStickyModifiers() -> TerminalInputModifiers {
+                var modifiers: TerminalInputModifiers = []
+                if stickyActivation(for: .ctrl) != .inactive {
+                    modifiers.insert(.ctrl)
+                }
+                if stickyActivation(for: .alt) != .inactive {
+                    modifiers.insert(.alt)
+                }
+                if stickyActivation(for: .command) != .inactive {
+                    modifiers.insert(.super_)
+                }
+                return modifiers
+            }
+
+            override func resignFirstResponder() -> Bool {
+                let resigned = super.resignFirstResponder()
+                if resigned {
+                    cancelAccessoryArrowRepeat()
+                }
+                return resigned
+            }
+
+            override func willMove(toWindow newWindow: UIWindow?) {
+                if newWindow == nil {
+                    cancelAccessoryArrowRepeat()
+                }
+                super.willMove(toWindow: newWindow)
+            }
+        #endif
 
         /// Tracks whether onscreen keys are actually visible (a folded iPad folio still reports `GCKeyboard.coalesced != nil`).
         /// A terminal in front keeps this up to date; with none there it stays at what the last one saw.
