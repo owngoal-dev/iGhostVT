@@ -24,9 +24,11 @@ enum AppLifecycle {
             }
             NetworkAccess.start()
         #endif
-        #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             TerminalFonts.shared.start(rescanningOn: AppActivity.didBecomeActive)
-            ConfigurationExport.start()
+            #if !GHOST_REMOTE
+                ConfigurationExport.start()
+            #endif
         #endif
         NetworkPathWatcher.shared.start()
         RemoteBackgroundGrace.install()

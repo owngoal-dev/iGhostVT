@@ -43,6 +43,12 @@ enum EditionText {
         String(localized: "The relay runs protocol \(theirs), this device needs \(ours). Update the relay or Ghost Remote.", table: table)
     }
 
+    // MARK: - Fonts
+
+    static var newerFont: String {
+        String(localized: "This font needs a newer version of Ghost Remote.", table: table)
+    }
+
     // MARK: - Updates
 
     static var updateNote: String {

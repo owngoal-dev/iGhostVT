@@ -51,7 +51,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     #if os(iOS) && !targetEnvironment(macCatalyst)
         private var keyboardBarObservation: AnyCancellable?
     #endif
-    #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+    #if os(iOS) && !targetEnvironment(macCatalyst)
         private var fontObservation: AnyCancellable?
     #endif
     private var viewObservations: Set<AnyCancellable> = []
@@ -201,7 +201,7 @@ final class TerminalTab: ObservableObject, Identifiable {
         themeObservation = AppTheme.shared.didChange.sink { [state] in
             state.controller.setTheme(GhosttyAppConfiguration.theme(custom: customConfiguration))
         }
-        #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        #if os(iOS) && !targetEnvironment(macCatalyst)
             fontObservation = TerminalFonts.shared.didChange.sink { [state] in
                 state.controller.setTerminalConfiguration(GhosttyAppConfiguration.terminal(custom: customConfiguration))
             }

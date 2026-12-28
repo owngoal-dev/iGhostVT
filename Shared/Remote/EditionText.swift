@@ -74,6 +74,12 @@ enum EditionText {
         )
     }
 
+    // MARK: - Fonts
+
+    static var newerFont: String {
+        String(localized: "This font needs a newer version of iGhostVT.")
+    }
+
     // MARK: - Updates
 
     static var updateNote: String {

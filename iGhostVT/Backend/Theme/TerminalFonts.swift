@@ -19,7 +19,8 @@ final class TerminalFonts: ObservableObject {
     let didChange = PassthroughSubject<Void, Never>()
 
     private let own: URL
-    private let bootstrap: URL?
+    /// Of the package manager, where there is one.
+    private let managed: URL?
     private let defaults: UserDefaults
 
     /// With the manifest each was read by: an update of the package brings another.
@@ -28,9 +29,9 @@ final class TerminalFonts: ObservableObject {
     private var leftOut: [URL: String] = [:]
     private var activation: AnyCancellable?
 
-    init(own: URL, bootstrap: URL?, defaults: UserDefaults = .standard) {
+    init(own: URL, managed: URL?, defaults: UserDefaults = .standard) {
         self.own = own
-        self.bootstrap = bootstrap
+        self.managed = managed
         self.defaults = defaults
     }
 
@@ -69,7 +70,7 @@ final class TerminalFonts: ObservableObject {
         var wanted: [URL: (manifest: Data, package: FontPackage)] = [:]
         var families: Set<String> = []
         // The app's own first: of two with one family it is the one that can be removed here, and the other takes over.
-        for folder in packages(in: own) + (bootstrap.map(packages) ?? []) {
+        for folder in packages(in: own) + (managed.map(packages) ?? []) {
             do {
                 let manifest = try manifest(of: folder)
                 let package = if let known = registered[folder], known.manifest == manifest {
@@ -224,14 +225,3 @@ final class TerminalFonts: ObservableObject {
         registered.removeValue(forKey: folder)?.package.unregister()
     }
 }
-
-#if os(iOS) && !targetEnvironment(macCatalyst)
-    extension TerminalFonts {
-        static let shared = TerminalFonts(
-            own: PackageArchitecture.sharedFolder.appendingPathComponent("Fonts", isDirectory: true),
-            bootstrap: PackageArchitecture.installRoot.map {
-                URL(fileURLWithPath: $0 + "/usr/share/ighostvt/fonts", isDirectory: true)
-            }
-        )
-    }
-#endif

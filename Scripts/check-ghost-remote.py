@@ -35,6 +35,7 @@ SHARED = {
     "ighostvt-relay",
     "ighostvt-relay-v1",
     "wiki.qaq.ighostvt remote pairing v1",
+    "wiki.qaq.ighostvt.font",
     "wiki.qaq.ighostvt.relay-config",
 }
 NAME = re.compile("ighostvt", re.IGNORECASE)

@@ -2420,6 +2420,90 @@
         }
       }
     },
+    "This font needs a newer version of Ghost Remote." : {
+      "comment" : "Under “Unable to Install This Font”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب هذا الخط إصدارًا أحدث من Ghost Remote."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Schrift erfordert eine neuere Version von Ghost Remote."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This font needs a newer version of Ghost Remote."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este tipo de letra requiere una versión más reciente de Ghost Remote."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette police nécessite une version plus récente de Ghost Remote."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo font richiede una versione più recente di Ghost Remote."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォントには新しいバージョンのGhost Remoteが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 서체에는 최신 버전의 Ghost Remote이(가) 필요합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta fonte precisa de uma versão mais recente do Ghost Remote."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для этого шрифта нужна более новая версия Ghost Remote."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phông chữ này cần phiên bản Ghost Remote mới hơn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此字体需要更新版本的 Ghost Remote。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此字體需要較新版本的 Ghost Remote。"
+          }
+        }
+      }
+    },
     "This relay configuration needs a newer version of Ghost Remote." : {
       "extractionState" : "manual",
       "localizations" : {
