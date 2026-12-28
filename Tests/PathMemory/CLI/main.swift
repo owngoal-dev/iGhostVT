@@ -114,10 +114,11 @@ do {
 print("path-memory-cli: the host stalls, then answers on both paths, the relay first")
 do {
     try? FileManager.default.removeItem(at: url)
-    let (relayThrough, directThrough) = (relay.through.value, direct.through.value)
+    let (asked, directThrough) = (relay.requests.value, direct.through.value)
     let stallsUntil = Date().addingTimeInterval(2 * headStart)
     relay.answerHandshakes(once: { Date() >= stallsUntil })
-    direct.answerHandshakes(once: { relay.through.value > relayThrough })
+    // The hello follows the relay's win; direct has a head start from there.
+    direct.answerHandshakes(once: { relay.requests.value > asked }, settles: false)
     // Or a second later, should direct have been given up.
     relay.answerRequests(once: { direct.through.value > directThrough || Date() >= stallsUntil + 1 })
     let (answered, _) = connect()
@@ -143,21 +144,25 @@ do {
     check((relayAfter ?? .infinity) < atOnce, "the next command dials the relay at once")
 
     // Here the relay takes a while too: the head start direct is given
-    // past its win is not as long as the relay took.
+    // past its win is not as long as the relay took. Direct gets through
+    // between the two, counted from the win, however late that is.
     try? FileManager.default.removeItem(at: url)
-    relay.answerHandshakes(after: 0.5)
-    direct.answerHandshakes(after: 1.3)
+    let directThrough = direct.through.value
+    let wonAt = Locked(Date.distantFuture)
+    relay.answerHandshakes(after: 1.5)
+    direct.answerHandshakes(after: 0)
+    direct.answerHandshakes(once: { Date() >= wonAt.value + 1.2 })
     let client = try! RemoteDaemonClient.connect(to: host)
-    let wonAt = Date()
-    // Past when direct would be through, 0.8 s after the relay.
-    Thread.sleep(forTimeInterval: 1.2)
-    check(RemotePathFile.relayLeads(to: host, on: network, at: url), "a command that goes on marks it all the same")
+    wonAt.value = Date()
+    let isMarked = { RemotePathFile.relayLeads(to: host, on: network, at: url) }
+    _ = waitUntil(5) { isMarked() || direct.through.value > directThrough }
+    check(isMarked(), "a command that goes on marks it all the same")
     if let markedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date {
-        print("        marked \(milliseconds(markedAt.timeIntervalSince(wonAt))) after the relay answered")
+        print("        marked \(milliseconds(markedAt.timeIntervalSince(wonAt.value))) after the relay answered")
     }
     client.cancel()
     relay.answerHandshakes(after: 0)
-    direct.answerHandshakes(after: 0)
+    direct.answerHandshakes(once: nil)
 }
 
 print("path-memory-cli: Bonjour's address refused, the last one answering")
