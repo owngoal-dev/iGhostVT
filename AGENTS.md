@@ -39,4 +39,4 @@ Ghostty-powered terminal for iOS 15+ custom firmware (roothide & rootless) and m
 ## PR Review & Hygiene
 
 - Every pull request must include `## AI assistance` and a `## Self Agent Review Report` covering **Stage 1: Requirement**, **Stage 2: Implementation approach**, and **Stage 3: Code & Verification** (see `.github/pull_request_template.md`), enforced by the `PR hygiene` workflow (`.github/workflows/pr-hygiene.yml`).
-- The automated `PR Review` workflow (`.github/workflows/pr-review.yml`, rules in `.github/prompts/pr-review.md`) runs staged advisory reviews on pull requests and publishes a verdict label (`pr-review:pass`, `:changes`, `:clarify`, `:evidence`, `:error`, or `:limit`).
+- The automated `PR Review` workflow (`.github/workflows/pr-review.yml`, rules in `.github/prompts/auto-code-review.md`) runs staged advisory reviews on pull requests and publishes a verdict label (`auto-code-review:pass`, `:changes`, `:clarify`, `:evidence`, `:error`, or `:limit`).
