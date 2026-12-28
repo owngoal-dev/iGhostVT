@@ -5,6 +5,7 @@
 
 import CommonCrypto
 import Darwin
+import Foundation
 
 /// Detects the Debian package architecture (`iphoneos-arm64` for rootless, `iphoneos-arm64e` for roothide)
 /// from the running app bundle path, including a root-owned container copy mirroring the rootless bundle.
@@ -286,3 +287,24 @@ enum PackageArchitecture {
         return String(cString: resolved)
     }
 }
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    extension PackageArchitecture {
+        /// Nil when the app did not come from a package, as in the Simulator.
+        static let installRoot = installRoot(
+            bundlePath: Bundle.main.bundlePath,
+            rootlessPrefix: defaultRootlessPrefix,
+        )
+
+        /// The app's folder in the home its shells have, where other programs look. `FileManager` may answer with the
+        /// app's data container.
+        static let sharedFolder: URL = {
+            let home = switch installRoot {
+            case nil: NSHomeDirectory()
+            case defaultRootlessPrefix?: "/var/mobile"
+            case let jbroot?: jbroot + "/var/mobile"
+            }
+            return URL(fileURLWithPath: home + "/Library/Application Support/iGhostVT", isDirectory: true)
+        }()
+    }
+#endif

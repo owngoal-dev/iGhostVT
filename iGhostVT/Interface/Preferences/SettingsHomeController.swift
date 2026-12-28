@@ -14,7 +14,7 @@ final class SettingsHomeController: SettingsPageController {
     }
 
     #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
-        private let font = SettingsMenuCell("Font")
+        private lazy var font = link("Font") { FontListController() }
     #endif
 
     private let recentDirectories = SettingsSwitchCell("Recent Directories") { isOn in
@@ -105,18 +105,12 @@ final class SettingsHomeController: SettingsPageController {
         return cell
     }
 
-    /// The row is there while a package has a font to choose.
+    /// The row is there while there is a font to choose.
     private func fontCells() -> [SettingsCell] {
         #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
             let fonts = TerminalFonts.shared
-            guard !fonts.families.isEmpty else { return [] }
-            let defaultTitle = String(localized: "Default")
-            let choices = [nil] + fonts.families.map(Optional.some)
-            font.show(fonts.family ?? defaultTitle, menu: UIMenu(children: choices.map { family in
-                UIAction(title: family ?? defaultTitle, state: family == fonts.family ? .on : .off) { _ in
-                    fonts.choose(family)
-                }
-            }))
+            guard !fonts.fonts.isEmpty else { return [] }
+            font.value = fonts.family ?? String(localized: "Default")
             return [font]
         #else
             return []

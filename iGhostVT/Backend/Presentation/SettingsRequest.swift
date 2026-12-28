@@ -5,7 +5,11 @@
 
 import Combine
 
+/// A page that Settings opens.
 enum SettingsRequest {
-    /// Settings opens Remote Access; keeps its value, because the request can come before Settings is on screen.
-    @MainActor static let remoteAccess = CurrentValueSubject<Bool, Never>(false)
+    case remoteAccess
+    case font
+
+    /// Keeps its value, because the request can come before Settings is on screen.
+    @MainActor static let pending = CurrentValueSubject<SettingsRequest?, Never>(nil)
 }

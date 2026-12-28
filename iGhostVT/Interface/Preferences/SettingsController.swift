@@ -33,11 +33,14 @@ final class SettingsController: UINavigationController {
     override func viewDidLoad() {
         super.viewDidLoad()
         // Both hold the last value: a request made before the sheet was up still counts.
-        SettingsRequest.remoteAccess
-            .sink { [weak self] isRequested in
-                guard isRequested else { return }
-                SettingsRequest.remoteAccess.send(false)
-                self?.showRemoteAccess()
+        SettingsRequest.pending
+            .sink { [weak self] page in
+                guard let page else { return }
+                SettingsRequest.pending.send(nil)
+                switch page {
+                case .remoteAccess: self?.showRemoteAccess()
+                case .font: self?.showFonts()
+                }
             }
             .store(in: &subscriptions)
         RelayImport.pending
@@ -72,6 +75,13 @@ final class SettingsController: UINavigationController {
     private func showRemoteAccess() {
         guard !viewControllers.contains(where: { $0 is RemoteAccessController }) else { return }
         pushViewController(RemoteAccessController(), animated: viewIfLoaded?.window != nil)
+    }
+
+    private func showFonts() {
+        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            guard !viewControllers.contains(where: { $0 is FontListController }) else { return }
+            pushViewController(FontListController(), animated: viewIfLoaded?.window != nil)
+        #endif
     }
 
     /// Waits for an alert that came up meanwhile instead of taking its place.

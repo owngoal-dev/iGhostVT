@@ -44,8 +44,7 @@
             let contents = header
                 + GhosttyAppConfiguration.renderedConfig(for: AppearancePreference.isDark ? .dark : .light)
             guard contents != written else { return }
-            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("iGhostVT", isDirectory: true)
+            let folder = PackageArchitecture.sharedFolder
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try Data(contents.utf8).write(to: folder.appendingPathComponent("config.ghostty"), options: .atomic)
