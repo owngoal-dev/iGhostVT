@@ -27,6 +27,7 @@ Ghostty-powered terminal for iOS 15+ custom firmware (roothide & rootless) and m
   - Ghost Remote pairs with this project's own SPAKE2+ on public API only (`GhostRemote/PairingSPAKE2Plus.swift`, `Shared/P256`), byte-compatible with the system corecrypto that iGhostVT and its helpers use. Never change one side alone.
   - Do not attempt to pre-grant macOS Local Network permission in `mac-install.sh` (no TCC/MDM exists for LaunchAgents).
   - Do not read hinge/fold reserved regions; trust physical iPhone Duo hardware over 27.1 Simulator status-bar occlusion geometry.
+  - Terminal fonts ship as packages of their own (`igvt-font-*` repositories), never in the app: a `.igvtfont` folder under the bootstrap's `/usr/share/ighostvt/fonts`, read by `FontPackage`. Its manifest and the path of `config.ghostty` (`ConfigurationExport`, which fastfetch reads) are contracts with other projects. Neither is for the Mac or Ghost Remote.
   - App shell pickers must query the daemon's fixed candidate list via `RuntimeEnvironment` (unprefixed paths); never enumerate binary dirs or persist resolved install roots. Never apply `symredirect` to only one side of the app/daemon physical-path boundary.
 
 ## Build, Verify & Release Policy

@@ -538,7 +538,7 @@ def check_11_logging_bootstrap_variadic_and_packaging(repo: RepoCache, violation
     # 11c. Literal "/var/jb" or "/rootfs" in production Swift outside dedicated bootstrap resolvers
     allowed_bootstrap = {
         'iGhostVTDaemonShared/System/RuntimeEnvironment.swift',
-        'iGhostVT/Backend/Update/UpdateCheck.swift',
+        'iGhostVT/Backend/Update/PackageArchitecture.swift',
         'Shared/Client/AppFiles.swift',
     }
     bootstrap_literal = re.compile(r'"(?:/var/jb|/rootfs)(?:/|")')

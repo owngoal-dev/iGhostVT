@@ -13,6 +13,7 @@ import GhosttyTerminal
 final class TabFontSize {
     private let terminal: TerminalViewState
     private let attributes: TabAttributes
+    private let customConfiguration: String
     /// What the terminal view shows now; nil until there is one.
     var currentFontSize: () -> Float? = { nil }
     /// In Ghostty's points, like everything asked of the surface and reported by it (`TerminalFontSize.drawn`).
@@ -22,9 +23,10 @@ final class TabFontSize {
     private var asked: Set<Float> = []
     private var observations: Set<AnyCancellable> = []
 
-    init(terminal: TerminalViewState, attributes: TabAttributes) {
+    init(terminal: TerminalViewState, attributes: TabAttributes, customConfiguration: String) {
         self.terminal = terminal
         self.attributes = attributes
+        self.customConfiguration = customConfiguration
         requested = TerminalFontSize.drawn(TerminalFontSize.size(offset: attributes.fontOffset))
         terminal.$fontSize
             .sink { [weak self] reported in
@@ -73,7 +75,7 @@ final class TabFontSize {
     private func baseChanged() {
         apply(TerminalFontSize.size(offset: attributes.fontOffset))
         // Keep generated `font-size` in sync for Ghostty's own `reset_font_size`.
-        terminal.controller.setTerminalConfiguration(GhosttyAppConfiguration.terminal)
+        terminal.controller.setTerminalConfiguration(GhosttyAppConfiguration.terminal(custom: customConfiguration))
     }
 
     private func apply(_ size: Float) {

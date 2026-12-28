@@ -13,6 +13,10 @@ final class SettingsHomeController: SettingsPageController {
         UserDefaults.standard.set(size, forKey: TerminalFontSize.key)
     }
 
+    #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        private let font = SettingsMenuCell("Font")
+    #endif
+
     private let recentDirectories = SettingsSwitchCell("Recent Directories") { isOn in
         RecentDirectoryStore.shared.isEnabled = isOn
     }
@@ -41,6 +45,10 @@ final class SettingsHomeController: SettingsPageController {
     }
 
     override func viewDidLoad() {
+        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            TerminalFonts.shared.rescan()
+            follow(TerminalFonts.shared)
+        #endif
         super.viewDidLoad()
         follow(AppTheme.shared)
         follow(recents)
@@ -70,7 +78,7 @@ final class SettingsHomeController: SettingsPageController {
                 footer: String(
                     localized: "Every tab follows Text Size. A tab you make bigger or smaller keeps the difference until you choose Actual Size."
                 ),
-                cells: [appearance, lightTheme, darkTheme, textSize]
+                cells: [appearance, lightTheme, darkTheme] + fontCells() + [textSize]
             ),
             Section(
                 id: "sessions",
@@ -95,6 +103,24 @@ final class SettingsHomeController: SettingsPageController {
         cell.valueLabel.setContentCompressionResistancePriority(.defaultHigh - 1, for: .horizontal)
         cell.valueLabel.lineBreakMode = .byTruncatingMiddle
         return cell
+    }
+
+    /// The row is there while a package has a font to choose.
+    private func fontCells() -> [SettingsCell] {
+        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            let fonts = TerminalFonts.shared
+            guard !fonts.families.isEmpty else { return [] }
+            let defaultTitle = String(localized: "Default")
+            let choices = [nil] + fonts.families.map(Optional.some)
+            font.show(fonts.family ?? defaultTitle, menu: UIMenu(children: choices.map { family in
+                UIAction(title: family ?? defaultTitle, state: family == fonts.family ? .on : .off) { _ in
+                    fonts.choose(family)
+                }
+            }))
+            return [font]
+        #else
+            return []
+        #endif
     }
 
     private func appearanceMenu() -> UIMenu {

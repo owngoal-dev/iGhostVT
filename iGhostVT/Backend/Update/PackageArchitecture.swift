@@ -9,6 +9,7 @@ import Darwin
 /// Detects the Debian package architecture (`iphoneos-arm64` for rootless, `iphoneos-arm64e` for roothide)
 /// from the running app bundle path, including a root-owned container copy mirroring the rootless bundle.
 enum PackageArchitecture {
+    static let defaultRootlessPrefix = "/var/jb"
     static let defaultContainerAppsRoot = "/private/var/containers/Bundle/Application"
 
     private static let appBundleName = "iGhostVT.app"
@@ -45,6 +46,28 @@ enum PackageArchitecture {
         else { return nil }
 
         return "iphoneos-arm64"
+    }
+
+    /// Where the package put its files: `rootlessPrefix`, or the jbroot under roothide.
+    static func installRoot(
+        bundlePath: String,
+        rootlessPrefix: String,
+        containerAppsRoot: String = defaultContainerAppsRoot,
+        trustedOwner: uid_t = 0,
+    ) -> String? {
+        switch detect(
+            bundlePath: bundlePath,
+            rootlessPrefix: rootlessPrefix,
+            containerAppsRoot: containerAppsRoot,
+            trustedOwner: trustedOwner,
+        ) {
+        case "iphoneos-arm64":
+            rootlessPrefix
+        case "iphoneos-arm64e":
+            canonicalPath(bundlePath).map { deletingLastPathComponent(deletingLastPathComponent($0)) }
+        default:
+            nil
+        }
     }
 
     private static func isTrustedContainerCopy(

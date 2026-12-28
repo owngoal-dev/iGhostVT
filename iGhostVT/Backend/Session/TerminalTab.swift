@@ -51,6 +51,9 @@ final class TerminalTab: ObservableObject, Identifiable {
     #if os(iOS) && !targetEnvironment(macCatalyst)
         private var keyboardBarObservation: AnyCancellable?
     #endif
+    #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        private var fontObservation: AnyCancellable?
+    #endif
     private var viewObservations: Set<AnyCancellable> = []
 
     private var sessionLock: TabLock?
@@ -111,12 +114,16 @@ final class TerminalTab: ObservableObject, Identifiable {
         self.customConfiguration = customConfiguration
         let state = TerminalViewState(
             theme: GhosttyAppConfiguration.theme(custom: customConfiguration),
-            terminalConfiguration: GhosttyAppConfiguration.terminal,
+            terminalConfiguration: GhosttyAppConfiguration.terminal(custom: customConfiguration),
         )
         terminal = state
         let tabAttributes = TabAttributes()
         attributes = tabAttributes
-        fontSize = TabFontSize(terminal: state, attributes: tabAttributes)
+        fontSize = TabFontSize(
+            terminal: state,
+            attributes: tabAttributes,
+            customConfiguration: customConfiguration,
+        )
         search = TerminalSearch(terminal: state)
         state.onOpenURL = { link, _ in Self.openLink(link) }
         let exitRelay = ProcessExitRelay()
@@ -194,6 +201,11 @@ final class TerminalTab: ObservableObject, Identifiable {
         themeObservation = AppTheme.shared.didChange.sink { [state] in
             state.controller.setTheme(GhosttyAppConfiguration.theme(custom: customConfiguration))
         }
+        #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            fontObservation = TerminalFonts.shared.didChange.sink { [state] in
+                state.controller.setTerminalConfiguration(GhosttyAppConfiguration.terminal(custom: customConfiguration))
+            }
+        #endif
         AppLog.info(
             .tabs,
             "tab \(id) created, resume id \(resumeDaemonSessionID.map(String.init) ?? "none"); waiting for the surface's first viewport",
