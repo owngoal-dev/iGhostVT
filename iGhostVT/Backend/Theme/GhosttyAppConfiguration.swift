@@ -19,7 +19,7 @@ enum GhosttyAppConfiguration {
     @MainActor
     static func terminal(custom: String = customConfiguration) -> TerminalConfiguration {
         TerminalConfiguration { builder in
-            #if os(iOS) && !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+            #if os(iOS) && !targetEnvironment(macCatalyst)
                 // Ghostty adds up `font-family` lines, so one of the user's would only be the fallback for this one.
                 if let family = TerminalFonts.shared.family,
                    !customEntries(in: custom).contains(where: { $0.key == "font-family" })

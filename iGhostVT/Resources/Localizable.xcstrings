@@ -10933,7 +10933,7 @@
       }
     },
     "Default" : {
-      "comment" : "Settings ▸ Display ▸ Font: the font the terminal has built in (iGhostVT only)",
+      "comment" : "Settings ▸ Display ▸ Font: the font the terminal has built in",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -15500,7 +15500,7 @@
       }
     },
     "Font" : {
-      "comment" : "Settings ▸ Display ▸ Font, and the title of its page (iGhostVT only)",
+      "comment" : "Settings ▸ Display ▸ Font, and the title of its page",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -19731,7 +19731,7 @@
       }
     },
     "Install the Font “%@”?" : {
-      "comment" : "Alert after opening a font file; the font’s name (iGhostVT only)",
+      "comment" : "Alert after opening a font file; the font’s name",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -31423,7 +31423,7 @@
       }
     },
     "Remove the Font “%@”?" : {
-      "comment" : "Alert before a font is removed in Settings ▸ Font; the font’s name (iGhostVT only)",
+      "comment" : "Alert before a font is removed in Settings ▸ Font; the font’s name",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -31673,7 +31673,7 @@
       }
     },
     "Replace" : {
-      "comment" : "Button of “Replace the Font …?” (iGhostVT only)",
+      "comment" : "Button of “Replace the Font …?”",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -31757,7 +31757,7 @@
       }
     },
     "Replace the Font “%@”?" : {
-      "comment" : "Alert after opening a font file when that font is installed; the font’s name (iGhostVT only)",
+      "comment" : "Alert after opening a font file when that font is installed; the font’s name",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -42397,7 +42397,7 @@
       }
     },
     "This font is damaged." : {
-      "comment" : "Under “Unable to Install This Font” (iGhostVT only)",
+      "comment" : "Under “Unable to Install This Font”",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -44551,7 +44551,7 @@
       }
     },
     "Unable to Install This Font" : {
-      "comment" : "Title of the alert after opening a font file that cannot be used (iGhostVT only)",
+      "comment" : "Title of the alert after opening a font file that cannot be used",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -47376,7 +47376,7 @@
       }
     },
     "Version %@ will replace version %@." : {
-      "comment" : "Under “Replace the Font …?”: the opened file’s version, then the installed one (iGhostVT only)",
+      "comment" : "Under “Replace the Font …?”: the opened file’s version, then the installed one",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -49040,7 +49040,7 @@
       }
     },
     "“%@” Is Already Installed" : {
-      "comment" : "Alert after opening a font file that a package already brought; the font’s name (iGhostVT only)",
+      "comment" : "Alert after opening a font file that a package already brought; the font’s name",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {

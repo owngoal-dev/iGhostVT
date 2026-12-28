@@ -79,7 +79,7 @@
 
         private static func refusal(_ error: Error) -> SystemAlert {
             let reason = switch error {
-            case FontPackage.Invalid.newerFormat: String(localized: "This font needs a newer version of iGhostVT.")
+            case FontPackage.Invalid.newerFormat: EditionText.newerFont
             case FontPackage.Invalid.damaged: String(localized: "This font is damaged.")
             default: error.localizedDescription
             }

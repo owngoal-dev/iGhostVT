@@ -13,7 +13,7 @@ final class SettingsHomeController: SettingsPageController {
         UserDefaults.standard.set(size, forKey: TerminalFontSize.key)
     }
 
-    #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+    #if !targetEnvironment(macCatalyst)
         private lazy var font = link("Font") { FontListController() }
     #endif
 
@@ -45,7 +45,7 @@ final class SettingsHomeController: SettingsPageController {
     }
 
     override func viewDidLoad() {
-        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        #if !targetEnvironment(macCatalyst)
             TerminalFonts.shared.rescan()
             follow(TerminalFonts.shared)
         #endif
@@ -107,7 +107,7 @@ final class SettingsHomeController: SettingsPageController {
 
     /// The row is there while there is a font to choose.
     private func fontCells() -> [SettingsCell] {
-        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        #if !targetEnvironment(macCatalyst)
             let fonts = TerminalFonts.shared
             guard !fonts.fonts.isEmpty else { return [] }
             font.value = fonts.family ?? String(localized: "Default")

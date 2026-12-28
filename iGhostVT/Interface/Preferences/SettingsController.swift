@@ -78,7 +78,7 @@ final class SettingsController: UINavigationController {
     }
 
     private func showFonts() {
-        #if !targetEnvironment(macCatalyst) && !GHOST_REMOTE
+        #if !targetEnvironment(macCatalyst)
             guard !viewControllers.contains(where: { $0 is FontListController }) else { return }
             pushViewController(FontListController(), animated: viewIfLoaded?.window != nil)
         #endif

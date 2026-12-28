@@ -124,7 +124,7 @@ private func makeFonts(own: URL, bootstrap: URL? = nil, choice: String? = nil) -
     let suite = "ighostvt-fonts-test"
     let defaults = UserDefaults(suiteName: suite)!
     defaults.removePersistentDomain(forName: suite)
-    let fonts = TerminalFonts(own: own, bootstrap: bootstrap, defaults: defaults)
+    let fonts = TerminalFonts(own: own, managed: bootstrap, defaults: defaults)
     fonts.start(rescanningOn: activation)
     if let choice {
         fonts.choose(choice)
