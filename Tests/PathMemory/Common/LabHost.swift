@@ -87,6 +87,7 @@ final class LabHost: @unchecked Sendable {
     private var isListening = false
     private var handshakeDelay: TimeInterval = 0
     private var handshakeEvent: (() -> Bool)?
+    private var handshakeSettles = true
     private var answerEvent: (() -> Bool)?
     private var closesUnanswered = false
     private var closesUnused = false
@@ -136,9 +137,14 @@ final class LabHost: @unchecked Sendable {
         queue.sync { handshakeDelay = delay }
     }
 
-    /// The handshake of each connection from now on starts once this holds.
-    func answerHandshakes(once event: (() -> Bool)?) {
-        queue.sync { handshakeEvent = event }
+    /// The handshake of each connection from now on starts once this holds,
+    /// and `settling` has passed for the other end to see it too; at once
+    /// with `settles` false, where the other end brought it about.
+    func answerHandshakes(once event: (() -> Bool)?, settles: Bool = true) {
+        queue.sync {
+            handshakeEvent = event
+            handshakeSettles = settles
+        }
     }
 
     /// Each request from now on is answered once this holds, and
@@ -161,12 +167,13 @@ final class LabHost: @unchecked Sendable {
 
     private static let settling: TimeInterval = 0.1
 
-    private func once(_ event: (() -> Bool)?, _ then: @escaping () -> Void) {
+    private func once(_ event: (() -> Bool)?, settles: Bool = true, _ then: @escaping () -> Void) {
         guard let event else { return then() }
         guard event() else {
-            queue.asyncAfter(deadline: .now() + 0.005) { [weak self] in self?.once(event, then) }
+            queue.asyncAfter(deadline: .now() + 0.005) { [weak self] in self?.once(event, settles: settles, then) }
             return
         }
+        guard settles else { return then() }
         queue.asyncAfter(deadline: .now() + Self.settling, execute: then)
     }
 
@@ -210,7 +217,7 @@ final class LabHost: @unchecked Sendable {
         if handshakeDelay > 0 {
             queue.asyncAfter(deadline: .now() + handshakeDelay) { frames.start() }
         } else {
-            once(handshakeEvent) { frames.start() }
+            once(handshakeEvent, settles: handshakeSettles) { frames.start() }
         }
     }
 
