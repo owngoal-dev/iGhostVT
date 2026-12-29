@@ -308,7 +308,14 @@
             releaseDictatedText()
             isLosingFocus = true
             defer { isLosingFocus = false }
-            return super.resignFirstResponder()
+            let resigned = super.resignFirstResponder()
+            #if !targetEnvironment(macCatalyst)
+                if resigned {
+                    deactivateCursorAccessories()
+                    clearActiveResponderIfNeeded()
+                }
+            #endif
+            return resigned
         }
     }
 #endif

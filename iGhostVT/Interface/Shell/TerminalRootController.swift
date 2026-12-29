@@ -203,6 +203,7 @@ final class TerminalRootController: UIViewController {
 
         for name in [
             UIScene.willDeactivateNotification,
+            UIScene.didEnterBackgroundNotification,
             UIScene.willEnterForegroundNotification,
             UIScene.didActivateNotification,
         ] {
@@ -222,10 +223,16 @@ final class TerminalRootController: UIViewController {
     }
 
     private func sceneDidChange(_ notification: Notification.Name) {
-        guard notification != UIScene.willDeactivateNotification else {
+        if notification == UIScene.willDeactivateNotification {
             if !focus.isCovered() {
                 focus.keyboardWillBeTaken()
             }
+            return
+        }
+        if notification == UIScene.didEnterBackgroundNotification {
+            #if !targetEnvironment(macCatalyst)
+                focus.willLeaveFront()
+            #endif
             return
         }
         // Nothing was measured or resized in the background, where the system turns the window for its snapshots.

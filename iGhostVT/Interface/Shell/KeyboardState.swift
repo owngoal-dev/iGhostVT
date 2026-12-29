@@ -44,8 +44,8 @@ final class KeyboardState: ObservableObject {
         #if !targetEnvironment(macCatalyst)
             if #available(iOS 27.0, *) {
                 NotificationCenter.default.publisher(for: KeyBarWatcher.barDidMove)
-                    .sink { [weak self] _ in
-                        MainActor.assumeIsolated { self?.keyBarMoved() }
+                    .sink { [weak self] notification in
+                        MainActor.assumeIsolated { self?.keyBarMoved(notification) }
                     }
                     .store(in: &cancellables)
             }
@@ -63,7 +63,15 @@ final class KeyboardState: ObservableObject {
     /// now.
     func remeasure() {
         // The system turns a window in the background for its snapshots; what it measures then is no use.
-        guard let lastScreenFrame, window?.windowScene?.activationState != .background else { return }
+        guard window?.windowScene?.activationState != .background else { return }
+        guard let lastScreenFrame else {
+            if #available(iOS 27.0, *), cover.isUndocked {
+                let responder = window?.firstResponderView
+                let measured = responder?.inputAccessoryView != nil ? keyBar() : KeyboardCover()
+                update(measured, animated: false)
+            }
+            return
+        }
         var measured = measure(lastScreenFrame, isSettled: true)
         if #available(iOS 27.0, *), !measured.isVisible {
             let responder = window?.firstResponderView
@@ -108,7 +116,14 @@ final class KeyboardState: ObservableObject {
     }
 
     /// From its second showing on, iOS 27 puts a hardware keyboard's bar up and takes it down unannounced.
-    private func keyBarMoved() {
+    private func keyBarMoved(_ notification: Notification) {
+        if let scene = notification.object as? UIWindowScene,
+           let ownScene = window?.windowScene,
+           scene !== ownScene
+        {
+            return
+        }
+        guard window?.windowScene?.activationState != .background else { return }
         let measured = keyBar()
         guard !cover.isVisible, cover.isUndocked || measured.isUndocked else { return }
         update(measured, animated: true)

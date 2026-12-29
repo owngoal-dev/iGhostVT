@@ -33,7 +33,8 @@ final class FocusCoordinator {
     }
 
     private var focusableTab: TerminalTab? {
-        guard !isCovered(),
+        guard interface.window?.windowScene?.activationState == .foregroundActive,
+              !isCovered(),
               let tab = tabManager.activeTab,
               !tab.isLocked,
               !tab.search.isEditing,
@@ -137,6 +138,29 @@ final class FocusCoordinator {
     /// that lets go of it first gets nothing back: the keys would come up for a tab about to close, then for the next one.
     func willBeCovered() {
         keyboardWillBeTaken()
+        resignTerminalIfFocused()
+    }
+
+    /// The scene left the foreground while another scene of this app remains in front: resign a focused
+    /// terminal so a background scene does not hold onto first responder or selection display alongside it.
+    func willLeaveFront() {
+        let ownScene = interface.window?.windowScene
+        let anotherSceneInFront = UIApplication.shared.connectedScenes.contains { scene in
+            guard let windowScene = scene as? UIWindowScene,
+                  windowScene.session.role == .windowApplication,
+                  windowScene !== ownScene
+            else { return false }
+            return windowScene.activationState == .foregroundActive
+                || windowScene.activationState == .foregroundInactive
+        }
+        guard anotherSceneInFront else { return }
+        if !isCovered() {
+            keyboardWillBeTaken()
+        }
+        resignTerminalIfFocused()
+    }
+
+    private func resignTerminalIfFocused() {
         if let terminal = interface.window?.firstResponderView as? LockableTerminalView {
             _ = terminal.resignFirstResponder()
         }
