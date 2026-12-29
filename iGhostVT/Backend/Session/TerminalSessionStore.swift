@@ -63,6 +63,12 @@ final class TerminalSessionStore: ObservableObject {
         }
     }
 
+    /// Suppresses terminal-emitted `CSI ? 997` reports while a scene is backgrounded so UIKit's
+    /// dual-appearance app-switcher snapshot passes never send spurious color reports to the PTY.
+    func setSuppressingTerminalThemeReports(_ suppressed: Bool) {
+        relay.setSuppressingTerminalThemeReports(suppressed)
+    }
+
     /// Updates the relay's cached local polarity synchronously so any `CSI ? 997` report emitted
     /// by libghostty during an appearance transition or `CSI ? 996 n` query matches this tab's palette.
     func refreshDesiredTheme() {
@@ -850,6 +856,7 @@ private final class TransportRelay: @unchecked Sendable {
     private var _isConnected = false
     private var _desiredThemeIsDark: Bool?
     private var _lastReportedThemeIsDark: Bool?
+    private var _suppressesTerminalThemeReports = false
     /// What was typed before the tab first had its session. Nil from then on: over a lost connection a Return typed blind
     /// would run much later.
     private var heldInput: [Data]? = []
@@ -913,6 +920,9 @@ private final class TransportRelay: @unchecked Sendable {
         } else {
             var outbound = data
             if let reportedIsDark = ThemeReportMode.parseReport(data) {
+                if _suppressesTerminalThemeReports {
+                    return
+                }
                 let effectiveIsDark = _desiredThemeIsDark ?? reportedIsDark
                 outbound = ThemeReportMode.report(isDark: effectiveIsDark)
                 if _isConnected {
@@ -926,6 +936,12 @@ private final class TransportRelay: @unchecked Sendable {
     func setDesiredTheme(isDark: Bool) {
         lock.lock()
         _desiredThemeIsDark = isDark
+        lock.unlock()
+    }
+
+    func setSuppressingTerminalThemeReports(_ suppressed: Bool) {
+        lock.lock()
+        _suppressesTerminalThemeReports = suppressed
         lock.unlock()
     }
 

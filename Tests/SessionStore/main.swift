@@ -556,6 +556,40 @@ func runThemeSyncCases() async {
         let leaked = await waitUntil(0.2) { !transport.sent.isEmpty }
         check(!leaked, "unrelated program started after rebuilt replay receives no forced report on tab switch")
     }
+
+    print("session-store: background app-switcher snapshot theme reports are suppressed")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(false))
+        transport.emit(.processName("claude", isShell: false))
+        _ = await tab.waitForStatus(.connected)
+        transport.output("\u{1b}[?2031h")
+        _ = await waitUntil(1) { transport.sent == [light] }
+        transport.clearSent()
+
+        // While backgrounded, UIKit snapshot trait flips cause libghostty to emit fake dark & light reports.
+        tab.store.setSuppressingTerminalThemeReports(true)
+        tab.store.session.send(dark)
+        tab.store.session.send(light)
+        let leaked = await waitUntil(0.2) { !transport.sent.isEmpty }
+        check(!leaked, "terminal-emitted CSI ?997 reports are dropped while backgrounded")
+
+        // Ordinary non-report bytes still pass through cleanly.
+        tab.store.session.send("x")
+        let keyArrived = await waitUntil(1) { transport.sent == ["x"] }
+        check(keyArrived, "non-report input is unaffected by background theme-report suppression")
+        transport.clearSent()
+
+        // Returning to foreground restores reporting and force-syncs the authoritative local polarity once.
+        tab.store.setSuppressingTerminalThemeReports(false)
+        tab.store.syncThemeReport(force: true)
+        let synced = await waitUntil(1) { transport.sent == [light] }
+        check(synced, "returning to foreground sends the authoritative local polarity once")
+    }
 }
 
 Task { @MainActor in
