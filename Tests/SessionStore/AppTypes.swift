@@ -18,7 +18,7 @@ enum AppLog {
 }
 
 enum AppearancePreference {
-    @MainActor static let isDark = true
+    @MainActor static var isDark = true
 }
 
 final class NetworkPathWatcher: Sendable {

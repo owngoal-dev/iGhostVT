@@ -51,6 +51,49 @@ if reports == (Data("\u{1B}[?997;1n".utf8), Data("\u{1B}[?997;2n".utf8)) {
     failures.append("report")
 }
 
+do {
+    let parsed = (
+        ThemeReportMode.parseReport(Data("\u{1B}[?997;1n".utf8)),
+        ThemeReportMode.parseReport(Data("\u{1B}[?997;2n".utf8)),
+        ThemeReportMode.parseReport(Data("\u{1B}[?997;3n".utf8)),
+        ThemeReportMode.parseReport(Data("hello".utf8)),
+    )
+    if parsed == (true, false, nil, nil) {
+        print("  ok   parseReport distinguishes dark, light and unrelated input")
+    } else {
+        print("  FAIL parseReport returned \(parsed)")
+        failures.append("parseReport")
+    }
+}
+
+do {
+    var mode = ThemeReportMode()
+    let firstOn = mode.feed(Data("\u{1B}[?2031h".utf8))
+    let redundantOn = mode.feed(Data("\u{1B}[?2031h".utf8))
+    let offAndBackOn = mode.feed(Data("\u{1B}[?2031l\u{1B}[?2031h".utf8))
+    let turnedOff = mode.feed(Data("\u{1B}[?2031l".utf8))
+    let onThenOff = mode.feed(Data("\u{1B}[?2031h\u{1B}[?2031l".utf8))
+    let splitPart1 = mode.feed(Data("\u{1B}[?20".utf8))
+    let splitPart2 = mode.feed(Data("31h".utf8))
+    let ok = firstOn == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
+        && redundantOn == ThemeReportUpdate(isEnabled: true, didEnable: false, didDisable: false)
+        && offAndBackOn == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
+        && turnedOff == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: true)
+        && onThenOff == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: false)
+        && splitPart1 == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: false)
+        && splitPart2 == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
+    if ok {
+        print("  ok   feed reports off-to-on and on-to-off transitions without repeating steady-state sets")
+    } else {
+        print(
+            "  FAIL feed transitions: firstOn=\(firstOn) redundantOn=\(redundantOn)"
+                + " offAndBackOn=\(offAndBackOn) turnedOff=\(turnedOff) onThenOff=\(onThenOff)"
+                + " split=(\(splitPart1), \(splitPart2))"
+        )
+        failures.append("feed transitions")
+    }
+}
+
 if failures.isEmpty {
     print("theme reports: all checks passed")
 } else {

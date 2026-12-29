@@ -36,6 +36,7 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
     var terminalColumns: (@MainActor () -> Int?)?
     var onFind: (@MainActor (String?) -> Void)?
     var onLockedTouch: (() -> Void)?
+    var onColorAppearanceChange: (() -> Void)?
 
     private var state: TerminalViewState? {
         delegate as? TerminalViewState
@@ -60,6 +61,11 @@ final class LockableTerminalView: AppTerminalView, NSMenuItemValidation {
                     pressedKeys = []
                 }
             }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        onColorAppearanceChange?()
+        super.viewDidChangeEffectiveAppearance()
     }
 
     private func updateAccessibility() {

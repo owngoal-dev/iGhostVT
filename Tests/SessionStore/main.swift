@@ -59,8 +59,16 @@ final class ScriptedTransport: TerminalTransport, @unchecked Sendable {
         }
     }
 
-    func output(_ text: String) {
-        queue.sync { onEvent?(.received(Data(text.utf8), replay: false)) }
+    func output(_ text: String, replay: Bool = false) {
+        queue.sync { onEvent?(.received(Data(text.utf8), replay: replay)) }
+    }
+
+    func emit(_ event: TerminalTransportEvent) {
+        queue.sync { onEvent?(event) }
+    }
+
+    func clearSent() {
+        queue.sync { held.removeAll() }
     }
 
     func send(_ data: Data) {
@@ -314,12 +322,190 @@ func runEarlyTypingCases() async {
     }
 }
 
+@MainActor
+func runThemeSyncCases() async {
+    let dark = String(decoding: ThemeReportMode.report(isDark: true), as: UTF8.self)
+    let light = String(decoding: ThemeReportMode.report(isDark: false), as: UTF8.self)
+
+    print("session-store: mode 2031 enabled live in a fresh session")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(false))
+        transport.emit(.processName("claude", isShell: false))
+        _ = await tab.waitForStatus(.connected)
+        transport.output("\u{1b}[?2031h")
+        let arrived = await waitUntil(1) { transport.sent.contains(light) }
+        check(arrived, "turning mode 2031 on live sends the local light scheme")
+    }
+
+    print("session-store: switching to a tab force-syncs a running mode-2031 program")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(true))
+        transport.emit(.processName("claude", isShell: false))
+        transport.output("\u{1b}[?2031h", replay: true)
+        transport.emit(.attachSettled)
+        _ = await tab.waitForStatus(.connected)
+        _ = await waitUntil(1) { transport.sent.contains(light) }
+        transport.clearSent()
+
+        // Switching to the tab forces a fresh report even when local polarity did not change,
+        // so a remote program whose theme drifted snaps back to the local client's colors.
+        tab.store.isFrontTab = true
+        let forced = await waitUntil(1) { transport.sent.contains(light) }
+        check(forced, "activating a tab with a running mode-2031 program force-syncs the local scheme")
+
+        // Flipping local appearance and switching back sends the new scheme.
+        tab.store.isFrontTab = false
+        AppearancePreference.isDark = true
+        transport.clearSent()
+        tab.store.isFrontTab = true
+        let flipped = await waitUntil(1) { transport.sent.contains(dark) }
+        check(flipped, "re-entering the tab after switching to dark sends dark")
+    }
+
+    print("session-store: shell prompt guard prevents spamming mode 2031 reports")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(true))
+        transport.emit(.processName("zsh", isShell: true))
+        transport.output("\u{1b}[?2031h", replay: true)
+        transport.emit(.attachSettled)
+        _ = await tab.waitForStatus(.connected)
+        _ = await waitUntil(1) { transport.sent.contains(light) }
+        transport.clearSent()
+
+        tab.store.isFrontTab = true
+        let spammed = await waitUntil(0.2) { !transport.sent.isEmpty }
+        check(!spammed, "tab switch at an idle shell does not repeat an unchanged report")
+
+        tab.store.isFrontTab = false
+        AppearancePreference.isDark = true
+        tab.store.isFrontTab = true
+        let updated = await waitUntil(1) { transport.sent.contains(dark) }
+        check(updated, "tab switch at a shell still delivers a changed polarity")
+    }
+
+    print("session-store: programs without mode 2031 never receive theme reports")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(true))
+        transport.emit(.processName("vim", isShell: false))
+        transport.emit(.attachSettled)
+        _ = await tab.waitForStatus(.connected)
+        tab.store.isFrontTab = true
+        let leaked = await waitUntil(0.2) { !transport.sent.isEmpty }
+        check(!leaked, "no CSI ?997 report is ever sent when mode 2031 is off")
+    }
+
+    print("session-store: custom local theme polarity and Ghostty report rewriting")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        var customDark = true
+        tab.store.terminalIsDark = { customDark }
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(false))
+        transport.emit(.processName("claude", isShell: false))
+        _ = await tab.waitForStatus(.connected)
+        transport.output("\u{1b}[?2031h")
+        let initial = await waitUntil(1) { transport.sent == [dark] }
+        check(initial, "live mode 2031 uses custom local theme polarity even in light OS mode")
+        transport.clearSent()
+
+        // Ghostty emits an OS-level light report (or a stale config-reload light report during dark mode);
+        // TransportRelay rewrites it immediately to the tab's resolved local polarity on the wire.
+        tab.store.session.send(light)
+        let rewritten = await waitUntil(1) { transport.sent == [dark] }
+        check(rewritten, "mismatched terminal-emitted report is rewritten to the local theme polarity immediately")
+        tab.store.syncThemeReport()
+        let extra = await waitUntil(0.2) { transport.sent.count > 1 }
+        check(!extra, "non-forced sync does not duplicate after rewritten report already matched")
+        transport.clearSent()
+
+        // When Ghostty's own report already matches the local theme polarity, non-forced sync does not duplicate it.
+        customDark = false
+        tab.store.refreshDesiredTheme()
+        tab.store.session.send(light)
+        _ = await waitUntil(1) { transport.sent == [light] }
+        tab.store.syncThemeReport()
+        let duplicated = await waitUntil(0.2) { transport.sent.count > 1 }
+        check(!duplicated, "syncThemeReport skips duplicating a matching report already sent by Ghostty")
+    }
+
+    print("session-store: restarting a mode-2031 program resends even before processName updates")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(false))
+        transport.emit(.processName("zsh", isShell: true))
+        _ = await tab.waitForStatus(.connected)
+
+        transport.output("\u{1b}[?2031h")
+        let first = await waitUntil(1) { transport.sent == [light] }
+        check(first, "first launch of a mode-2031 program receives the local scheme while shell flag is still true")
+        transport.clearSent()
+
+        transport.output("\u{1b}[?2031l")
+        transport.output("\u{1b}[?2031h")
+        let second = await waitUntil(1) { transport.sent == [light] }
+        check(second, "re-enabling mode 2031 in separate chunks resends the local scheme immediately")
+        transport.clearSent()
+
+        transport.output("\u{1b}[?2031l\u{1b}[?2031h")
+        let combined = await waitUntil(1) { transport.sent == [light] }
+        check(combined, "re-enabling mode 2031 in the same chunk also resends while shell flag is still true")
+    }
+
+    print("session-store: replaced transport disconnecting does not break theme sync on the live transport")
+    do {
+        AppearancePreference.isDark = false
+        let tab = await RemoteTab.reconnecting()
+        let replaced = tab.transports[1]
+        tab.store.reconnectNow()
+        await tab.waitForTransports(3)
+        let active = tab.transports[2]
+        active.report(.connected)
+        active.emit(.sessionResumed(false))
+        active.emit(.processName("claude", isShell: false))
+        _ = await tab.waitForStatus(.connected)
+
+        // Late failure from the replaced transport must not mark the active relay disconnected.
+        replaced.report(.disconnected(reason: "late failure"))
+        active.output("\u{1b}[?2031h")
+        let arrived = await waitUntil(1) { active.sent == [light] }
+        check(arrived, "active transport still sends mode 2031 reports after replaced transport disconnects")
+    }
+}
+
 Task { @MainActor in
     await runEarlyTypingCases()
     await runOutputCases()
     await runClipboardCases()
     await runReplacedTransportCases()
     await runTakeoverCases()
+    await runThemeSyncCases()
     print(failures == 0 ? "session-store: all passed" : "session-store: \(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

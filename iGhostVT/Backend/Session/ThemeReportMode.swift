@@ -5,6 +5,13 @@
 
 import Foundation
 
+/// Result of scanning a PTY output chunk for DEC private mode 2031 toggles.
+struct ThemeReportUpdate: Equatable {
+    let isEnabled: Bool
+    let didEnable: Bool
+    let didDisable: Bool
+}
+
 /// Streaming scanner for DEC private mode 2031 (color-scheme change reports) across PTY output chunks.
 /// Needed so reattached tabs can send `CSI ? 997 ; 1|2 n` once attach output settles.
 struct ThemeReportMode {
@@ -22,16 +29,34 @@ struct ThemeReportMode {
     private var namesMode = false
 
     static let mode = 2031
+    private static let darkReport = Data("\u{1B}[?997;1n".utf8)
+    private static let lightReport = Data("\u{1B}[?997;2n".utf8)
 
     static func report(isDark: Bool) -> Data {
-        Data("\u{1B}[?997;\(isDark ? 1 : 2)n".utf8)
+        isDark ? darkReport : lightReport
+    }
+
+    /// Recognizes an exact `CSI ? 997 ; 1|2 n` color-scheme report.
+    static func parseReport(_ data: Data) -> Bool? {
+        if data == darkReport {
+            return true
+        }
+        if data == lightReport {
+            return false
+        }
+        return nil
     }
 
     mutating func reset() {
         self = ThemeReportMode()
     }
 
-    mutating func feed(_ data: Data) {
+    /// Scans `data` for DEC mode 2031 toggles and returns the resulting enabled state plus
+    /// whether mode 2031 transitioned off→on (`didEnable`) or on→off (`didDisable`) in this chunk.
+    @discardableResult
+    mutating func feed(_ data: Data) -> ThemeReportUpdate {
+        let wasEnabledAtStart = isEnabled
+        var enabledDuringFeed = false
         data.withUnsafeBytes { buffer in
             guard let base = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
             var index = 0
@@ -43,10 +68,19 @@ struct ThemeReportMode {
                     phase = .escape
                     continue
                 }
+                let wasEnabled = isEnabled
                 step(base[index])
+                if !wasEnabled, isEnabled {
+                    enabledDuringFeed = true
+                }
                 index += 1
             }
         }
+        return ThemeReportUpdate(
+            isEnabled: isEnabled,
+            didEnable: enabledDuringFeed && isEnabled,
+            didDisable: wasEnabledAtStart && !isEnabled,
+        )
     }
 
     private mutating func step(_ byte: UInt8) {
@@ -108,13 +142,14 @@ final class ThemeReportTracker: @unchecked Sendable {
         return mode.isEnabled
     }
 
-    func feed(_ data: Data, replacingState: Bool = false) {
+    @discardableResult
+    func feed(_ data: Data, replacingState: Bool = false) -> ThemeReportUpdate {
         lock.lock()
+        defer { lock.unlock() }
         if replacingState {
             mode.reset()
         }
-        mode.feed(data)
-        lock.unlock()
+        return mode.feed(data)
     }
 
     func reset() {

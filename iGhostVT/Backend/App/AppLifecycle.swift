@@ -52,6 +52,9 @@ enum AppLifecycle {
     private static func followColorSettings() {
         UserDefaults.observeChanges({ AppearancePreference.current }) { _ in
             AppearancePreference.applyToWindows()
+            DispatchQueue.main.async {
+                syncThemeReports()
+            }
         }
         .store(in: &colorObservations)
         UserDefaults.observeChanges({ GhosttyAppConfiguration.customConfiguration }) { _ in
@@ -61,6 +64,15 @@ enum AppLifecycle {
         AppTheme.shared.didChange
             .sink { InterfaceAccent.applyToWindows() }
             .store(in: &colorObservations)
+    }
+
+    private static func syncThemeReports() {
+        for manager in AppWindows.tabManagers() {
+            for tab in manager.tabs {
+                tab.store.refreshDesiredTheme()
+            }
+            manager.activeTab?.store.syncThemeReport()
+        }
     }
 
     static func willTerminate() {
