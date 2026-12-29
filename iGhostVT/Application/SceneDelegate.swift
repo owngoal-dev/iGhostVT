@@ -223,6 +223,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         MacLaunchAgent.shared.refresh()
         guard MacLaunchAgent.shared.isReady else { return }
         tabManager.noteSceneActive()
+        #if !targetEnvironment(macCatalyst)
+            tabManager.activeTab?.store.syncThemeReport(force: true)
+        #endif
     }
 
     func sceneWillEnterForeground(_: UIScene) {
@@ -246,6 +249,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             guard !isDiscarded else { return }
             interface.didBecomeKey.send()
             tabManager.activeTab?.store.armForegroundTakeover()
+            tabManager.activeTab?.store.syncThemeReport(force: true)
         }
     #endif
 

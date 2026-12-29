@@ -185,6 +185,7 @@ extension TerminalWindowController: NSWindowDelegate {
         // The person came to this window, from another app or another window. Its front tab alone may take its session
         // back: armed too, one behind would do so whenever it came to the front, with nobody here.
         activeTab?.store.armForegroundTakeover()
+        activeTab?.store.syncThemeReport(force: true)
     }
 
     func windowDidDeminiaturize(_: Notification) {

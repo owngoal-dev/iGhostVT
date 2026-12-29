@@ -99,11 +99,34 @@ extension AppTheme {
     /// Whether the theme for dark mode, or the one for light mode, is itself a dark one: any theme can be chosen for
     /// either. Its text tells, on a background of middling brightness too.
     func isDark(inDarkMode isDarkMode: Bool) -> Bool {
-        guard let theme = isDarkMode ? darkDefinition : lightDefinition,
-              let background = InterfaceAccent.RGB(hex: theme.background),
-              let foreground = InterfaceAccent.RGB(hex: theme.foreground)
-        else { return isDarkMode }
-        return background.luminance < foreground.luminance
+        Self.isDark(
+            definition: isDarkMode ? darkDefinition : lightDefinition,
+            inDarkMode: isDarkMode,
+            customEntries: [],
+        )
+    }
+
+    /// Whether the terminal surface currently presents a dark palette, accounting for both the chosen theme
+    /// for the current appearance and any custom `background` / `foreground` overrides.
+    func isDark(inDarkMode isDarkMode: Bool, customConfiguration: String) -> Bool {
+        Self.isDark(
+            definition: isDarkMode ? darkDefinition : lightDefinition,
+            inDarkMode: isDarkMode,
+            customEntries: GhosttyAppConfiguration.customEntries(in: customConfiguration),
+        )
+    }
+
+    nonisolated static func isDark(
+        definition: GhosttyThemeDefinition?,
+        inDarkMode isDarkMode: Bool,
+        customEntries: [(key: String, value: String)],
+    ) -> Bool {
+        ThemeReportMode.resolveIsDark(
+            backgroundHex: definition?.background,
+            foregroundHex: definition?.foreground,
+            inDarkMode: isDarkMode,
+            customEntries: customEntries,
+        )
     }
 }
 
