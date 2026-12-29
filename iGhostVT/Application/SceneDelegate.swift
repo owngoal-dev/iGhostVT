@@ -219,6 +219,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 liftWindowSizeCapIfReady(windowScene)
                 placeWindowIfPending(windowScene)
             }
+        #else
+            for tab in tabManager.tabs {
+                tab.store.setSuppressingTerminalThemeReports(false)
+                tab.store.refreshDesiredTheme()
+            }
         #endif
         MacLaunchAgent.shared.refresh()
         guard MacLaunchAgent.shared.isReady else { return }
@@ -255,6 +260,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_: UIScene) {
         guard !isDiscarded else { return }
+        #if !targetEnvironment(macCatalyst)
+            for tab in tabManager.tabs {
+                tab.store.setSuppressingTerminalThemeReports(true)
+            }
+        #endif
         RemoteTabLedger.save()
     }
 }

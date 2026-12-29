@@ -575,7 +575,9 @@
         }
 
         override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-            if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection),
+               window?.windowScene?.activationState != .background
+            {
                 onColorAppearanceChange?()
             }
             super.traitCollectionDidChange(previousTraitCollection)
