@@ -309,7 +309,7 @@ final class TerminalRootController: UIViewController {
         }
         pane.onFindDismiss = { [weak self, weak pane] terminalTakesFocus in
             guard let self, let pane, pane === frontPane, terminalTakesFocus else { return }
-            focus.restore()
+            focus.restore(allowStealingActiveScene: true)
         }
         pane.onRowsChange = { [weak self] in self?.scheduleRowCheck() }
         pane.isAwaitingClose = tabManager.closeRequest === tab

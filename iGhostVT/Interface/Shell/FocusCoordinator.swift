@@ -32,8 +32,16 @@ final class FocusCoordinator {
         self.isCovered = isCovered
     }
 
+    private var isSceneActive: Bool {
+        interface.window?.windowScene?.activationState == .foregroundActive
+    }
+
+    private var anotherSceneHoldsTerminalFocus: Bool {
+        LockableTerminalView.hasActiveResponder(inSceneOtherThan: interface.window?.windowScene)
+    }
+
     private var focusableTab: TerminalTab? {
-        guard interface.window?.windowScene?.activationState == .foregroundActive,
+        guard isSceneActive,
               !isCovered(),
               let tab = tabManager.activeTab,
               !tab.isLocked,
@@ -51,15 +59,18 @@ final class FocusCoordinator {
     }
 
     /// Gives the active terminal the keyboard. On iOS this raises the software keyboard.
-    func restore() {
+    /// Programmatic callers leave `allowStealingActiveScene` false so background/side-by-side status changes
+    /// do not yank focus away from another foreground-active window where the user is typing.
+    func restore(allowStealingActiveScene: Bool = false) {
+        guard allowStealingActiveScene || !anotherSceneHoldsTerminalFocus else { return }
         focusableTab?.focusTerminal()
     }
 
     /// A switch of tabs keeps the keyboard as it was: `passesFocus` is what `passesFocusOnTabSwitch` said before it.
-    func restoreAfterTabSwitch(passesFocus: Bool) {
+    func restoreAfterTabSwitch(passesFocus: Bool, allowStealingActiveScene: Bool = false) {
         guard !isCovered() else { return }
         if let tab = tabManager.activeTab, passesFocus || tab.isKeyboardLocked {
-            restore()
+            restore(allowStealingActiveScene: allowStealingActiveScene)
         }
         // A terminal behind would go on taking what a hardware keyboard types.
         let active = tabManager.activeTabID
@@ -70,6 +81,7 @@ final class FocusCoordinator {
 
     /// Only for the active tab: one behind must not move the focus when its shell ends.
     func statusDidChange(_ status: TerminalSessionStore.Status) {
+        guard !anotherSceneHoldsTerminalFocus else { return }
         if case .failed = status {
             restore()
         } else {
@@ -174,18 +186,25 @@ final class FocusCoordinator {
     }
 
     /// Something that took the keyboard is gone, or the window has come to the front. A keyboard that was down before
-    /// stays down.
+    /// stays down. Keep the debt if the scene is not active yet so `didActivateNotification` can restore it later.
     func keyboardMayReturn() {
-        guard let isOwed = isOwedKeyboard, !isCovered(), !hasOpenQuestion else { return }
+        guard isSceneActive, let isOwed = isOwedKeyboard, !isCovered(), !hasOpenQuestion else { return }
         isOwedKeyboard = nil
         if isOwed {
-            restore()
+            restore(allowStealingActiveScene: true)
         }
     }
 
     /// The tab overview keeps its own note of the keyboard.
     func overviewDidClose() {
+        guard isSceneActive else {
+            isOwedKeyboard = interface.keyboardVisibleBeforeSwitcher
+            return
+        }
         isOwedKeyboard = nil
-        restoreAfterTabSwitch(passesFocus: interface.keyboardVisibleBeforeSwitcher)
+        restoreAfterTabSwitch(
+            passesFocus: interface.keyboardVisibleBeforeSwitcher,
+            allowStealingActiveScene: true,
+        )
     }
 }

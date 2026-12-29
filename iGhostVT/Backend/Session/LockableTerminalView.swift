@@ -67,6 +67,16 @@
             private weak static var activeResponder: LockableTerminalView?
             private weak static var activeCursorOwner: LockableTerminalView?
 
+            /// Whether a terminal in a different foreground-active scene currently holds first responder.
+            static func hasActiveResponder(inSceneOtherThan scene: UIWindowScene?) -> Bool {
+                guard let active = activeResponder,
+                      active.isFirstResponder,
+                      active.isInFront,
+                      let activeScene = active.window?.windowScene
+                else { return false }
+                return activeScene !== scene
+            }
+
             @discardableResult
             override func becomeFirstResponder() -> Bool {
                 guard canBecomeFirstResponder,
@@ -100,6 +110,10 @@
         #endif
 
         #if targetEnvironment(macCatalyst)
+            static func hasActiveResponder(inSceneOtherThan _: UIWindowScene?) -> Bool {
+                false
+            }
+
             /// Prevent non-key Mac windows from stealing keyboard focus when their tabs reconnect or update.
             @discardableResult
             override func becomeFirstResponder() -> Bool {
