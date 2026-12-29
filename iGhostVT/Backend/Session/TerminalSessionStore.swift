@@ -75,8 +75,11 @@ final class TerminalSessionStore: ObservableObject {
     func syncThemeReport(force: Bool = false) {
         let isDark = terminalIsDark()
         relay.setDesiredTheme(isDark: isDark)
-        guard themeReports.allowsForcedSync else { return }
-        relay.sendThemeReport(isDark: isDark, force: force && !isShellInForeground)
+        guard themeReports.isEnabled else { return }
+        relay.sendThemeReport(
+            isDark: isDark,
+            force: force && !isShellInForeground && themeReports.allowsForcedSync
+        )
     }
 
     func armForegroundTakeover() {
@@ -387,7 +390,7 @@ final class TerminalSessionStore: ObservableObject {
                 }
             case .attachSettled:
                 relay?.resetThemeReportState(for: transportID)
-                if relay?.isCurrent(transportID) == true, themeReports.allowsForcedSync {
+                if relay?.isCurrent(transportID) == true, themeReports.isEnabled {
                     Task { @MainActor [weak self] in
                         guard let self, connectionGeneration == generation else { return }
                         syncThemeReport(force: true)

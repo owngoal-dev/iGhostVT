@@ -532,6 +532,30 @@ func runThemeSyncCases() async {
         let forcedAgain = await waitUntil(1) { transport.sent == [light] }
         check(forcedAgain, "tab switch resumes force-syncing once a fresh ?2031h is seen")
     }
+
+    print("session-store: rebuilt replay at a shell prompt does not re-enable forced reports for unrelated programs")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(true))
+        // Daemon emits processName before replay preamble restores tracked DEC mode 2031.
+        transport.emit(.processName("zsh", isShell: true))
+        transport.output("\u{1b}[?2031h", replay: true)
+        transport.emit(.attachSettled)
+        _ = await tab.waitForStatus(.connected)
+        let attachReport = await waitUntil(1) { transport.sent == [light] }
+        check(attachReport, "rebuilt replay still sends the initial attach report")
+        transport.clearSent()
+
+        // Starting an unrelated program afterwards must not receive forced reports on tab switch.
+        transport.emit(.processName("cat", isShell: false))
+        tab.store.isFrontTab = true
+        let leaked = await waitUntil(0.2) { !transport.sent.isEmpty }
+        check(!leaked, "unrelated program started after rebuilt replay receives no forced report on tab switch")
+    }
 }
 
 Task { @MainActor in

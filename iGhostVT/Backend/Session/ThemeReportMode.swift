@@ -211,7 +211,7 @@ final class ThemeReportTracker: @unchecked Sendable {
         }
         let update = mode.feed(data)
         if update.didEnable {
-            _allowsForcedSync = true
+            _allowsForcedSync = !(replacingState && _isShellInForeground)
         } else if !update.isEnabled {
             _allowsForcedSync = false
         }
