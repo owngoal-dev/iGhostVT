@@ -276,7 +276,8 @@ import SwiftUI
                 MacSettingsRow("Font") {
                     HStack(spacing: DS.Padding.m) {
                         Menu {
-                            Picker("Font", selection: Binding(get: { fonts.family }, set: fonts.choose)) {
+                            // `set: fonts.choose` crashes the compiler of Xcode 26.6 in a Release build.
+                            Picker("Font", selection: Binding(get: { fonts.family }, set: { fonts.choose($0) })) {
                                 Text("Default").tag(String?.none)
                                 ForEach(fonts.fonts, id: \.folder) { font in
                                     Text(verbatim: font.family).tag(String?.some(font.family))
