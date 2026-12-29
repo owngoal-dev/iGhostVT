@@ -111,13 +111,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             LaunchRequest.settle()
             return
         }
-        #if !targetEnvironment(macCatalyst)
-            if FontImport.isPackage(url) {
-                FontImport.open(url, in: window)
-                LaunchRequest.settle()
-                return
-            }
-        #endif
+        if FontImport.isPackage(url) {
+            FontImport.open(url, in: window)
+            LaunchRequest.settle()
+            return
+        }
         #if GHOST_REMOTE
             LaunchRequest.settle()
         #else

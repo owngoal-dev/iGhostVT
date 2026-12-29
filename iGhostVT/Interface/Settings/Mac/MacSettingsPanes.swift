@@ -192,6 +192,7 @@ import SwiftUI
                     )
                 }
                 Divider()
+                MacFontRow()
                 MacSettingsRow("Terminal") {
                     sizeControl(
                         "Terminal",
@@ -260,6 +261,42 @@ import SwiftUI
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
+            }
+        }
+    }
+
+    /// The row is there while there is a font to choose.
+    private struct MacFontRow: View {
+        @ObservedObject private var fonts = TerminalFonts.shared
+        @State private var window: UIWindow?
+
+        var body: some View {
+            if !fonts.fonts.isEmpty {
+                let title = fonts.family ?? String(localized: "Default")
+                MacSettingsRow("Font") {
+                    HStack(spacing: DS.Padding.m) {
+                        Menu {
+                            Picker("Font", selection: Binding(get: { fonts.family }, set: fonts.choose)) {
+                                Text("Default").tag(String?.none)
+                                ForEach(fonts.fonts, id: \.folder) { font in
+                                    Text(verbatim: font.family).tag(String?.some(font.family))
+                                }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        } label: {
+                            MacPopupLabel(title: title)
+                        }
+                        .accessibilityLabel("Font")
+                        .accessibilityValue(title)
+                        if let font = fonts.chosen, fonts.isRemovable(font) {
+                            MacInlineIconButton(symbol: "trash", label: "Remove") {
+                                FontRemoval.confirm(font, in: window)
+                            }
+                        }
+                    }
+                    .background(WindowReader(window: $window))
+                }
             }
         }
     }

@@ -19,6 +19,7 @@ final class AppearancePane: NSViewController {
                 SettingsNote("Themes come from the Ghostty theme catalog and apply to every tab in every window."),
             ]),
             SettingsForm.separator(),
+            fontRow(),
             sizeRow("Terminal", key: TerminalFontSize.key, in: TerminalFontSize.range, read: {
                 TerminalFontSize.base
             }, format: TerminalFontSize.formatted),
@@ -47,6 +48,32 @@ final class AppearancePane: NSViewController {
         menu.value = AppearancePreference.current.title
         UserDefaults.observeChanges({ AppearancePreference.current }) { menu.value = $0.title }.store(in: &changes)
         return menu
+    }
+
+    /// The row is there while there is a font to choose.
+    private func fontRow() -> NSView {
+        let fonts = TerminalFonts.shared
+        let menu = SettingsPopUpButton(width: 262, label: String(localized: "Font")) {
+            let standard = ActionMenuItem(String(localized: "Default"), isOn: fonts.family == nil) { fonts.choose(nil) }
+            return [standard] + fonts.fonts.map { font in
+                ActionMenuItem(font.family, isOn: font.family == fonts.family) { fonts.choose(font.family) }
+            }
+        }
+        let remove = SettingsButton.icon("trash", "Remove") { [weak self] in
+            guard let font = fonts.chosen else { return }
+            FontRemoval.confirm(font, in: self?.view.window)
+        }
+        let control = NSStackView(views: [menu, remove])
+        control.spacing = DS.Padding.m
+        let row = SettingsRow("Font", control: control, baseline: menu)
+        let update = {
+            menu.value = fonts.family ?? String(localized: "Default")
+            remove.isHidden = !(fonts.chosen.map(fonts.isRemovable) ?? false)
+            row.isHidden = fonts.fonts.isEmpty
+        }
+        update()
+        fonts.didChange.sink(receiveValue: update).store(in: &changes)
+        return row
     }
 
     private func sizeRow(

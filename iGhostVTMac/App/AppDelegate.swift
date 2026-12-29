@@ -59,6 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if RelayImport.isConfiguration(url) {
             RelayImport.open(url, in: AppWindows.keyWindow)
             LaunchRequest.settle()
+        } else if FontImport.isPackage(url) {
+            FontImport.open(url, in: AppWindows.keyWindow)
+            LaunchRequest.settle()
         } else {
             ShortcutBridge.handle(url)
         }

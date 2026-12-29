@@ -113,6 +113,22 @@ do {
     )
 }
 
+// MARK: - Chinese on a Mac
+
+print("chinese ranges")
+
+do {
+    let folder = try makePackage(in: fresh())
+    let characters = try FontPackage(at: folder, manifest: Data(contentsOf: folder.appendingPathComponent("manifest.plist"))).characters
+    check(characters.contains("A") && !characters.contains("一"), "a font tells what it can draw")
+    check(ChineseRanges.missing(from: characters).count == 5, "a font without Chinese leaves every range to another")
+    // As Maple Mono CN has them: all but Extension A.
+    check(
+        ChineseRanges.missing(from: CharacterSet(charactersIn: "\u{4E00}\u{F900}\u{3001}\u{FF01}")) == ["U+3400-U+4DBF"],
+        "a font with Chinese keeps the ranges it has, and only those"
+    )
+}
+
 // MARK: - What the app does with them
 
 print("terminal fonts")
@@ -162,7 +178,7 @@ do {
     let newer = try fonts.stage(makePackage(in: fresh(), changing: ["Version": "2.0"]))
     check(fonts.predecessor(of: newer)?.version == "1.0" && !fonts.isInstalledElsewhere(newer), "its next version replaces it")
     try fonts.install(newer)
-    check(fonts.fonts.map(\.version) == ["2.0"] && fonts.family == "Menlo", "the next version is used in its place")
+    check(fonts.fonts.map(\.version) == ["2.0"] && fonts.chosen?.version == "2.0", "the next version is used in its place")
     check(contents(of: own).filter { $0.hasSuffix(".igvtfont") } == ["menlo.igvtfont"], "and the old one is gone")
 
     try fonts.discard(fonts.stage(makePackage(in: fresh())))

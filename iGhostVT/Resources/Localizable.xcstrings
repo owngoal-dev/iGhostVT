@@ -10933,7 +10933,7 @@
       }
     },
     "Default" : {
-      "comment" : "Settings ▸ Display ▸ Font: the font the terminal has built in",
+      "comment" : "Settings ▸ Display ▸ Font, on a Mac Settings ▸ Appearance ▸ Font: the font the terminal has built in",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -15500,7 +15500,7 @@
       }
     },
     "Font" : {
-      "comment" : "Settings ▸ Display ▸ Font, and the title of its page",
+      "comment" : "Settings ▸ Display ▸ Font, and the title of its page; on a Mac, Settings ▸ Appearance ▸ Font",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
