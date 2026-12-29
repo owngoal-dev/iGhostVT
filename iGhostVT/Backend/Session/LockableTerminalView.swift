@@ -42,6 +42,7 @@
         var awaitConnection: (@MainActor () async -> Bool)?
         var terminalColumns: (@MainActor () -> Int?)?
         var onFind: (@MainActor (String?) -> Void)?
+        var onColorAppearanceChange: (() -> Void)?
 
         /// What the terminal shows now, or nil when that cannot be had.
         func picture() -> UIImage? {
@@ -571,6 +572,13 @@
                 }
             #endif
             super.willMove(toWindow: newWindow)
+        }
+
+        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+            if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+                onColorAppearanceChange?()
+            }
+            super.traitCollectionDidChange(previousTraitCollection)
         }
 
         override func didMoveToWindow() {

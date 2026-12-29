@@ -51,9 +51,17 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         #if os(macOS)
             NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         #else
-            UIApplication.shared.connectedScenes
+            let scenes = UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }
-                .first?.traitCollection.userInterfaceStyle == .dark
+                .filter { $0.session.role == .windowApplication }
+            let scene = scenes.first { $0.activationState == .foregroundActive }
+                ?? scenes.first { $0.activationState == .foregroundInactive }
+                ?? scenes.first
+            if let style = scene?.traitCollection.userInterfaceStyle, style != .unspecified {
+                return style == .dark
+            }
+            let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
+            return window?.traitCollection.userInterfaceStyle == .dark
         #endif
     }
 

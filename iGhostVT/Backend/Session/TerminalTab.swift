@@ -114,6 +114,7 @@ final class TerminalTab: ObservableObject, Identifiable {
             theme: GhosttyAppConfiguration.theme(custom: customConfiguration),
             terminalConfiguration: GhosttyAppConfiguration.terminal(custom: customConfiguration),
         )
+        state.controller.setColorScheme(AppearancePreference.isDark ? .dark : .light)
         terminal = state
         let tabAttributes = TabAttributes()
         attributes = tabAttributes
@@ -149,6 +150,13 @@ final class TerminalTab: ObservableObject, Identifiable {
         })
         store.recentDirectoryHostID = remoteHostID
         store.reconnectsPatiently = remoteHostID != nil
+        store.terminalIsDark = { [weak self, customConfiguration] in
+            let inDarkMode = self?.isDarkAppearance ?? AppearancePreference.isDark
+            return AppTheme.shared.isDark(
+                inDarkMode: inDarkMode,
+                customConfiguration: customConfiguration,
+            )
+        }
         if remoteHostID == nil {
             store.onHeldElsewhere = {
                 HostSessionWatcher.shared.reconcile()
@@ -196,8 +204,12 @@ final class TerminalTab: ObservableObject, Identifiable {
                 KeyboardBarStore.apply(entries, to: state)
             }
         #endif
-        themeObservation = AppTheme.shared.didChange.sink { [state] in
+        themeObservation = AppTheme.shared.didChange.sink { [weak self, state] in
             state.controller.setTheme(GhosttyAppConfiguration.theme(custom: customConfiguration))
+            guard let self else { return }
+            store.refreshDesiredTheme()
+            guard store.isFrontTab else { return }
+            store.syncThemeReport()
         }
         fontObservation = TerminalFonts.shared.didChange.sink { [state] in
             state.controller.setTerminalConfiguration(GhosttyAppConfiguration.terminal(custom: customConfiguration))
@@ -486,6 +498,32 @@ final class TerminalTab: ObservableObject, Identifiable {
         DaemonSessionDirectory.shared.refresh()
     }
 
+    private var isDarkAppearance: Bool {
+        switch AppearancePreference.current {
+        case .light:
+            false
+        case .dark:
+            true
+        case .system:
+            #if os(macOS)
+                if let view = terminalView, view.window != nil {
+                    view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                } else {
+                    AppearancePreference.isDark
+                }
+            #else
+                if let view = terminalView,
+                   view.window != nil,
+                   view.traitCollection.userInterfaceStyle != .unspecified
+                {
+                    view.traitCollection.userInterfaceStyle == .dark
+                } else {
+                    AppearancePreference.isDark
+                }
+            #endif
+        }
+    }
+
     func detach() {
         store.disconnect()
     }
@@ -530,6 +568,15 @@ extension TerminalTab {
         }
         view.onFind = { [weak self] needle in
             self?.search.present(needle: needle)
+        }
+        view.onColorAppearanceChange = { [weak self] in
+            guard let self else { return }
+            store.refreshDesiredTheme()
+            guard store.isFrontTab else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, store.isFrontTab else { return }
+                store.syncThemeReport()
+            }
         }
         view.onDroppedPaths = { [weak self] paths in
             guard let self else { return }
