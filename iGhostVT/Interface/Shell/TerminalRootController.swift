@@ -203,6 +203,7 @@ final class TerminalRootController: UIViewController {
 
         for name in [
             UIScene.willDeactivateNotification,
+            UIScene.didEnterBackgroundNotification,
             UIScene.willEnterForegroundNotification,
             UIScene.didActivateNotification,
         ] {
@@ -222,10 +223,16 @@ final class TerminalRootController: UIViewController {
     }
 
     private func sceneDidChange(_ notification: Notification.Name) {
-        guard notification != UIScene.willDeactivateNotification else {
+        if notification == UIScene.willDeactivateNotification {
             if !focus.isCovered() {
                 focus.keyboardWillBeTaken()
             }
+            return
+        }
+        if notification == UIScene.didEnterBackgroundNotification {
+            #if !targetEnvironment(macCatalyst)
+                focus.willLeaveFront()
+            #endif
             return
         }
         // Nothing was measured or resized in the background, where the system turns the window for its snapshots.
@@ -275,7 +282,11 @@ final class TerminalRootController: UIViewController {
             removePane(pane, wasFront: pane === previous, passesFocus: passesFocus, spring)
         }
         if front !== previous {
-            focus.restoreAfterTabSwitch(passesFocus: passesFocus)
+            let previousWasRemoved = previous.map { !open.contains($0.tab.id) } ?? false
+            focus.restoreAfterTabSwitch(
+                passesFocus: passesFocus,
+                allowStealingActiveScene: !previousWasRemoved,
+            )
             previous?.setFront(false)
         }
         showNoTabs(front == nil, spring)
@@ -298,11 +309,11 @@ final class TerminalRootController: UIViewController {
         #endif
         pane.onLockChange = { [weak self, weak pane] in
             guard let self, let pane, pane === frontPane else { return }
-            focus.restore()
+            focus.restore(allowStealingActiveScene: true)
         }
         pane.onFindDismiss = { [weak self, weak pane] terminalTakesFocus in
             guard let self, let pane, pane === frontPane, terminalTakesFocus else { return }
-            focus.restore()
+            focus.restore(allowStealingActiveScene: true)
         }
         pane.onRowsChange = { [weak self] in self?.scheduleRowCheck() }
         pane.isAwaitingClose = tabManager.closeRequest === tab

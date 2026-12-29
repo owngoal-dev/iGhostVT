@@ -63,21 +63,58 @@
         }
 
         #if !targetEnvironment(macCatalyst)
+            /// At most one terminal in the process holds first responder and an active selection display interaction,
+            /// so hidden tabs and background scenes never leave stale cursor/selection display interactions active.
+            private weak static var activeResponder: LockableTerminalView?
+            private weak static var activeCursorOwner: LockableTerminalView?
+
+            /// Whether a terminal in a different foreground-active scene currently holds first responder.
+            static func hasActiveResponder(inSceneOtherThan scene: UIWindowScene?) -> Bool {
+                guard let active = activeResponder,
+                      active.isFirstResponder,
+                      active.isInFront,
+                      let activeScene = active.window?.windowScene
+                else { return false }
+                return activeScene !== scene
+            }
+
             @discardableResult
             override func becomeFirstResponder() -> Bool {
-                if #available(iOS 27.0, *), let bar = super.inputAccessoryView {
-                    keyBarWatcher.watch(bar)
+                guard canBecomeFirstResponder,
+                      let scene = window?.windowScene,
+                      scene.activationState != .background
+                else { return false }
+                if let previous = Self.activeResponder, previous !== self,
+                   previous.window?.windowScene !== scene
+                {
+                    guard isInFront || !previous.isInFront else { return false }
+                    previous.deactivateCursorAccessories()
+                    if previous.isFirstResponder {
+                        _ = previous.resignFirstResponder()
+                    }
                 }
+                if #available(iOS 27.0, *), let bar = super.inputAccessoryView {
+                    keyBarWatcher.watch(bar, for: self)
+                }
+                installCursorAccessories()
                 let became = super.becomeFirstResponder()
                 if became {
-                    installCursorAccessories()
-                    updateCursorAccessories()
+                    Self.activeResponder = self
+                    if isInFront {
+                        updateCursorAccessories()
+                    } else {
+                        deactivateCursorAccessories()
+                    }
                 }
                 return became
             }
         #endif
 
         #if targetEnvironment(macCatalyst)
+            static func hasActiveResponder(inSceneOtherThan _: UIWindowScene?) -> Bool {
+                false
+            }
+
             /// Prevent non-key Mac windows from stealing keyboard focus when their tabs reconnect or update.
             @discardableResult
             override func becomeFirstResponder() -> Bool {
@@ -129,6 +166,14 @@
                 name: UIScene.didActivateNotification,
                 object: nil,
             )
+            #if !targetEnvironment(macCatalyst)
+                center.addObserver(
+                    self,
+                    selector: #selector(sceneWillDeactivate(_:)),
+                    name: UIScene.willDeactivateNotification,
+                    object: nil,
+                )
+            #endif
             updateHardwareKeyboardBar(reason: "window")
         }
 
@@ -164,12 +209,33 @@
             guard let scene = notification.object as AnyObject? else { return }
             let sceneID = ObjectIdentifier(scene)
             Task { @MainActor [weak self] in
-                guard let self, Self.dockedKeyboardHeight == 0,
+                guard let self,
                       let windowScene = window?.windowScene, ObjectIdentifier(windowScene) == sceneID
                 else { return }
+                #if !targetEnvironment(macCatalyst)
+                    if isFirstResponder {
+                        updateCursorAccessories()
+                    }
+                #endif
+                updateHardwareKeyboardBar(reason: "scene active")
+                guard Self.dockedKeyboardHeight == 0 else { return }
                 measureUndockedKeyboard(reason: "scene active")
             }
         }
+
+        #if !targetEnvironment(macCatalyst)
+            @objc private nonisolated func sceneWillDeactivate(_ notification: Notification) {
+                guard let scene = notification.object as AnyObject? else { return }
+                let sceneID = ObjectIdentifier(scene)
+                Task { @MainActor [weak self] in
+                    guard let self,
+                          !isInFront,
+                          let windowScene = window?.windowScene, ObjectIdentifier(windowScene) == sceneID
+                    else { return }
+                    deactivateCursorAccessories()
+                }
+            }
+        #endif
 
         private func measureUndockedKeyboard(reason: String) {
             guard let window else { return }
@@ -204,6 +270,9 @@
                 && GCKeyboard.coalesced != nil
                 && !Self.softwareKeysOnScreen
             guard hides != barHiddenForHardwareKeyboard else { return }
+            if isFirstResponder, !isInFront {
+                return
+            }
             barHiddenForHardwareKeyboard = hides
             guard isFirstResponder else { return }
             AppLog.info(.keyboard, "accessory bar \(hides ? "hidden" : "shown") (\(reason))")
@@ -332,11 +401,34 @@
 
             private func updateCursorAccessories() {
                 guard #available(iOS 17.0, *),
+                      isFirstResponder,
+                      isInFront,
                       let interaction = cursorAccessories as? UITextSelectionDisplayInteraction
                 else { return }
+                if let previous = Self.activeCursorOwner, previous !== self {
+                    previous.deactivateCursorAccessories()
+                }
+                Self.activeCursorOwner = self
                 interaction.isActivated = true
                 interaction.setNeedsSelectionUpdate()
                 interaction.layoutManagedSubviews()
+            }
+
+            func deactivateCursorAccessories() {
+                if Self.activeCursorOwner === self {
+                    Self.activeCursorOwner = nil
+                }
+                guard #available(iOS 17.0, *),
+                      let interaction = cursorAccessories as? UITextSelectionDisplayInteraction,
+                      interaction.isActivated
+                else { return }
+                interaction.isActivated = false
+            }
+
+            func clearActiveResponderIfNeeded() {
+                if Self.activeResponder === self {
+                    Self.activeResponder = nil
+                }
             }
 
             private static var hasSeveralInputSources: Bool {
@@ -472,6 +564,16 @@
         /// Retains our drop delegate (UIDropInteraction holds it weakly) and marks the swap complete.
         private var dropDelegate: TerminalDropDelegate?
 
+        override func willMove(toWindow newWindow: UIWindow?) {
+            #if !targetEnvironment(macCatalyst)
+                if newWindow == nil {
+                    deactivateCursorAccessories()
+                    clearActiveResponderIfNeeded()
+                }
+            #endif
+            super.willMove(toWindow: newWindow)
+        }
+
         override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
             if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
                 onColorAppearanceChange?()
@@ -502,8 +604,14 @@
         /// Lies behind the key bar to tell when the system puts it up, takes it down or turns it with the screen.
         final class KeyBarWatcher: UIView {
             static let barDidMove = Notification.Name("KeyBarWatcher.barDidMove")
+            private weak var owner: LockableTerminalView?
+            private weak var lastScene: UIWindowScene?
 
-            func watch(_ bar: UIView) {
+            func watch(_ bar: UIView, for owner: LockableTerminalView) {
+                self.owner = owner
+                if let scene = owner.window?.windowScene {
+                    lastScene = scene
+                }
                 guard superview !== bar else { return }
                 isUserInteractionEnabled = false
                 frame = bar.bounds
@@ -523,8 +631,12 @@
 
             /// Defers past the current pass, which may still be placing the bar.
             private func report() {
+                if let current = owner?.window?.windowScene {
+                    lastScene = current
+                }
+                let scene = owner?.window?.windowScene ?? lastScene
                 DispatchQueue.main.async {
-                    NotificationCenter.default.post(name: Self.barDidMove, object: nil)
+                    NotificationCenter.default.post(name: Self.barDidMove, object: scene)
                 }
             }
         }
