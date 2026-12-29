@@ -24,10 +24,6 @@
 				<string>wiki.qaq.ighostvt.relay-config</string>
 			</array>
 		</dict>
-		<!-- Terminal fonts are for iOS alone, and Mac Catalyst reads this file too. The preprocessor sees the
-		     directives inside the comments, and a plist reader does not.
-#if IGHOSTVT_FONT_PACKAGES
-		-->
 		<dict>
 			<key>CFBundleTypeName</key>
 			<string>iGhostVT Font</string>
@@ -42,9 +38,6 @@
 			<key>LSTypeIsPackage</key>
 			<true/>
 		</dict>
-		<!--
-#endif
-		-->
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -162,9 +155,6 @@
 				</array>
 			</dict>
 		</dict>
-		<!--
-#if IGHOSTVT_FONT_PACKAGES
-		-->
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>
@@ -182,9 +172,6 @@
 				</array>
 			</dict>
 		</dict>
-		<!--
-#endif
-		-->
 	</array>
 </dict>
 </plist>

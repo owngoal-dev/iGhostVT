@@ -48,12 +48,16 @@ final class TerminalFonts: ObservableObject {
 
     // MARK: - The choice
 
-    /// The chosen family while its package is installed. The choice outlives a package of the bootstrap, for when it
+    /// The chosen font while its package is installed. The choice outlives a package of the bootstrap, for when it
     /// comes back.
-    var family: String? {
+    var chosen: FontPackage? {
         defaults.string(forKey: Self.key).flatMap { family in
-            fonts.contains { $0.family == family } ? family : nil
+            fonts.first { $0.family == family }
         }
+    }
+
+    var family: String? {
+        chosen?.family
     }
 
     func choose(_ family: String?) {

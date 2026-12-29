@@ -35,10 +35,8 @@ enum RelayImport {
         if isScoped {
             url.stopAccessingSecurityScopedResource()
         }
-        // Remove private-key copies shared into Documents/Inbox; leave files opened in place alone.
-        if url.path.contains("/Documents/Inbox/") {
-            try? FileManager.default.removeItem(at: url)
-        }
+        // It holds a private key.
+        FileManager.default.removeInboxCopy(url)
         do {
             guard let data else { throw RelayConfiguration.ParseError.notConfiguration }
             let configuration = try RelayConfiguration(data: data)

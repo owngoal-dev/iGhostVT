@@ -32,7 +32,7 @@
             cell.titleLabel.text = font.family
             cell.isChosen = fonts.family == font.family
             cell.onSelect = { [fonts] in fonts.choose(font.family) }
-            cell.onRemove = fonts.isRemovable(font) ? { [weak self] in self?.confirmRemoval(of: font) } : nil
+            cell.onRemove = fonts.isRemovable(font) ? { [weak self] in FontRemoval.confirm(font, in: self?.view.window) } : nil
             return cell
         }
 
@@ -42,23 +42,6 @@
             titleForDeleteConfirmationButtonForRowAt _: IndexPath
         ) -> String? {
             String(localized: "Remove")
-        }
-
-        private func confirmRemoval(of font: FontPackage) {
-            SystemAlert(
-                verbatim: String(localized: "Remove the Font “\(font.family)”?"),
-                actions: [
-                    AlertAction("Cancel", role: .cancel),
-                    AlertAction("Remove", role: .destructive) { [fonts] in
-                        do {
-                            try fonts.remove(font)
-                        } catch {
-                            AppLog.error(.ghostty, "could not remove the font \(font.identifier): \(error)")
-                        }
-                    },
-                ]
-            )
-            .present(in: view.window)
         }
     }
 #endif

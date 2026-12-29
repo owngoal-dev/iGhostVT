@@ -621,6 +621,7 @@ harness:
 		-o "$$harness_dir/package-architecture" && \
 	"$$harness_dir/package-architecture" && \
 	xcrun --sdk macosx swiftc -swift-version 6 \
+		"$(ROOT_DIR)/iGhostVT/Backend/Theme/ChineseRanges.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Theme/FontPackage.swift" \
 		"$(ROOT_DIR)/iGhostVT/Backend/Theme/TerminalFonts.swift" \
 		"$(ROOT_DIR)/Tests/TerminalFonts/main.swift" \

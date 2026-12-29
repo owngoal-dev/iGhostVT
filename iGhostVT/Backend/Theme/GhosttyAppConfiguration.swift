@@ -3,7 +3,8 @@ import GhosttyTerminal
 
 /// Runtime Ghostty overlay config.
 /// Writes `font-size` here too so config reloads preserve the preference over the library's base default;
-/// on Mac, pins CJK ranges via `font-codepoint-map` only (bare `font-family = PingFang SC` stretches cells).
+/// on Mac, pins the CJK ranges the font has nothing for via `font-codepoint-map` only (bare `font-family = PingFang SC`
+/// stretches cells).
 enum GhosttyAppConfiguration {
     @MainActor
     static func removeTemporaryFiles() {
@@ -18,20 +19,18 @@ enum GhosttyAppConfiguration {
 
     @MainActor
     static func terminal(custom: String = customConfiguration) -> TerminalConfiguration {
-        TerminalConfiguration { builder in
-            #if os(iOS) && !targetEnvironment(macCatalyst)
-                // Ghostty adds up `font-family` lines, so one of the user's would only be the fallback for this one.
-                if let family = TerminalFonts.shared.family,
-                   !customEntries(in: custom).contains(where: { $0.key == "font-family" })
-                {
-                    builder.withFontFamily(family)
-                }
-            #endif
+        // Ghostty adds up `font-family` lines, so one of the user's would only be the fallback for this one.
+        let hasOwnFamily = customEntries(in: custom).contains { $0.key == "font-family" }
+        let font = hasOwnFamily ? nil : TerminalFonts.shared.chosen
+        return TerminalConfiguration { builder in
+            if let font {
+                builder.withFontFamily(font.family)
+            }
             builder.withFontSize(TerminalFontSize.drawn(TerminalFontSize.size(offset: 0)))
             builder.withCursorStyleBlink(true)
             builder.withCustom("window-padding-color", "extend")
             #if os(macOS) || targetEnvironment(macCatalyst)
-                for range in ["U+4E00-U+9FFF", "U+3400-U+4DBF", "U+F900-U+FAFF", "U+3000-U+303F", "U+FF00-U+FFEF"] {
+                for range in ChineseRanges.missing(from: font?.characters ?? CharacterSet()) {
                     builder.withCustom("font-codepoint-map", "\(range)=PingFang SC")
                 }
                 if WindowTranslucency.isEnabled {

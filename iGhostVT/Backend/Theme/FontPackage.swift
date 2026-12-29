@@ -102,6 +102,13 @@ struct FontPackage: Equatable {
         return Set(fonts.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })
     }
 
+    /// What its first file can draw. The others are further styles of the family.
+    var characters: CharacterSet {
+        let fonts = CTFontManagerCreateFontDescriptorsFromURL(files[0] as CFURL) as? [CTFontDescriptor] ?? []
+        guard let font = fonts.first else { return CharacterSet() }
+        return CTFontCopyCharacterSet(CTFontCreateWithFontDescriptor(font, 0, nil)) as CharacterSet
+    }
+
     /// For this process alone, all of the files or none.
     func register() throws {
         // CoreText does not let go of a file that is already deleted, as when `dpkg` removes a package, and would

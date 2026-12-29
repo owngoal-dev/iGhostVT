@@ -495,6 +495,21 @@ def check_10_edition_termination_and_bundle_id(repo: RepoCache, violations: list
             if app_plist.get(key) is not False:
                 violations.append(f'[{rule}] {plist_rel}: {key} must be false')
 
+    # Every app opens a terminal font. iGhostVT exports the type, and Ghost Remote imports it: one identifier for both.
+    font_type = 'wiki.qaq.ighostvt.font'
+    for plist_rel, declarations in (
+        ('iGhostVT/Resources/Info.plist', 'UTExportedTypeDeclarations'),
+        ('iGhostVTMac/Info.plist', 'UTExportedTypeDeclarations'),
+        ('GhostRemote/Info.plist', 'UTImportedTypeDeclarations'),
+    ):
+        app_plist = repo.load_plist(plist_rel, violations, rule)
+        if app_plist is None:
+            continue
+        if not any(entry.get('UTTypeIdentifier') == font_type for entry in app_plist.get(declarations, [])):
+            violations.append(f'[{rule}] {plist_rel}: {declarations} must declare `{font_type}`')
+        if not any(font_type in entry.get('LSItemContentTypes', []) for entry in app_plist.get('CFBundleDocumentTypes', [])):
+            violations.append(f'[{rule}] {plist_rel}: CFBundleDocumentTypes must include `{font_type}`')
+
     bundle_id_pat = re.compile(r'wiki\.qaq\.GhostRemote')
     for path in repo.swift_files('iGhostVT', 'iGhostVTWidgets', 'GhostRemote'):
         text = repo.swift_no_comments(path)

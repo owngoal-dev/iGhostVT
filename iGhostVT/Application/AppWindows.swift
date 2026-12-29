@@ -114,6 +114,15 @@ enum AppWindows {
         #endif
     }
 
+    /// Where Settings has the terminal's font.
+    static func showFonts(in window: PlatformWindow?) {
+        #if targetEnvironment(macCatalyst)
+            SettingsWindow.open(showing: .appearance)
+        #else
+            (window as? TerminalWindow)?.interface.showSettings(.font)
+        #endif
+    }
+
     static func rebuildMenus() {
         UIMenuSystem.main.setNeedsRebuild()
     }

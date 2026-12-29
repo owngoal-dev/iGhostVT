@@ -87,6 +87,11 @@ enum AppWindows {
         SettingsWindow.open(showing: .remote)
     }
 
+    /// Where Settings has the terminal's font.
+    static func showFonts(in _: PlatformWindow?) {
+        SettingsWindow.open(showing: .appearance)
+    }
+
     static func rebuildMenus() {
         MainMenu.updateShortcuts()
     }

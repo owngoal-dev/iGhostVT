@@ -106,11 +106,13 @@ import UIKit
             show(pane)
         }
 
-        /// Handles relay files and `ighostvt://` URLs routed to this window when key.
+        /// Handles relay files, fonts and `ighostvt://` URLs routed to this window when key.
         func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
             for context in contexts {
                 if RelayImport.isConfiguration(context.url) {
                     RelayImport.open(context.url, in: window)
+                } else if FontImport.isPackage(context.url) {
+                    FontImport.open(context.url, in: window)
                 } else {
                     ShortcutBridge.handle(context.url)
                 }
