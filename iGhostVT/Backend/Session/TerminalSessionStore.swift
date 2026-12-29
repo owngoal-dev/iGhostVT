@@ -70,12 +70,12 @@ final class TerminalSessionStore: ObservableObject {
     }
 
     /// Synchronizes DEC mode 2031 (`CSI ? 997 ; 1|2 n`) with the local terminal's dark/light palette.
-    /// When `force` is true and a foreground program (not an idle shell) has enabled mode 2031, resends
-    /// even if the last reported polarity already matches so remote TUIs that drifted snap back in sync.
+    /// When `force` is true and an active mode-2031 program (not an idle shell or an unrelated program started
+    /// after a crashed TUI) is running, resends even if the last reported polarity already matches.
     func syncThemeReport(force: Bool = false) {
         let isDark = terminalIsDark()
         relay.setDesiredTheme(isDark: isDark)
-        guard themeReports.isEnabled else { return }
+        guard themeReports.allowsForcedSync else { return }
         relay.sendThemeReport(isDark: isDark, force: force && !isShellInForeground)
     }
 
@@ -202,6 +202,7 @@ final class TerminalSessionStore: ObservableObject {
 
     init(makeTransport: @escaping () -> TerminalTransport) {
         self.makeTransport = makeTransport
+        relay.setDesiredTheme(isDark: terminalIsDark())
 
         let relay = relay
         let titleTracker = titleTracker
@@ -328,13 +329,6 @@ final class TerminalSessionStore: ObservableObject {
         let transportID = ObjectIdentifier(transport)
         // Keep `relay` and `engine` weak so `transport.onEvent` cannot outlive teardown or retain-cycle through `relay`.
         transport.onEvent = { [weak self, weak relay, weak engine] event in
-            guard relay?.isCurrent(transportID) == true else {
-                Task { @MainActor [weak self] in
-                    guard let self, connectionGeneration == generation else { return }
-                    handle(event)
-                }
-                return
-            }
             // Feed received output straight into `session` on the transport queue to preserve order and avoid unbounded main-actor Tasks.
             if case let .received(data, replay) = event {
                 let update = themeReports.feed(data, replacingState: replay)
@@ -342,10 +336,7 @@ final class TerminalSessionStore: ObservableObject {
                     relay?.resetThemeReportState(for: transportID)
                 }
                 if !replay, update.didEnable {
-                    Task { @MainActor [weak self] in
-                        guard let self, connectionGeneration == generation else { return }
-                        syncThemeReport(force: true)
-                    }
+                    relay?.sendDesiredThemeReport(for: transportID)
                 }
                 if let engine, !replay {
                     engine.ingest(data)
@@ -380,17 +371,23 @@ final class TerminalSessionStore: ObservableObject {
                 case .idle, nil:
                     break
                 }
+            case let .processName(_, isShell):
+                if relay?.isCurrent(transportID) == true {
+                    themeReports.noteProcess(isShell: isShell)
+                }
             case let .sessionResumed(resumed):
                 if resumed {
                     engine?.resume()
                 } else {
                     engine?.abandonSuspended()
-                    themeReports.reset()
-                    relay?.resetThemeReportState(for: transportID)
+                    if relay?.isCurrent(transportID) == true {
+                        themeReports.reset()
+                        relay?.resetThemeReportState(for: transportID)
+                    }
                 }
             case .attachSettled:
                 relay?.resetThemeReportState(for: transportID)
-                if themeReports.isEnabled {
+                if relay?.isCurrent(transportID) == true, themeReports.allowsForcedSync {
                     Task { @MainActor [weak self] in
                         guard let self, connectionGeneration == generation else { return }
                         syncThemeReport(force: true)
@@ -409,15 +406,19 @@ final class TerminalSessionStore: ObservableObject {
                 relay?.setConnected(false, for: transportID)
             case .state(.connected):
                 relay?.setConnected(true, for: transportID)
-                relay?.resendLatestViewport()
-                relay?.endHoldingInput(sendsInput: true)
+                if relay?.isCurrent(transportID) == true {
+                    relay?.resendLatestViewport()
+                    relay?.endHoldingInput(sendsInput: true)
+                }
             case .state(.interrupted):
                 relay?.setConnected(false, for: transportID)
                 relay?.resetThemeReportState(for: transportID)
             case .state(.heldElsewhere), .state(.disconnected):
                 relay?.setConnected(false, for: transportID)
                 relay?.resetThemeReportState(for: transportID)
-                relay?.endHoldingInput(sendsInput: false)
+                if relay?.isCurrent(transportID) == true {
+                    relay?.endHoldingInput(sendsInput: false)
+                }
             default:
                 break
             }
@@ -939,6 +940,14 @@ private final class TransportRelay: @unchecked Sendable {
             _lastReportedThemeIsDark = nil
         }
         lock.unlock()
+    }
+
+    func sendDesiredThemeReport(for transportID: ObjectIdentifier) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard isCurrentLocked(transportID), _isConnected, let isDark = _desiredThemeIsDark else { return }
+        _lastReportedThemeIsDark = isDark
+        _transport?.send(ThemeReportMode.report(isDark: isDark))
     }
 
     func sendThemeReport(isDark: Bool, force: Bool) {

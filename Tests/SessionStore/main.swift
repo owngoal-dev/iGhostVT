@@ -497,6 +497,41 @@ func runThemeSyncCases() async {
         let arrived = await waitUntil(1) { active.sent == [light] }
         check(arrived, "active transport still sends mode 2031 reports after replaced transport disconnects")
     }
+
+    print("session-store: crashed TUI leaving mode 2031 on does not inject into unrelated programs")
+    do {
+        AppearancePreference.isDark = false
+        let tab = RemoteTab()
+        await tab.waitForTransports(1)
+        let transport = tab.transports[0]
+        transport.report(.connected)
+        transport.emit(.sessionResumed(false))
+        transport.emit(.processName("claude", isShell: false))
+        _ = await tab.waitForStatus(.connected)
+
+        // TUI enables mode 2031, then exits without sending ?2031l (foreground returns to shell).
+        transport.output("\u{1b}[?2031h")
+        _ = await waitUntil(1) { transport.sent == [light] }
+        transport.clearSent()
+
+        transport.emit(.processName("zsh", isShell: true))
+        transport.emit(.processName("cat", isShell: false))
+        tab.store.isFrontTab = true
+        let leaked = await waitUntil(0.2) { !transport.sent.isEmpty }
+        check(!leaked, "unrelated program started after a crashed mode-2031 TUI receives no forced report on tab switch")
+
+        // Relaunching a mode-2031 TUI sends a repeated ?2031h and immediately resyncs.
+        tab.store.isFrontTab = false
+        transport.emit(.processName("claude", isShell: false))
+        transport.output("\u{1b}[?2031h")
+        let resynced = await waitUntil(1) { transport.sent == [light] }
+        check(resynced, "relaunched mode-2031 TUI syncs immediately even when prior TUI never sent ?2031l")
+        transport.clearSent()
+
+        tab.store.isFrontTab = true
+        let forcedAgain = await waitUntil(1) { transport.sent == [light] }
+        check(forcedAgain, "tab switch resumes force-syncing once a fresh ?2031h is seen")
+    }
 }
 
 Task { @MainActor in

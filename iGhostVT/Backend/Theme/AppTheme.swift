@@ -121,22 +121,12 @@ extension AppTheme {
         inDarkMode isDarkMode: Bool,
         customEntries: [(key: String, value: String)],
     ) -> Bool {
-        var customBackground: InterfaceAccent.RGB?
-        var customForeground: InterfaceAccent.RGB?
-        for entry in customEntries {
-            if entry.key == "background" {
-                customBackground = entry.value.isEmpty ? nil : InterfaceAccent.RGB(hex: entry.value)
-            } else if entry.key == "foreground" {
-                customForeground = entry.value.isEmpty ? nil : InterfaceAccent.RGB(hex: entry.value)
-            }
-        }
-        if let customBackground, customForeground == nil {
-            return customBackground.luminance < 0.5
-        }
-        let background = customBackground ?? definition.flatMap { InterfaceAccent.RGB(hex: $0.background) }
-        let foreground = customForeground ?? definition.flatMap { InterfaceAccent.RGB(hex: $0.foreground) }
-        guard let background, let foreground else { return isDarkMode }
-        return background.luminance < foreground.luminance
+        ThemeReportMode.resolveIsDark(
+            backgroundHex: definition?.background,
+            foregroundHex: definition?.foreground,
+            inDarkMode: isDarkMode,
+            customEntries: customEntries,
+        )
     }
 }
 

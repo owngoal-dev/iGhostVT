@@ -69,28 +69,77 @@ do {
 do {
     var mode = ThemeReportMode()
     let firstOn = mode.feed(Data("\u{1B}[?2031h".utf8))
-    let redundantOn = mode.feed(Data("\u{1B}[?2031h".utf8))
+    let repeatedOn = mode.feed(Data("\u{1B}[?2031h".utf8))
     let offAndBackOn = mode.feed(Data("\u{1B}[?2031l\u{1B}[?2031h".utf8))
     let turnedOff = mode.feed(Data("\u{1B}[?2031l".utf8))
     let onThenOff = mode.feed(Data("\u{1B}[?2031h\u{1B}[?2031l".utf8))
     let splitPart1 = mode.feed(Data("\u{1B}[?20".utf8))
     let splitPart2 = mode.feed(Data("31h".utf8))
     let ok = firstOn == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
-        && redundantOn == ThemeReportUpdate(isEnabled: true, didEnable: false, didDisable: false)
+        && repeatedOn == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
         && offAndBackOn == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
         && turnedOff == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: true)
         && onThenOff == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: false)
         && splitPart1 == ThemeReportUpdate(isEnabled: false, didEnable: false, didDisable: false)
         && splitPart2 == ThemeReportUpdate(isEnabled: true, didEnable: true, didDisable: false)
     if ok {
-        print("  ok   feed reports off-to-on and on-to-off transitions without repeating steady-state sets")
+        print("  ok   feed reports every ?2031h enable and on-to-off disable accurately")
     } else {
         print(
-            "  FAIL feed transitions: firstOn=\(firstOn) redundantOn=\(redundantOn)"
+            "  FAIL feed transitions: firstOn=\(firstOn) repeatedOn=\(repeatedOn)"
                 + " offAndBackOn=\(offAndBackOn) turnedOff=\(turnedOff) onThenOff=\(onThenOff)"
                 + " split=(\(splitPart1), \(splitPart2))"
         )
         failures.append("feed transitions")
+    }
+}
+
+do {
+    let darkThemeInLight = ThemeReportMode.resolveIsDark(
+        backgroundHex: "1E1E1E",
+        foregroundHex: "FFFFFF",
+        inDarkMode: false,
+        customEntries: [],
+    )
+    let lightThemeInDark = ThemeReportMode.resolveIsDark(
+        backgroundHex: "FEFFFF",
+        foregroundHex: "000000",
+        inDarkMode: true,
+        customEntries: [],
+    )
+    let customDarkBg = ThemeReportMode.resolveIsDark(
+        backgroundHex: "FEFFFF",
+        foregroundHex: "000000",
+        inDarkMode: false,
+        customEntries: [("background", "#1e1e1e")],
+    )
+    let customResetBg = ThemeReportMode.resolveIsDark(
+        backgroundHex: "FEFFFF",
+        foregroundHex: "000000",
+        inDarkMode: false,
+        customEntries: [("background", "#1e1e1e"), ("background", "")],
+    )
+    let customPair = ThemeReportMode.resolveIsDark(
+        backgroundHex: "1E1E1E",
+        foregroundHex: "FFFFFF",
+        inDarkMode: true,
+        customEntries: [("background", "f5f5f5"), ("foreground", "111111")],
+    )
+    let fallbackDark = ThemeReportMode.resolveIsDark(
+        backgroundHex: nil,
+        foregroundHex: nil,
+        inDarkMode: true,
+        customEntries: [],
+    )
+    if darkThemeInLight && !lightThemeInDark && customDarkBg && !customResetBg && !customPair && fallbackDark {
+        print("  ok   resolveIsDark handles inverted themes, custom overrides, empty resets, and fallback")
+    } else {
+        print(
+            "  FAIL resolveIsDark: darkThemeInLight=\(darkThemeInLight) lightThemeInDark=\(lightThemeInDark)"
+                + " customDarkBg=\(customDarkBg) customResetBg=\(customResetBg) customPair=\(customPair)"
+                + " fallbackDark=\(fallbackDark)"
+        )
+        failures.append("resolveIsDark")
     }
 }
 
