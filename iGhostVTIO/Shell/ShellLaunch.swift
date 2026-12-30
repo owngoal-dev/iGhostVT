@@ -81,9 +81,14 @@ enum ShellLaunch {
 
     /// Sessions run as `mobile` (501) on device rather than root; off-device degrades to current user.
     private static var sessionUser: PasswdEntry? {
-        PasswdEntry.forUser(name: preferredUserName)
-            ?? PasswdEntry.forUser(id: preferredUserID)
-            ?? PasswdEntry.forCurrentUser()
+        #if os(macOS) || targetEnvironment(macCatalyst)
+            PasswdEntry.forCurrentUser()
+        #else
+            PasswdEntry.forUser(name: preferredUserName, id: preferredUserID)
+                ?? PasswdEntry.systemEntry(name: preferredUserName)
+                ?? PasswdEntry.systemEntry(id: preferredUserID)
+                ?? PasswdEntry.forCurrentUser()
+        #endif
     }
 
     static func credentials(for user: PasswdEntry?) -> Credentials? {
@@ -132,17 +137,18 @@ enum ShellLaunch {
         requested: String?,
         login: String?,
         passesOverSh: Bool = passesOverSh,
-        isExecutable: (String) -> Bool = RuntimeEnvironment.isExecutable,
+        bootstrap: RuntimeEnvironment.Bootstrap = RuntimeEnvironment.bootstrap,
+        isExecutable: ((String) -> Bool)? = nil,
     ) -> String? {
+        let isExecutable = isExecutable ?? bootstrap.isExecutable
         if let requested, !requested.isEmpty {
-            guard requested.hasPrefix("/") else { return nil }
-            return [requested, RuntimeEnvironment.bootstrapPath(requested)].first(where: isExecutable)
+            return locate(requested, bootstrap: bootstrap, isExecutable: isExecutable)
         }
-        let login = login.flatMap { isExecutable($0) ? $0 : nil }
+        let login = login.flatMap { locate($0, bootstrap: bootstrap, isExecutable: isExecutable) }
         if let login, !(passesOverSh && isPlainSh(login)) {
             return login
         }
-        let others = fallbackShells.map(RuntimeEnvironment.bootstrapPath).filter(isExecutable)
+        let others = fallbackShells.map(bootstrap.bootstrapPath).filter(isExecutable)
         return others.first { !isPlainSh($0) } ?? login ?? others.first
     }
 
@@ -215,24 +221,38 @@ enum ShellLaunch {
         ]
     }
 
-    static func validate(_ command: [String]) -> [String]? {
+    static func validate(
+        _ command: [String],
+        bootstrap: RuntimeEnvironment.Bootstrap = RuntimeEnvironment.bootstrap,
+        isExecutable: ((String) -> Bool)? = nil,
+    ) -> [String]? {
         guard command.count <= iGhostVTProtocol.maximumCommandArgumentCount,
               let executable = command.first,
-              executable.hasPrefix("/"),
-              RuntimeEnvironment.isExecutable(executable)
+              let located = locate(
+                  executable,
+                  bootstrap: bootstrap,
+                  isExecutable: isExecutable ?? bootstrap.isExecutable,
+              )
         else { return nil }
         var resolved = command
-        resolved[0] = RuntimeEnvironment.resolve(executable)
+        resolved[0] = bootstrap.resolve(located)
         return resolved
     }
 
-    private static func locate(_ shell: String) -> String? {
-        [shell, RuntimeEnvironment.bootstrapPath(shell)].first(where: RuntimeEnvironment.isExecutable)
+    private static func locate(
+        _ executable: String,
+        bootstrap: RuntimeEnvironment.Bootstrap = RuntimeEnvironment.bootstrap,
+        isExecutable: (String) -> Bool = RuntimeEnvironment.isExecutable,
+    ) -> String? {
+        guard executable.hasPrefix("/") else { return nil }
+        let prefixed = bootstrap.bootstrapPath(executable)
+        let candidates = prefixed == executable ? [executable] : [executable, prefixed]
+        return candidates.first(where: isExecutable)
     }
 }
 
-/// Reads the bootstrap's `/etc/passwd` directly (`getpwuid` queries the untouched system database).
-struct PasswdEntry {
+/// Reads the bootstrap's `/etc/passwd` first, falling back to the system `/etc/passwd` when distinct.
+struct PasswdEntry: Equatable {
     var name: String
     var uid: uid_t
     var gid: gid_t
@@ -243,49 +263,128 @@ struct PasswdEntry {
         forUser(id: getuid()) ?? systemEntry(id: getuid())
     }
 
-    static func forUser(id: uid_t) -> PasswdEntry? {
-        first { $0.uid == id }
+    static func forUser(
+        id: uid_t,
+        in paths: [String] = passwdFilePaths(),
+    ) -> PasswdEntry? {
+        first(in: paths) { $0.uid == id }
     }
 
-    static func forUser(name: String) -> PasswdEntry? {
-        first { $0.name == name }
+    static func forUser(
+        name: String,
+        in paths: [String] = passwdFilePaths(),
+    ) -> PasswdEntry? {
+        first(in: paths) { $0.name == name }
     }
 
-    private static func first(where matches: (PasswdEntry) -> Bool) -> PasswdEntry? {
-        guard let contents = try? String(
-            contentsOfFile: RuntimeEnvironment.resolve(RuntimeEnvironment.bootstrapPath("/etc/passwd")),
-            encoding: .utf8,
-        ) else { return nil }
-
-        for line in contents.split(separator: "\n") {
-            guard !line.hasPrefix("#") else { continue }
-            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
-            guard fields.count >= 7,
-                  let uid = uid_t(fields[2]),
-                  let gid = gid_t(fields[3])
-            else { continue }
-            let entry = PasswdEntry(
-                name: String(fields[0]),
-                uid: uid,
-                gid: gid,
-                home: String(fields[5]),
-                shell: String(fields[6]),
-            )
-            if matches(entry) {
+    /// Searches each passwd file in order, preferring a matching name over a matching uid within the same file
+    /// so bootstrap entries always take precedence over the system fallback.
+    static func forUser(
+        name: String,
+        id: uid_t,
+        in paths: [String] = passwdFilePaths(),
+    ) -> PasswdEntry? {
+        for path in paths {
+            if let entry = first(in: [path], where: { $0.name == name })
+                ?? first(in: [path], where: { $0.uid == id })
+            {
                 return entry
             }
         }
         return nil
     }
 
-    private static func systemEntry(id: uid_t) -> PasswdEntry? {
-        guard let pwd = getpwuid(id) else { return nil }
-        return PasswdEntry(
-            name: String(cString: pwd.pointee.pw_name),
-            uid: pwd.pointee.pw_uid,
-            gid: pwd.pointee.pw_gid,
-            home: String(cString: pwd.pointee.pw_dir),
-            shell: String(cString: pwd.pointee.pw_shell),
-        )
+    static func passwdFilePaths(
+        bootstrap: RuntimeEnvironment.Bootstrap = RuntimeEnvironment.bootstrap,
+    ) -> [String] {
+        let primary = bootstrap.resolve(bootstrap.bootstrapPath("/etc/passwd"))
+        let system = bootstrap.resolve(bootstrap.systemPath("/etc/passwd"))
+        return system == primary ? [primary] : [primary, system]
+    }
+
+    private static func first(
+        in paths: [String],
+        where matches: (PasswdEntry) -> Bool,
+    ) -> PasswdEntry? {
+        for path in paths {
+            guard let contents = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            for line in contents.split(separator: "\n") {
+                guard !line.hasPrefix("#") else { continue }
+                let fields = line.split(separator: ":", omittingEmptySubsequences: false)
+                guard fields.count >= 7,
+                      let uid = uid_t(fields[2]),
+                      let gid = gid_t(fields[3])
+                else { continue }
+                let entry = PasswdEntry(
+                    name: String(fields[0]),
+                    uid: uid,
+                    gid: gid,
+                    home: String(fields[5]),
+                    shell: String(fields[6]),
+                )
+                if matches(entry) {
+                    return entry
+                }
+            }
+        }
+        return nil
+    }
+
+    static func systemEntry(id: uid_t) -> PasswdEntry? {
+        lookupSystemPasswd { pwd, buffer, size, result in
+            getpwuid_r(id, pwd, buffer, size, result)
+        }
+    }
+
+    static func systemEntry(name: String) -> PasswdEntry? {
+        name.withCString { cName in
+            lookupSystemPasswd { pwd, buffer, size, result in
+                getpwnam_r(cName, pwd, buffer, size, result)
+            }
+        }
+    }
+
+    private static func lookupSystemPasswd(
+        _ query: (
+            UnsafeMutablePointer<passwd>,
+            UnsafeMutablePointer<CChar>,
+            Int,
+            UnsafeMutablePointer<UnsafeMutablePointer<passwd>?>
+        ) -> Int32,
+    ) -> PasswdEntry? {
+        var size = min(max(Int(sysconf(_SC_GETPW_R_SIZE_MAX)), 1024), 65536)
+        while size <= 65536 {
+            var pwd = passwd()
+            var result: UnsafeMutablePointer<passwd>?
+            var buffer = [CChar](repeating: 0, count: size)
+            var entry: PasswdEntry?
+            let status = buffer.withUnsafeMutableBufferPointer { storage -> Int32 in
+                guard let base = storage.baseAddress else { return ENOMEM }
+                return withUnsafeMutablePointer(to: &pwd) { record in
+                    let status = query(record, base, storage.count, &result)
+                    if status == 0,
+                       let found = result,
+                       let name = found.pointee.pw_name,
+                       let home = found.pointee.pw_dir,
+                       let shell = found.pointee.pw_shell
+                    {
+                        entry = PasswdEntry(
+                            name: String(cString: name),
+                            uid: found.pointee.pw_uid,
+                            gid: found.pointee.pw_gid,
+                            home: String(cString: home),
+                            shell: String(cString: shell),
+                        )
+                    }
+                    return status
+                }
+            }
+            if status == ERANGE {
+                size *= 2
+                continue
+            }
+            return entry
+        }
+        return nil
     }
 }
