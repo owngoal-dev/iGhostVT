@@ -620,6 +620,22 @@ check(
     "rootless prefixes the bootstrap's own paths — its binaries have /var/jb compiled in",
 )
 check(
+    rootless.bootstrapPath("/var/jb/bin/zsh") == "/var/jb/bin/zsh",
+    "rootless does not double-prefix a path already under /var/jb",
+)
+check(
+    rootless.bootstrapPath("/var/jb") == "/var/jb",
+    "rootless keeps the prefix root itself un-doubled",
+)
+check(
+    rootless.bootstrapPath("") == "/var/jb",
+    "an empty suffix still yields the rootless prefix",
+)
+check(
+    rootless.bootstrapPath("/var/jb2/bin/sh") == "/var/jb/var/jb2/bin/sh",
+    "a sibling path sharing the prefix letters is still prefixed",
+)
+check(
     rootless.resolve("/var/jb/bin/zsh") == "/var/jb/bin/zsh",
     "so they are already what the kernel wants",
 )

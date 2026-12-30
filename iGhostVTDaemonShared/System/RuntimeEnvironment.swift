@@ -15,8 +15,10 @@ enum RuntimeEnvironment {
 
         func bootstrapPath(_ path: String) -> String {
             switch self {
-            case .none, .roothide: path
-            case let .rootless(prefix, _): prefix + path
+            case .none, .roothide:
+                path
+            case let .rootless(prefix, _):
+                path == prefix || path.hasPrefix(prefix + "/") ? path : prefix + path
             }
         }
 
@@ -41,6 +43,14 @@ enum RuntimeEnvironment {
             case let .rootless(_, root): root
             case let .roothide(jbroot): jbroot
             }
+        }
+
+        func isExecutable(_ bootstrapPath: String) -> Bool {
+            var metadata = stat()
+            let resolved = resolve(bootstrapPath)
+            guard stat(resolved, &metadata) == 0 else { return false }
+            return metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+                && access(resolved, X_OK) == 0
         }
 
         static let marker = "@jb"
@@ -83,11 +93,7 @@ enum RuntimeEnvironment {
     }
 
     static func isExecutable(_ bootstrapPath: String) -> Bool {
-        var metadata = stat()
-        let resolved = resolve(bootstrapPath)
-        guard stat(resolved, &metadata) == 0 else { return false }
-        return metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
-            && access(resolved, X_OK) == 0
+        bootstrap.isExecutable(bootstrapPath)
     }
 
     private static func detect() -> Bootstrap {
