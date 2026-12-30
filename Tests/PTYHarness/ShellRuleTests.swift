@@ -315,14 +315,25 @@ func runShellRuleTests() {
                 == "/var/jb/bin/zsh",
             "bootstrap passwd entry takes precedence over system passwd",
         )
+        try "custom:*:501:501:Custom:/var/mobile:/var/jb/usr/bin/fish\n".write(
+            to: primaryPasswd,
+            atomically: true,
+            encoding: .utf8,
+        )
+        check(
+            PasswdEntry.forUser(name: "mobile", id: 501, in: [primaryPasswd.path, fallbackPasswd.path])
+                == PasswdEntry(name: "custom", uid: 501, gid: 501, home: "/var/mobile", shell: "/var/jb/usr/bin/fish"),
+            "bootstrap uid 501 entry takes precedence over system mobile entry",
+        )
         check(
             PasswdEntry.forUser(name: "ighostvt-no-such-user", in: [primaryPasswd.path, fallbackPasswd.path]) == nil,
             "unknown user returns nil across both passwd files",
         )
         check(
             PasswdEntry.systemEntry(name: "root")?.uid == 0
-                && PasswdEntry.systemEntry(id: 0)?.name == "root",
-            "systemEntry looks up users by name and uid via libc",
+                && PasswdEntry.systemEntry(id: 0)?.name == "root"
+                && PasswdEntry.forCurrentUser()?.uid == getuid(),
+            "systemEntry and forCurrentUser look up users via libc",
         )
         check(
             PasswdEntry.systemEntry(name: "ighostvt-no-such-user-xyz") == nil,

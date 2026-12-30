@@ -84,8 +84,7 @@ enum ShellLaunch {
         #if os(macOS) || targetEnvironment(macCatalyst)
             PasswdEntry.forCurrentUser()
         #else
-            PasswdEntry.forUser(name: preferredUserName)
-                ?? PasswdEntry.forUser(id: preferredUserID)
+            PasswdEntry.forUser(name: preferredUserName, id: preferredUserID)
                 ?? PasswdEntry.systemEntry(name: preferredUserName)
                 ?? PasswdEntry.systemEntry(id: preferredUserID)
                 ?? PasswdEntry.forCurrentUser()
@@ -278,6 +277,23 @@ struct PasswdEntry: Equatable {
         first(in: paths) { $0.name == name }
     }
 
+    /// Searches each passwd file in order, preferring a matching name over a matching uid within the same file
+    /// so bootstrap entries always take precedence over the system fallback.
+    static func forUser(
+        name: String,
+        id: uid_t,
+        in paths: [String] = passwdFilePaths(),
+    ) -> PasswdEntry? {
+        for path in paths {
+            if let entry = first(in: [path], where: { $0.name == name })
+                ?? first(in: [path], where: { $0.uid == id })
+            {
+                return entry
+            }
+        }
+        return nil
+    }
+
     static func passwdFilePaths(
         bootstrap: RuntimeEnvironment.Bootstrap = RuntimeEnvironment.bootstrap,
     ) -> [String] {
@@ -341,27 +357,33 @@ struct PasswdEntry: Equatable {
             var pwd = passwd()
             var result: UnsafeMutablePointer<passwd>?
             var buffer = [CChar](repeating: 0, count: size)
-            let status = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-                guard let base = pointer.baseAddress else { return ENOMEM }
-                return query(&pwd, base, pointer.count, &result)
+            var entry: PasswdEntry?
+            let status = buffer.withUnsafeMutableBufferPointer { storage -> Int32 in
+                guard let base = storage.baseAddress else { return ENOMEM }
+                return withUnsafeMutablePointer(to: &pwd) { record in
+                    let status = query(record, base, storage.count, &result)
+                    if status == 0,
+                       let found = result,
+                       let name = found.pointee.pw_name,
+                       let home = found.pointee.pw_dir,
+                       let shell = found.pointee.pw_shell
+                    {
+                        entry = PasswdEntry(
+                            name: String(cString: name),
+                            uid: found.pointee.pw_uid,
+                            gid: found.pointee.pw_gid,
+                            home: String(cString: home),
+                            shell: String(cString: shell),
+                        )
+                    }
+                    return status
+                }
             }
             if status == ERANGE {
                 size *= 2
                 continue
             }
-            guard status == 0,
-                  let found = result,
-                  let name = found.pointee.pw_name,
-                  let home = found.pointee.pw_dir,
-                  let shell = found.pointee.pw_shell
-            else { return nil }
-            return PasswdEntry(
-                name: String(cString: name),
-                uid: found.pointee.pw_uid,
-                gid: found.pointee.pw_gid,
-                home: String(cString: home),
-                shell: String(cString: shell),
-            )
+            return entry
         }
         return nil
     }
